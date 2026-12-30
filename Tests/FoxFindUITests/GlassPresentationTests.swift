@@ -41,6 +41,16 @@ final class GlassPresentationTests: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["FOX_GLASS_SNAPSHOTS"] else { throw XCTSkip("Opt-in compositor snapshots") }
         _ = NSApplication.shared
         guard CGPreflightScreenCaptureAccess() else { throw XCTSkip("Window capture is unavailable") }
+        try render(directory: directory, live: true)
+    }
+
+    func testOffscreenControlsOnSyntheticBackground() throws {
+        guard let directory = ProcessInfo.processInfo.environment["FOX_GLASS_OFFSCREEN"] else { throw XCTSkip("Opt-in AppKit snapshots") }
+        _ = NSApplication.shared
+        try render(directory: directory, live: false)
+    }
+
+    private func render(directory: String, live: Bool) throws {
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let suite = "FoxGlass-" + UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { L10n.snapshotChinese = nil; defaults.removePersistentDomain(forName: suite) }
@@ -65,11 +75,19 @@ final class GlassPresentationTests: XCTestCase {
             content.frame = frame.insetBy(dx: 60, dy: 60); backing.frame = content.bounds
             scene.addSubview(content)
             try controller.prepareSnapshot(state: "results", query: "设计", options: .init(), store: store, selection: 1)
-            window.center(); window.orderFront(nil)
+            if live { window.center(); window.orderFront(nil) }
             content.needsLayout = true; content.layoutSubtreeIfNeeded()
             XCTAssertEqual(controller.results.result?.count, 7)
             RunLoop.main.run(until: Date().addingTimeInterval(0.45))
-            let destination = URL(fileURLWithPath: directory).appendingPathComponent(chinese ? "live-zh.png" : "live-en.png")
+            let name = (live ? "live-" : "offscreen-") + (chinese ? "zh.png" : "en.png")
+            let destination = URL(fileURLWithPath: directory).appendingPathComponent(name)
+            if !live {
+                // Draw only the fixture hierarchy. This path cannot measure WindowServer refraction.
+                let bitmap = try XCTUnwrap(scene.bitmapImageRepForCachingDisplay(in: scene.bounds))
+                window.appearance?.performAsCurrentDrawingAppearance { scene.cacheDisplay(in: scene.bounds, to: bitmap) }
+                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: destination)
+                continue
+            }
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), destination.path]

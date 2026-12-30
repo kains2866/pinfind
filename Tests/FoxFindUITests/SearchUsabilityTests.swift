@@ -232,6 +232,17 @@ final class SearchUsabilityTests: XCTestCase {
             window.appearance?.performAsCurrentDrawingAppearance { c.view.cacheDisplay(in: c.view.bounds, to: image) }
             let path = "\(directory)/\(chinese ? "zh" : "en")-\(dark ? "dark" : "light")-\(Int(width)).png"
             try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+            if width == 720 {
+                let bar = c.footer
+                bar.collectionCount = 100; bar.spacePreview = true
+                bar.text = L10n.text("footer.partialContent", "300,003", "5,000")
+                bar.prioritizeRanking(total: 300003, sorted: 5000)
+                bar.layoutSubtreeIfNeeded()
+                let strip = try XCTUnwrap(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+                window.appearance?.performAsCurrentDrawingAppearance { bar.cacheDisplay(in: bar.bounds, to: strip) }
+                let name = "footer-\(chinese ? "zh" : "en")-\(dark ? "dark" : "light").png"
+                try XCTUnwrap(strip.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: directory).appendingPathComponent(name))
+            }
             if width == 900 && chinese {
                 c.toolsBar.refinement = AssetRefinement()
                 try c.prepareSnapshot(state: "results", query: "photography", options: .init(), store: store, selection: 0)
@@ -242,7 +253,14 @@ final class SearchUsabilityTests: XCTestCase {
                 for mode in ["list", "grid", "actions", "similarity"] {
                     c.setGridMode(mode == "grid")
                     if mode == "actions" { c.showActions() }
-                    if mode == "similarity" { c.closeActions(); c.findSimilar(path: "/reference-photo.jpg"); c.setState(nil) }
+                    if mode == "similarity" {
+                        c.closeActions(); c.findSimilar(path: "/reference-photo.jpg")
+                        // The fixture has only PDFs. Present a completed empty image search
+                        // instead of forcing an empty list with the preceding PDF count.
+                        let images = try XCTUnwrap(Searcher.search(.parse("*"), options: .init(kind: 4), in: store))
+                        XCTAssertEqual(images.total, 0)
+                        c.present(images)
+                    }
                     c.view.layoutSubtreeIfNeeded()
                     let picture = try XCTUnwrap(c.view.bitmapImageRepForCachingDisplay(in: c.view.bounds))
                     window.appearance?.performAsCurrentDrawingAppearance { c.view.cacheDisplay(in: c.view.bounds, to: picture) }
