@@ -130,6 +130,21 @@ final class ContentIntegrationTests: XCTestCase {
         let output = try ContentExtractor().extract(file, options: .init())
         XCTAssertTrue(output.text.hasSuffix("🐈尾部编号")); XCTAssertTrue(output.note.isEmpty)
     }
+    func testTextByteLimitKeepsCompleteChineseAndDropsOnlyIncompleteScalars() throws {
+        let limit = 8 * 1024 * 1024, file = root.appendingPathComponent("boundary.html")
+        // A long HTML attribute keeps the visible text well below the character limit.
+        for (encoding, bom, unit) in [(String.Encoding.utf8, [UInt8](), 1), (.utf16LittleEndian, [0xff, 0xfe], 2), (.utf16BigEndian, [0xfe, 0xff], 2)] {
+            for partial in [0, unit] {
+                let tail = "'>合同", header = "<p title='"
+                let padding = (limit - bom.count - partial - (tail.data(using: encoding)?.count ?? 0)) / unit - header.count
+                let html = header + String(repeating: "x", count: padding) + tail + "🐈extra"
+                try (Data(bom) + XCTUnwrap(html.data(using: encoding))).write(to: file)
+                let result = try ContentExtractor().extract(file, options: .init())
+                XCTAssertEqual(result.text.trimmingCharacters(in: .whitespacesAndNewlines), "合同", "\(encoding), split after \(partial) bytes")
+                XCTAssertEqual(result.note, "text-byte-limit")
+            }
+        }
+    }
     func testLocalImporterReadsOnlyTheSyntheticDocument() throws {
         let url = try write("import.txt", "季度预算 1654")
         let result = try ContentExtractor.importDocument(url, cancelled: { false })

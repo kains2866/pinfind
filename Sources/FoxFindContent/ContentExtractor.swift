@@ -65,18 +65,28 @@ struct ContentExtractor {
             var data = Data()
             while data.count <= Self.textBytes {
                 if cancelled() { throw ExtractionFailure.cancelled }
-                guard let chunk = try handle.read(upToCount: 128 * 1024), !chunk.isEmpty else { break }
+                let chunkSize = min(128 * 1024, Self.textBytes + 1 - data.count)
+                guard let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty else { break }
                 data.append(chunk)
             }
             let limited = data.count > Self.textBytes
-            if limited { data.removeSubrange(Self.textBytes...) }
+            let nextByte = limited ? data.removeLast() : nil
             var text: String
             if data.starts(with: [0xff, 0xfe]) || data.starts(with: [0xfe, 0xff]) {
+                // The even byte limit can fall between the halves of a surrogate pair.
+                if limited {
+                    let highByte = data[data.endIndex - (data.first == 0xff ? 1 : 2)]
+                    if (0xd8...0xdb).contains(highByte) { data.removeLast(2) }
+                }
                 text = String(data: data, encoding: .utf16) ?? ""
             } else {
-                // A byte cap may split the last UTF-8 scalar. Keep the valid prefix.
-                if limited { while data.last.map({ $0 & 0xc0 == 0x80 }) == true { data.removeLast() } }
-                if limited, let byte = data.last, byte >= 0xc0 { data.removeLast() }
+                // Only a continuation *after* the cap indicates a split UTF-8 scalar.
+                if let nextByte, nextByte & 0xc0 == 0x80,
+                   let lead = data.suffix(3).lastIndex(where: { $0 & 0xc0 != 0x80 }),
+                   (0xc2...0xf4).contains(data[lead]) {
+                    let width = data[lead] < 0xe0 ? 2 : (data[lead] < 0xf0 ? 3 : 4)
+                    if data.endIndex - lead < width { data.removeSubrange(lead...) }
+                }
                 text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .windowsCP1252) ?? String(decoding: data, as: UTF8.self)
             }
             if ["html", "htm"].contains(ext) {
