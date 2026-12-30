@@ -6,14 +6,13 @@ See [NOTICE](../NOTICE.md) and [third-party notices](../THIRD-PARTY-NOTICES.md) 
 
 ## Modules
 
-- `COilFind`: C matching, directory and low-level search primitives.
-- `OilFindCore`: filename index, queries, persistence, filesystem changes and signed update installation.
-- `OilFindApp`: native search panel, list/grid views, menus, settings, onboarding and update presentation.
-- `LocalFindContent`: opt-in content extraction, OCR, PDF page references, SQLite storage and semantic search orchestration.
+- `CFoxFind` provides C matching, directory and low-level search primitives.
+- `FoxFindCore` maintains the filename index, queries, persistence and filesystem changes.
+- `FoxFindApp` implements the native search panel, list/grid views, menus, settings and onboarding.
+- `FoxFindContent` handles opt-in content extraction, OCR, PDF page references, SQLite storage and semantic search orchestration.
 - `FoxFindSemanticCore`, `LlamaRuntime`, `SemanticWorker`: embedding contracts, local model runtime and isolated worker process.
 
-The inherited module names are source compatibility names. The distributed application
-is Fox Find, bundle identifier `io.github.kains2866.fox-find`. The local fork stores data in
+The application's bundle identifier is `io.github.kains2866.fox-find`. The local fork stores data in
 `~/Library/Application Support/io.github.kains2866.fox-find/` and leaves existing profiles intact.
 
 ## Search and presentation
@@ -22,6 +21,11 @@ Filename matching returns indexed results first. Optional content and semantic s
 can supplement them. Query generations and cancellation prevent stale asynchronous
 results from replacing a newer query. Clearing input cancels pending work and empties
 results. Matching mode and sort order are independent choices.
+
+The scanner and incremental updater store full pinyin and initials alongside each Han
+filename. Candidate selection and scoring reuse those bytes, including for offline catalogs.
+Disconnected drives use the saved volume identity. Scope filters apply to a fresh in-memory
+copy so widening the scope can restore previously scanned entries without a disk connection.
 
 List and grid presentation preserve selection and scroll position while content arrives.
 Visible cells and icons are reused; asynchronous thumbnails are bound to item identity.

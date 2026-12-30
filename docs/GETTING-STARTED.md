@@ -43,6 +43,8 @@ Let the drive finish indexing while connected. Keep **Search saved catalogs afte
 enabled. Offline results show the drive name. You can search filenames and previously indexed text in
 your content folders. Changing filters offline only hides or reveals saved entries. Reconnect to open
 originals, pick up file changes or include folders that were excluded during the last scan.
+Removing a content folder or clearing the content cache rebuilds the text index. In that case,
+reconnect any offline drives to extract their text again. Changing offline filename filters keeps the cache.
 
 ## Description and similar-image search (experimental)
 

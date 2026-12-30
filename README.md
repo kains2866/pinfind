@@ -4,9 +4,6 @@
 <p align="center"><a href="#download">Build locally</a> · <a href="#in-use">See it in use</a> · <a href="docs/GETTING-STARTED.md">Get started</a> · <a href="README.zh-CN.md">简体中文</a></p>
 <p align="center">Native macOS · Apple silicon · Local processing · MIT source</p>
 
-![Fox Find — find your files and rediscover your AI conversations](docs/assets/hero.png)
-<p align="center"><sub>Product illustration based on the native interface. Actual app screenshots appear below.</sub></p>
-
 Press **⌘⇧L** and type a filename. Name search works without extra models or content folders.
 
 | What you want to do | How Fox Find helps |
@@ -43,25 +40,22 @@ Content search works after you add a folder and indexing finishes.
 
 ![Native dark list showing fictional project files](docs/assets/screenshots/search-dark-en.png)
 
-### Rediscover the conversation
+### Jump to the matching passage
 
-Search the local records you enabled, read the matching text and copy what you need.
-Supported desktop conversations can open in their source app; CLI records can provide
-a resume command. Availability depends on the source and installed client version.
-See [conversation setup and limits](docs/GETTING-STARTED.md).
-
-![Native dark conversation search with fictional Codex, Claude Code and WorkBuddy records](docs/assets/screenshots/conversations-dark-en.png)
+Select a text result and press **⌘⇧Y**. The preview shows the matching line or physical
+PDF page. Use the arrows in a long text preview to move between passages. Previously
+indexed text can also be searched while an external drive is disconnected.
 
 ### Bring the useful pieces together
 
 Add a file with **⌘⇧C**, keep searching, then open the collection with **⌘⇧B**.
-Export a list of file paths and selected excerpts for your project or next AI conversation.
+Export a list of file paths and selected excerpts for your project.
 Originals stay in place; the export does not attach full file contents automatically.
 
 ![Native collection with fictional project materials](docs/assets/screenshots/collection-dark-en.png)
 
-All screenshots above are native 0.0.1 build 41 renders with fictional files, paths and
-conversations. They contain no personal search results. [Asset details](docs/assets/README.md).
+The screenshots show the upstream 0.0.1 build 41 interface with fictional files and paths.
+The current fork hides the conversation category until enabled. [Asset details](docs/assets/README.md).
 
 <details>
 <summary>More interface views: thumbnail grid and file actions</summary>
@@ -113,7 +107,7 @@ are described in [updates](docs/UPDATES.md).
 Extraction has file-size/page limits. Encrypted documents, cloud-only placeholders and some
 formats are unsupported. Semantic search is experimental; complex natural-language conditions
 and client navigation have documented limits. Network volumes and Intel Macs are outside
-the current supported scope. [Current acceptance report](docs/validation/2026-10-20-release-readiness-build41.md).
+the current supported scope. [Upstream build 41 report](docs/validation/2026-10-20-release-readiness-build41.md).
 
 <details>
 <summary>Responsiveness and measurement scope</summary>
@@ -122,9 +116,8 @@ Filename/ID queries use the index directly; filter-only searches skip the semant
 Content work yields while you type, scroll or preview. Thumbnail work is limited to visible
 items and cached, and background extraction has a shared concurrency budget.
 
-The [build 41 report](docs/validation/2026-10-20-release-readiness-build41.md) separates passed,
-skipped and outstanding checks. [Historical measurements](docs/PERFORMANCE.md) include their
-hardware and workload; they are not a large-library guarantee or a comparison with Finder.
+The [Release benchmark](docs/PERFORMANCE.md) covers 300,000 in-memory names and a separate
+3,000-file comparison with Spotlight's synchronous query API. It excludes window rendering.
 
 </details>
 

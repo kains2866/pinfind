@@ -4,9 +4,6 @@
 <p align="center"><a href="#download">本地构建</a> · <a href="#in-use">看看怎么用</a> · <a href="docs/GETTING-STARTED.zh-CN.md">开始使用</a> · <a href="README.md">English</a></p>
 <p align="center">原生 macOS · Apple 芯片 · 本机处理 · MIT 源码</p>
 
-![Fox Find — 找回文件，也找回那段 AI 对话](docs/assets/hero.png)
-<p align="center"><sub>基于原生界面的产品设计图；下方展示应用实际界面。</sub></p>
-
 按 **⌘⇧L** 输入一部分文件名即可查找，无需下载模型或添加内容文件夹。
 
 | 你想做什么 | Fox Find 怎么帮你 |
@@ -41,24 +38,21 @@
 
 ![原生深色列表，展示虚构的项目文件](docs/assets/screenshots/search-dark-zh.png)
 
-### 找回那段对话
+### 跳到命中的段落
 
-在已开启的本地记录里搜索，读到匹配原文，复制需要的内容。
-支持的桌面会话可以回到原客户端；CLI 记录可提供继续命令。
-具体能力取决于对话来源和客户端版本，详见[对话设置与边界](docs/GETTING-STARTED.zh-CN.md)。
-
-![原生深色对话搜索，展示虚构的 Codex、Claude Code 和 WorkBuddy 记录](docs/assets/screenshots/conversations-dark-zh.png)
+选中正文结果后按 **⌘⇧Y**，查看匹配的行或 PDF 物理页。长文本预览里可以用上下箭头
+切换命中段落。拔出外置盘后，仍能找到之前索引过的文件名和缓存正文。
 
 ### 把有用的材料放到一起
 
 按 **⌘⇧C** 加入文件，接着搜索，再按 **⌘⇧B** 打开收集篮。
-导出路径清单和所选摘录，用于项目整理或下一次 AI 对话。
+导出路径清单和所选摘录，用于项目整理。
 原文件保留在原位，导出时不会自动附上文件全文。
 
 ![原生收集篮，展示虚构的项目材料](docs/assets/screenshots/collection-dark-zh.png)
 
-以上均为 0.0.1 build 41 的原生界面渲染，文件、路径和对话全部使用虚构示例，
-不含个人搜索结果。[素材说明](docs/assets/README.md)。
+以上截图来自上游 0.0.1 build 41 的原生界面，文件和路径均为虚构示例。
+当前分支默认隐藏未启用的对话分类。[素材说明](docs/assets/README.md)。
 
 <details>
 <summary>更多界面：缩略图宫格与文件操作</summary>
@@ -107,7 +101,7 @@ OCR、文档提取和可选语义计算都在 Mac 上完成，内容索引只处
 
 文档提取有大小和页数上限，加密文档、未下载的云文件和部分格式不支持。
 语义搜索为实验功能，复杂自然语言条件和客户端跳转有明确边界。
-网络卷和 Intel Mac 不在当前支持范围。详见[本轮验收记录](docs/validation/2026-10-20-release-readiness-build41.md)。
+网络卷和 Intel Mac 不在当前支持范围。详见[上游 build 41 验收记录](docs/validation/2026-10-20-release-readiness-build41.md)。
 
 <details>
 <summary>响应速度与测量范围</summary>
@@ -115,8 +109,8 @@ OCR、文档提取和可选语义计算都在 Mac 上完成，内容索引只处
 文件名和编号直接查询索引，纯筛选跳过语义模型。输入、滚动和预览期间，后台内容处理让出资源；
 缩略图按可见区域加载并复用缓存，后台提取共用并发预算。
 
-[build 41 报告](docs/validation/2026-10-20-release-readiness-build41.md)分别列出已通过、跳过与待验收项目。
-[历史测量](docs/PERFORMANCE.md)保留了机器和样本范围，不作为大文件库性能保证或与 Finder 的对比。
+[Release 实测](docs/PERFORMANCE.md)记录了 30 万条内存文件名查询，以及同目录 3000 个文件
+与聚焦搜索同步接口的对照。两组测量均未计入窗口渲染时间。
 
 </details>
 
