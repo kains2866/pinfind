@@ -83,6 +83,7 @@ final class SemanticTests: XCTestCase {
         XCTAssertNil(content.prepareSemantic(.parse("水晶如何布光"), options: .init(), sources: [], isCancelled: { false }))
         settings.folders = [root.path]; settings.semanticEnabled = false
         XCTAssertEqual(content.semanticStatus?.title, "按描述和相似图片搜索尚未开启")
+        XCTAssertTrue(content.contentStatus(in: nil)?.canSearch == true, "Pending statistics must not override the filename empty state")
         settings.indexed = 4
         let status = try XCTUnwrap(content.contentStatus(in: nil))
         XCTAssertTrue(status.canSearch); XCTAssertEqual(status.indexedFiles, 4)

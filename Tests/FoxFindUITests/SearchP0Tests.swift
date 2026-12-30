@@ -26,6 +26,13 @@ private final class ControlledContent: SupplementarySearchProvider {
 }
 
 final class SearchP0Tests: XCTestCase {
+    func testSingleFilenameFooterUsesSingularInEnglish() throws {
+        let old = L10n.snapshotChinese; defer { L10n.snapshotChinese = old }
+        L10n.snapshotChinese = false
+        let store = fixture(), c = SearchViewController(snapshot: true)
+        try c.prepareSnapshot(state: "results", query: "memo", options: .init(), store: store, selection: 0)
+        XCTAssertTrue(c.footer.text.hasPrefix("1 item · "), c.footer.text)
+    }
     func testDisabledContentDoesNotScheduleSecondSearch() {
         let store = fixture(), content = ControlledContent()
         content.isEnabled = false

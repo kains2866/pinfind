@@ -34,10 +34,12 @@ extension ContentSearch {
             title = t("没有匹配的内容", "No matching content")
             message = t("试试更短的词，或检查内容索引文件夹。", "Try a shorter phrase or check your content folders.")
         }
+        // Cached rows are searchable while the initial statistics are still loading.
+        let showProgress = settings.paused || settings.running || !settings.error.isEmpty
         var value = SupplementarySearchStatus(title: title, message: message, actionTitle: t("查看内容搜索范围…", "Manage Content Folders…"),
-                                              canSearch: isEnabled && settings.indexed > 0, indexedFiles: settings.indexed)
+                                              canSearch: isEnabled && (settings.indexed > 0 || !showProgress), indexedFiles: settings.indexed)
         value.folders = settings.folders
-        if isEnabled && (settings.paused || settings.running || !settings.error.isEmpty) { value.summary = title }
+        if isEnabled && showProgress { value.summary = title }
         return value
     }
 

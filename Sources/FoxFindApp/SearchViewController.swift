@@ -935,12 +935,14 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         footer.warning = !diagnostics.isEmpty
         if let diagnostic = diagnostics.first { footer.text = L10n.diagnostic(diagnostic); return }
         if toolsBar.mode == .contents {
-            footer.text = L10n.local("内容匹配 \(result.total) 项", "\(result.total) content matches") + (result.total >= 1000 ? L10n.local(" · 已到 1,000 项上限，请缩小范围", " · 1,000-item limit; refine your search") : "")
+            footer.text = L10n.local("内容匹配 \(result.total) 项", result.total == 1 ? "1 content match" : "\(result.total) content matches") + (result.total >= 1000 ? L10n.local(" · 已到 1,000 项上限，请缩小范围", " · 1,000-item limit; refine your search") : "")
         } else if result.query.isEmpty {
             let count = Presentation.countText(result.sources.reduce(0) { count, source in count + source.store.read { source.store.liveCount } })
             footer.text = L10n.text("footer.recent", count)
         } else if result.hasContentHits {
-            footer.text = L10n.text("footer.contentResults", Presentation.countText(result.total))
+            footer.text = result.total == 1 ? L10n.text("footer.contentResult") : L10n.text("footer.contentResults", Presentation.countText(result.total))
+        } else if result.total == 1 {
+            footer.text = L10n.text("footer.result", Presentation.elapsedText(result.elapsedMs))
         } else {
             footer.text = L10n.text(result.sortedCount < result.total ? "footer.partial" : "footer.results", Presentation.countText(result.total), Presentation.elapsedText(result.elapsedMs))
         }
