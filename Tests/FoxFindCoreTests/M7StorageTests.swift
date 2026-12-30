@@ -51,6 +51,40 @@ final class M7StorageTests: XCTestCase {
         for byte in 0..<8 { data[offset + byte] = UInt8(truncatingIfNeeded: value >> (byte * 8)) }
     }
 
+    func testIndexSaveUsesPrivateFilesAndLeavesUnrelatedStagingFilesAlone() throws {
+        try withTempDirectory { directory in
+            let fm = FileManager.default
+            let folder = directory.appendingPathComponent("cache")
+            let url = folder.appendingPathComponent("index.oilfind")
+            let store = persistenceStore()
+            try store.save(to: url.path)
+            func mode(_ path: URL) throws -> Int {
+                try XCTUnwrap(fm.attributesOfItem(atPath: path.path)[.posixPermissions] as? Int)
+            }
+            XCTAssertEqual(try mode(folder), 0o700)
+            let leftover = folder.appendingPathComponent("index.oilfind.tmp.\(ProcessInfo.processInfo.processIdentifier)")
+            try Data("unrelated".utf8).write(to: leftover)
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: leftover.path)
+            store.lastEventId = 55
+            try store.save(to: url.path)
+            XCTAssertEqual(try mode(url), 0o600)
+            XCTAssertEqual(try? Data(contentsOf: leftover), Data("unrelated".utf8))
+            XCTAssertEqual(IndexStore.load(from: url.path)?.lastEventId, 55)
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: folder.path).sorted(), [url.lastPathComponent, leftover.lastPathComponent])
+        }
+    }
+
+    func testFailedIndexRenameCleansUpOnlyItsOwnFile() throws {
+        try withTempDirectory { directory in
+            let fm = FileManager.default, target = directory.appendingPathComponent("occupied")
+            try fm.createDirectory(at: target, withIntermediateDirectories: false)
+            let original = try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int
+            XCTAssertThrowsError(try persistenceStore().save(to: target.path))
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: directory.path), [target.lastPathComponent])
+            XCTAssertEqual(try fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? Int, original)
+        }
+    }
+
     func testT71PersistenceRejectsMalformedStructure() throws {
         try withTempDirectory { directory in
             let url = directory.appendingPathComponent("valid.idx")

@@ -14,14 +14,17 @@ extension IndexStore {
     private func saveLocked(to path: String) throws {
         let coverageData = try JSONEncoder().encode(coverage)
         let dir = (path as NSString).deletingLastPathComponent
-        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
         var fs = statfs()
         if statfs(dir, &fs) != 0 { throw IndexPersistenceError.io(errno) }
         if UInt64(fs.f_bavail) * UInt64(fs.f_bsize) < UInt64(fileLength) * 2 { throw IndexPersistenceError.noSpace }
-        let tmp = path + ".tmp.\(getpid())"
-        let fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
+        // Concurrent snapshots can share a process. Never truncate a pre-existing file.
+        let tmp = (dir as NSString).appendingPathComponent(".fox-find-\(UUID().uuidString).tmp")
+        let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         if fd < 0 { throw IndexPersistenceError.io(errno) }
-        defer { close(fd); unlink(tmp) }
+        var published = false
+        defer { close(fd); if !published { unlink(tmp) } }
         func writeBytes(_ pointer: UnsafeRawPointer, _ length: Int) throws {
             var offset = 0
             while offset < length {
@@ -48,6 +51,7 @@ extension IndexStore {
         try coverageData.withUnsafeBytes { try writeBytes($0.baseAddress!, $0.count) }
         if fsync(fd) != 0 { throw IndexPersistenceError.io(errno) }
         if rename(tmp, path) != 0 { throw IndexPersistenceError.io(errno) }
+        published = true
     }
     public static func load(from path: String) -> IndexStore? {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe), data.count >= 256 else { return nil }
