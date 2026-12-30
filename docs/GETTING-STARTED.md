@@ -13,6 +13,11 @@ Filenames searches names; File Contents searches indexed extracted content.
 It does **not** sort. Use **Sort** for name, date, size or relevance.
 Clearing the query clears its results.
 
+New profiles include dependency directories, package contents, your Library and system folders
+in the filename index. macOS permissions and exclusions still apply. Turn off categories under
+**Index Scope** to save memory. Files without extensions and unknown file types can match by name.
+For `项目纪要.md`, try `xiangmujiyao` or `xmjy`.
+
 ## Search inside a document or image
 
 1. Open Settings → Content Search and add one folder you recognize.
@@ -21,6 +26,15 @@ Clearing the query clears its results.
 4. Right-click a result or press **⌘K** for available file operations.
 
 Files outside the selected content folders will not produce content matches.
+Search `合同` to match a word split by a single line break between Chinese characters.
+**⌘⇧Y** opens the matched PDF page or extracted text. Large text previews start at the
+matching passage. Clear **Related Passages Only** to read the full extracted text.
+
+Extraction is limited to 64 MiB per file and 2 million characters. Plain text readers
+inspect up to 8 MiB. PDFs allow 5,000 physical pages, including up to 20 pages of OCR.
+Scanned pages can be located even when PDFKit has no selectable text to highlight.
+Pages, Numbers, Keynote, XLS and PPT depend on the installed macOS importers and a local,
+single-file document. Undownloaded cloud files are skipped during extraction and automatic preview.
 Folder access alone does not add a folder to the content index.
 
 ## Description and similar-image search (experimental)

@@ -1,5 +1,45 @@
 # Performance / 性能实测
 
+## Local file search fork · 2026-12-31
+
+`bash scripts/benchmark-search.sh` builds only the C and Swift search core and the benchmark
+in Release mode. The full UI test suite uses Debug snapshot fixtures. On Apple M5, macOS
+27.0.1, 300,000 synthetic names were already in memory. Each parsed query ran 60 times
+after one warm-up, without a result cache. Allocation for filename and alternate-key arrays
+fell from 18,250,027 to 16,425,027 bytes for this fixture. This excludes the mutable hash
+table, other application allocations and files on disk. It does not measure resident memory.
+
+| Query | Matches | Median (ms) | P95 (ms) |
+| --- | ---: | ---: | ---: |
+| `Product` | 50,000 | 1.59 | 2.01 |
+| `产品` | 50,000 | 1.55 | 1.71 |
+| `chanpinguihua` | 50,000 | 9.70 | 10.54 |
+| `cpgh` | 50,000 | 9.79 | 10.27 |
+| `ext:pdf` | 50,000 | 3.35 | 3.60 |
+| `kind:image` | 50,000 | 1.36 | 1.45 |
+| `README-000003` | 1 | 0.28 | 0.31 |
+| `not-a-real-file` | 0 | 0.27 | 0.30 |
+
+Set `FOX_SPOTLIGHT_FIXTURES` to an absolute path on an indexed volume to opt into a
+second benchmark. It creates 3,000 disposable files in a unique subdirectory, waits for
+both indexes, checks the expected hit counts on every run and removes the fixture on exit.
+Each engine gets one first query followed by 30 alternating runs per term. Fox Find parses
+the term and searches its in-process index. Spotlight uses a new synchronous, directory-scoped
+`MDQuery` for a case- and accent-insensitive filename substring, including service overhead.
+
+| Query | Hits | Fox first / median / P95 (ms) | Spotlight first / median / P95 (ms) |
+| --- | ---: | ---: | ---: |
+| `预算-1428` | 1 | 0.444 / 0.058 / 0.104 | 189.705 / 182.685 / 210.474 |
+| `invoice-2719` | 1 | 0.068 / 0.076 / 0.092 | 189.044 / 186.651 / 198.872 |
+| `预算` | 1,500 | 0.190 / 0.190 / 0.371 | 181.450 / 191.322 / 206.416 |
+| `invoice` | 1,500 | 0.178 / 0.183 / 0.237 | 185.941 / 187.465 / 204.815 |
+| `missing739` | 0 | 0.075 / 0.053 / 0.080 | 179.627 / 183.088 / 193.579 |
+
+两组测试均为合成数据。3000 个文件的对照测量同步查询接口，含 Spotlight 服务调用成本。
+未测系统聚焦窗口的增量结果、键入至首屏显示、用户整盘索引、冷启动或正文查询。
+
+## Historical upstream measurements
+
 Fox Find 0.8.6 build 26 · 2026-10-17 · Apple M1 Pro, 16 GB · macOS 27.0.1 · Swift 6.2.3 · Debug.
 
 固定合成数据，不扫描用户目录。下列数字表示指定测试的处理耗时，并不代表所有文件、所有设备或每次查询的速度。
@@ -54,4 +94,4 @@ CI=true FOX_THUMBNAIL_WORKLOAD=1 FOX_SCROLL_WORKLOAD=1 swift test --filter 'Grid
 
 These opt-in checks create synthetic fixtures and local test windows; they do not post keyboard or pointer events into other apps. The source tree and compile configuration, OS, concurrent work and hardware affect the numbers. No competing-product speed claim or measured human time-saving claim is made.
 
-[Machine-readable measurements](benchmarks/build26.json) · [Benchmark code](../Tests/OilFindCoreTests/PublicSearchBenchmarkTests.swift) · [Scroll workload](../Tests/OilFindUITests/ScrollWorkloadTests.swift) · [Thumbnail workload](../Tests/OilFindUITests/GridIconTests.swift).
+[Machine-readable measurements](benchmarks/build26.json) · [Benchmark code](../Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift) · [Scroll workload](../Tests/FoxFindUITests/ScrollWorkloadTests.swift) · [Thumbnail workload](../Tests/FoxFindUITests/GridIconTests.swift).

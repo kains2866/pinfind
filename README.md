@@ -1,34 +1,30 @@
 <p align="center"><img src="docs/assets/icon.png" width="96" height="96" alt="Fox Find fox icon"></p>
 <h1 align="center">Fox Find</h1>
-<p align="center"><strong>Find your files. Rediscover your AI conversations.</strong><br>Search filenames, words inside screenshots and documents, and local AI conversations on your Mac.</p>
-<p align="center"><a href="#download">Download</a> · <a href="#in-use">See it in use</a> · <a href="docs/GETTING-STARTED.md">Get started</a> · <a href="README.zh-CN.md">简体中文</a></p>
-<p align="center">Native macOS · Apple silicon · Local processing · MIT source<br><sub>0.0.1 · build 42 — first public test release. Feedback welcome.</sub></p>
+<p align="center"><strong>Fast local file search for Mac</strong><br>Find files by name, path, pinyin or initials. Search inside selected documents and screenshots.</p>
+<p align="center"><a href="#download">Build locally</a> · <a href="#in-use">See it in use</a> · <a href="docs/GETTING-STARTED.md">Get started</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center">Native macOS · Apple silicon · Local processing · MIT source</p>
 
 ![Fox Find — find your files and rediscover your AI conversations](docs/assets/hero.png)
 <p align="center"><sub>Product illustration based on the native interface. Actual app screenshots appear below.</sub></p>
 
-Remember a phrase, a filename, or something you discussed with an AI tool?
-Press **⌘⇧L** and pick up where you left off. No account or paid activation is required.
+Press **⌘⇧L** and type a filename. Name search works without extra models or content folders.
 
 | What you want to do | How Fox Find helps |
 | --- | --- |
 | **Find a file whose name you forgot** | Search words inside indexed screenshots, PDFs and documents, or narrow results by name, folder and type. |
-| **Find something you discussed with AI** | Search local Codex, Claude Code and WorkBuddy records; preview and copy the conversation text. |
+| **Find a Chinese filename** | Try `项目纪要`, `xiangmujiyao` or `xmjy` for `项目纪要.md`. |
 | **Gather material for your next task** | Collect results across searches and export their paths and selected excerpts in one list. |
 
 <a id="download"></a>
 
 ## Try Fox Find
 
-**[Download Fox Find 0.0.1 · Apple silicon ZIP](https://github.com/Livindesign/fox-find/releases/download/v0.0.1/Fox-Find-0.0.1-macOS-arm64.zip)**
+This fork uses a separate profile and disables upstream updates. Follow the
+[build instructions](docs/DEVELOPMENT.md) and run `bash scripts/package.sh` to create the local ZIP.
 
-This is the first public test release, **build 42**. [All releases and checksums](https://github.com/Livindesign/fox-find/releases)
-· [Known limits and validation scope](docs/validation/2026-10-20-release-readiness-build41.md)
-· [Report a problem](https://github.com/Livindesign/fox-find/issues/new/choose).
-
-1. Unzip it and move **Fox Find.app** to Applications. Open it and press **⌘⇧L**.
+1. Open **Fox Find.app** from `build/release` and press **⌘⇧L**.
 2. Try a filename first. For words inside files, add a folder in **Settings → Content Search** and let indexing finish.
-3. To search local conversations, enable **Local AI Conversations** in Settings and select **AI Conversations**.
+3. Press **⌘⇧Y** on a content match to see its text or jump to the relevant PDF page.
 
 Apple silicon only; macOS 14 is the deployment target. This build was tested on
 macOS 27.0.1, with other Macs and older systems still to be checked. It is ad-hoc signed,
