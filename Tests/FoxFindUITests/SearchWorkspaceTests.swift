@@ -64,4 +64,26 @@ final class SearchWorkspaceTests: XCTestCase {
         XCTAssertGreaterThan(text.frame.width, 100); XCTAssertTrue(window.styleMask.contains(.resizable))
         window.close()
     }
+    func testLongPreviewStartsAtMatchAndNavigatesOriginalLines() throws {
+        _ = NSApplication.shared
+        let body = String(repeating: "long line\r\n", count: 21_000) + "甲合\r\n同\n" + String(repeating: "段", count: 700) + "乙合同"
+        let controller = ContentPreviewWindow(preview: .init(path: "/test.md", text: body, note: "", isOnline: false), query: "合同")
+        defer { controller.close() }
+        func flatten(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(flatten) }
+        let views = flatten(try XCTUnwrap(controller.window?.contentView))
+        let text = try XCTUnwrap(views.compactMap { $0 as? NSTextView }.first { !$0.isEditable })
+        let buttons = views.compactMap { $0 as? NSButton }
+        let fold = try XCTUnwrap(buttons.first { $0.title == L10n.text("workspace.foldMatches") })
+        let end = Date().addingTimeInterval(3)
+        while controller.matches.count < 2 && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        XCTAssertEqual(controller.matches.count, 2)
+        XCTAssertEqual(fold.state, .on); XCTAssertLessThan(text.string.utf16.count, 600)
+        XCTAssertTrue(text.string.contains("甲合\r\n同"))
+        try XCTUnwrap(buttons.first { $0.title == "↓" }).performClick(nil)
+        XCTAssertEqual(controller.position, 1); XCTAssertTrue(text.string.hasSuffix("乙合同"))
+        XCTAssertTrue(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("21003") })
+        fold.performClick(nil)
+        XCTAssertEqual(text.string.utf16.count, body.utf16.count)
+        XCTAssertEqual(text.selectedRange().location, body.utf16.count - 2)
+    }
 }

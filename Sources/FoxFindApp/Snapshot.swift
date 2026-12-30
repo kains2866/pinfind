@@ -246,7 +246,8 @@ enum Snapshot {
             var outcome: TextPreviewOutcome = .cancelled
             DispatchQueue(label: "snapshot.preview").sync { outcome = prepare() }
             guard case .ready(let preview) = outcome else { throw SnapshotError.failed("No text for selected result: \(outcome)") }
-            let previewController = ContentPreviewWindow(preview: preview, query: values["--query"] ?? "")
+            let term = controller.results.result?.detail(at: selection)?.matchedText ?? values["--query"] ?? ""
+            let previewController = ContentPreviewWindow(preview: preview, query: term)
             guard let window = previewController.window, let view = window.contentView else { throw SnapshotError.failed("Cannot create text preview") }
             window.appearance = panel.appearance; view.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))

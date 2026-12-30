@@ -693,9 +693,11 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     func page(_ delta: Int, repeatKey: Bool = false) { select(max(0, selectedRow) + delta * max(1, Int(scroll.contentSize.height / Theme.rowHeight)), repeatKey: repeatKey) }
     private func updateSelection(animated: Bool) {
         if gridMode { grid.select(selectedRow, reveal: false); return }
-        guard selectedRow >= 0 else { selectionPlate.isHidden = true; return }
+        guard selectedRow >= 0, selectedRow < table.numberOfRows else { selectionPlate.isHidden = true; return }
         var rowRect = table.rect(ofRow: selectedRow)
         rowRect.size.width = scroll.contentView.bounds.width
+        // Before the first layout an inset of a zero-width row produces CGRect.null.
+        guard rowRect.width > 20, rowRect.height > 2 else { selectionPlate.isHidden = true; return }
         let rect = rowRect.insetBy(dx: 10, dy: 1)
         let first = selectionPlate.isHidden
         selectionPlate.isHidden = false
