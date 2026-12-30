@@ -1,5 +1,116 @@
 # Performance / 性能实测
 
+## Multi-disk search and Liquid Glass · 2026-12-31
+
+Run these workloads separately on an idle Mac. The first command uses a temporary
+SwiftPM package for Release measurements. The optional Spotlight run needs an
+absolute path to an existing folder on an indexed volume. It creates and removes a
+unique fixture subdirectory there. The interaction tests use Debug builds.
+
+```sh
+source scripts/swift-environment.sh
+FOX_MERGE_BENCHMARK=1 bash scripts/benchmark-search.sh
+# Optional comparison, after setting FOX_SPOTLIGHT_FIXTURES to the fixture parent
+FOX_SPOTLIGHT_FIXTURES="${FOX_SPOTLIGHT_FIXTURES:?Set a fixture parent first}" bash scripts/benchmark-search.sh
+nice -n 15 env FOX_INTERACTION_STRESS=1 FOX_UI_SMOKE=1 FOX_SCROLL_WORKLOAD=1 \
+  FOX_THUMBNAIL_WORKLOAD=1 FOXFIND_GUIDE_PERF=1 FOX_CONTENT_PERF=1 FOXFIND_PERF=1 \
+  swift test --jobs 1 --filter 'InteractionStressTests|ResponsivenessSmokeTests|ScrollWorkloadTests|testVisibleImageThumbnailLatency|testGuideScrollRenderingBudget|ContentPerformanceTests|testCombinedEntryPerformanceBudget|testRepeatableRenderingBenchmark'
+```
+
+### Search and result merging
+
+Apple M5, macOS 27.0.1. The comparison uses the same 300,000 generated names
+and query mix as the earlier fork run below. The baseline uses the implementation
+at `1018b0f`. The final run includes `58060ed`. Each query ran once to warm up and
+60 times for timing, with the index resident and result caching disabled.
+All counts matched. Index arrays occupied 16,425,027 bytes in both builds.
+
+| Query | Hits | Baseline median / P95 (ms) | Final median / P95 (ms) |
+| --- | ---: | ---: | ---: |
+| `Product` | 50,000 | 1.416 / 1.504 | 1.431 / 1.459 |
+| `产品` | 50,000 | 1.391 / 1.439 | 1.397 / 1.423 |
+| `chanpinguihua` | 50,000 | 7.773 / 8.051 | 2.059 / 2.101 |
+| `cpgh` | 50,000 | 7.897 / 8.187 | 2.148 / 2.200 |
+| `ext:pdf` | 50,000 | 2.877 / 3.003 | 3.126 / 3.207 |
+| `kind:image` | 50,000 | 1.159 / 1.209 | 1.253 / 1.271 |
+| `README-000003` | 1 | 0.259 / 0.282 | 0.271 / 0.274 |
+| `not-a-real-file` | 0 | 0.243 / 0.252 | 0.255 / 0.257 |
+
+The largest gains are in full spelling and initials. The two filter medians
+increased about 8–9% relative to this baseline. Another run alongside the scoped
+comparison measured 1.552 ms for `产品`, 2.338 ms for full spelling and 2.411 ms
+for initials. Host scheduling varies between runs. These tests exclude scanning,
+disk loading, provider wait time and UI presentation.
+
+Three synthetic catalogs each returned 100,000 names. Each sample reuses the
+three cached results, orders the first 5,000 globally and retains access to all
+300,000. The content stage then adds nine prepared matches, six overlapping and
+three new. Both stages have one warm-up and 20 measured runs. Heap delta is the
+change in allocator bytes in use across the call with its result still alive.
+Transient peaks and total process memory are outside this measurement.
+
+| Stage | Baseline median / P95 (ms) | Final median / P95 (ms) | Median heap delta before → after (bytes) |
+| --- | ---: | ---: | ---: |
+| Catalog merge | 2.114 / 2.286 | 0.272 / 0.276 | 9,601,200 → 49,568 |
+| Content append | 13.785 / 14.280 | 0.081 / 0.084 | 25,168,160 → 2,432 |
+
+For one disk with 100,000 names, batches of 1, 2, 3, 8, 9 and 64 content hits
+each added one new row. Final medians were 0.024, 0.037, 0.038, 0.039, 0.039
+and 0.055 ms. Before the last adjustment the eight-hit case took 0.202 ms.
+Long buffers now use one pass outside store locks, with cancellation checks
+every 4,096 IDs. A bucket match still requires exact ID equality.
+
+### Native interaction and background work
+
+On Apple M5 with macOS 27.0.1, 40 search, view-switch and clear cycles over 12
+generated JPEGs took **6.84 ms P95** from the search call until the requested
+result count was available. Switching list and grid took **9.97 ms P95**, with
+a 24.45 ms maximum. Peak footprint after warm-up rose by 0.36 MiB across the last
+20 cycles. Opening the preview window took 28.14 ms. The content of that window
+can finish loading later. The images were 4032 × 3024 pixels. Grid thumbnails
+arrived in 10.82 ms for the first and 34.15 ms for all 12, with a 0.44 ms cached
+refresh. The interaction fixture uses deterministic window backgrounds.
+
+The separate scroll test uses the native window surface. It moves each viewport
+180 times, counting main-thread layout, drawing and layer submission. The display
+was asleep during this run. These measurements exclude final display presentation
+and physical input latency.
+
+| View | Rows | Work P95 (ms) | Maximum (ms) | Loop intervals over 25 ms |
+| --- | ---: | ---: | ---: | ---: |
+| List | 299,999 | 4.70 | 7.70 | 0 |
+| Grid | 299,999 | 6.12 | 8.06 | 0 |
+| Apps list | 1,500 | 4.66 | 8.01 | 0 |
+| Apps grid | 1,500 | 6.78 | 12.91 | 0 |
+
+The background scan checked 100,000 synthetic entries outside the configured
+content folders in 21.81 ms. During a separate 300,000-entry traversal, 100 write
+lock requests waited 0.039 ms at P95 and 0.082 ms at most. This measures candidate
+selection and contention, excluding text extraction and OCR.
+
+Metadata timings were more variable. In one Debug run with 400 generated JPEGs,
+concurrent inspection took 73.7–102.2 ms versus 63.5–71.1 ms serially. A subsequent
+run after file identity checks took 25.8–29.2 ms concurrently and 50.7–51.3 ms
+serially. All 400 matches were recovered in each run. The four-worker limit bounds
+outstanding I/O. A speedup for every folder is not established.
+
+### Directory-scoped Spotlight comparison
+
+Both APIs found the expected count on all 31 calls per term, alternating order.
+These numbers include `MDQuery` service overhead. The fixture and measurement
+method match the earlier comparison below. No user files were indexed for this test.
+
+| Query | Hits | Fox first / median / P95 (ms) | Spotlight first / median / P95 (ms) |
+| --- | ---: | ---: | ---: |
+| `预算-1428` | 1 | 0.266 / 0.071 / 0.112 | 202.178 / 189.236 / 194.417 |
+| `invoice-2719` | 1 | 0.068 / 0.069 / 0.108 | 191.205 / 194.258 / 206.424 |
+| `预算` | 1,500 | 0.174 / 0.156 / 0.195 | 181.923 / 187.831 / 194.497 |
+| `invoice` | 1,500 | 0.191 / 0.153 / 0.198 | 197.395 / 188.734 / 194.355 |
+| `missing739` | 0 | 0.062 / 0.061 / 0.094 | 181.684 / 185.765 / 188.404 |
+
+这些数字仅适用于同一合成目录、索引已就绪的同步调用。聚焦窗口可增量呈现结果，
+不能据此推断整盘检索或用户从键入到看到首条结果的时间差。
+
 ## Local file search fork · 2026-12-31
 
 `bash scripts/benchmark-search.sh` builds only the C and Swift search core and the benchmark
