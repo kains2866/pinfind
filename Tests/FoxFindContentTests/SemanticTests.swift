@@ -83,6 +83,12 @@ final class SemanticTests: XCTestCase {
         XCTAssertNil(content.prepareSemantic(.parse("水晶如何布光"), options: .init(), sources: [], isCancelled: { false }))
         settings.folders = [root.path]; settings.semanticEnabled = false
         XCTAssertEqual(content.semanticStatus?.title, "按描述和相似图片搜索尚未开启")
+        settings.indexed = 4
+        let status = try XCTUnwrap(content.contentStatus(in: nil))
+        XCTAssertTrue(status.canSearch); XCTAssertEqual(status.indexedFiles, 4)
+        XCTAssertFalse(status.title.contains("描述")); XCTAssertTrue(status.summary.isEmpty)
+        settings.paused = true
+        XCTAssertTrue(content.contentStatus(in: nil)?.summary.contains("暂停") == true)
     }
     func testContentCoverageDistinguishesOutsideScopeFromAnEmptyIndexedFolder() throws {
         let suite = "FoxCoverage-" + UUID().uuidString

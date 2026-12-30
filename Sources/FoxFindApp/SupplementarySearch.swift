@@ -32,7 +32,12 @@ public struct SupplementaryHit {
     public let sourceID: String
     public let entryID: UInt32
     private let decoration: () -> (text: String, highlights: [NSRange])
-    public var presentation: (text: String, highlights: [NSRange]) { decoration() }
+    public var presentation: (text: String, highlights: [NSRange]) {
+        let value = decoration()
+        guard let matchedPage, matchedText != nil else { return value }
+        let prefix = L10n.text("workspace.page", String(matchedPage)) + " · "
+        return (prefix + value.text, value.highlights.map { NSRange(location: $0.location + prefix.utf16.count, length: $0.length) })
+    }
     public var detail: String { decoration().text }
     public var highlights: [NSRange] { decoration().highlights }
     public let semanticScore: Float?

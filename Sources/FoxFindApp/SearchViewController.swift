@@ -615,8 +615,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             let info = source.isOnline ? metadataReader.read(path:value.0,modified:value.1,media:refinement.needsMedia) : metadataReader.offline(path:value.0,modified:value.1,media:refinement.needsMedia)
             return info.map { refinement.hasRequiredMetadata($0) && refinement.matches($0) } ?? false
         }
-        let supplementary = similarityPath.map { supplementaryProvider?.prepareSimilarity(path: $0, query: query, options: options, sources: sources, accepts: accepts, isCancelled: cancelled) } ?? (toolsBar.mode == .names || filtersOnly ? nil : supplementaryProvider?.prepareSearch(query, options: options, sources: sources, contentOnly: contentOnly, isCancelled: cancelled))
-        let semantic = similarityPath == nil && toolsBar.mode != .names && !filtersOnly && naturalWarning == nil && !searchField.editor.hasMarkedText() ? supplementaryProvider?.prepareSemantic(query, options: options, sources: sources, accepts: accepts, isCancelled: cancelled) : nil
+        let searchContents = toolsBar.mode != .names && !filtersOnly && supplementaryProvider?.isEnabled == true
+        let supplementary = similarityPath.map { supplementaryProvider?.prepareSimilarity(path: $0, query: query, options: options, sources: sources, accepts: accepts, isCancelled: cancelled) } ?? (searchContents ? supplementaryProvider?.prepareSearch(query, options: options, sources: sources, contentOnly: contentOnly, isCancelled: cancelled) : nil)
+        let semantic = similarityPath == nil && searchContents && naturalWarning == nil && !searchField.editor.hasMarkedText() ? supplementaryProvider?.prepareSemantic(query, options: options, sources: sources, accepts: accepts, isCancelled: cancelled) : nil
         semanticAttempted = semantic != nil || similarityPath != nil
         semanticPending = semanticAttempted && !atomicRefresh
         let complete = DispatchGroup(), semanticBox = SupplementarySearchBox()
@@ -871,7 +872,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func configureEmpty(_ result: SearchPresentation) {
         var assistance: SupplementarySearchStatus?
-        if toolsBar.mode != .names || similarityPath != nil {
+        if toolsBar.mode == .contents || similarityPath != nil || (toolsBar.mode != .names && supplementaryProvider?.isEnabled == true) {
             if semanticPending {
                 assistance = .init(title: L10n.text("semantic.searching"), message: L10n.text("semantic.searchingHelp"), actionTitle: "")
             } else if let status = supplementaryProvider?.contentStatus(in: effectiveFolder), !status.canSearch || semanticAttempted {
@@ -938,7 +939,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         } else if result.query.isEmpty {
             let count = Presentation.countText(result.sources.reduce(0) { count, source in count + source.store.read { source.store.liveCount } })
             footer.text = L10n.text("footer.recent", count)
-        } else if result.hasSupplements {
+        } else if result.hasContentHits {
             footer.text = L10n.text("footer.contentResults", Presentation.countText(result.total))
         } else {
             footer.text = L10n.text(result.sortedCount < result.total ? "footer.partial" : "footer.results", Presentation.countText(result.total), Presentation.elapsedText(result.elapsedMs))
@@ -961,7 +962,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             let hits = toolsBar.mode == .names ? [] : supplementaryProvider.prepareSearch(query, options: options, sources: sources, contentOnly: toolsBar.mode == .contents, isCancelled: { false })()
             guard let found = MultiSearcher.search(query, options: options, in: sources) else { throw SnapshotError.failed("Cannot search snapshot index") }
             diagnostics = query.diagnostics
-            present(toolsBar.mode == .names ? SearchPresentation(found) : SearchPresentation(found).supplement(hits, options: options, only: toolsBar.mode == .contents), selection: selection); return
+            let base = SearchPresentation(found)
+            present(hits.isEmpty && toolsBar.mode != .contents ? base : base.supplement(hits, options: options, only: toolsBar.mode == .contents), selection: selection); return
         }
         if let store, !additionalSources.isEmpty, let found = MultiSearcher.search(editingQuery(store: store), options: options, in: [SearchSource(id: "startup", displayName: "", isOnline: true, store: store)] + additionalSources) {
             diagnostics = found.query.diagnostics; present(SearchPresentation(found), selection: selection); return

@@ -4,14 +4,40 @@ import FoxFindCore
 
 extension ContentSearch {
     func contentStatus(in folder: String?) -> SupplementarySearchStatus? {
-        guard var value = semanticStatus, let folder, settings.enabled,
-              !settings.folders.contains(where: { ExcludedFolders.contains($0, path: folder) || ExcludedFolders.contains(folder, path: $0) }) else { return semanticStatus }
+        let status = settings.semanticEnabled ? semanticStatus : documentStatus
+        guard var value = status, let folder, settings.enabled, !settings.folders.isEmpty,
+              !settings.folders.contains(where: { ExcludedFolders.contains($0, path: folder) || ExcludedFolders.contains(folder, path: $0) }) else { return status }
         let t = settings.text
         value = SupplementarySearchStatus(title: t("这个文件夹还没有识别内容", "Content is not recognized in this folder"),
                                           message: t("\(folder) 未加入内容搜索范围。可以按文件名查找，或在设置中添加这个文件夹。", "\(folder) is outside your content folders. Search by filename, or add this folder in settings."),
-                                          actionTitle: t("添加文件夹…", "Add a Folder…"), canSearch: false, indexedFiles: settings.semanticFiles)
+                                          actionTitle: t("添加文件夹…", "Add a Folder…"), canSearch: false, indexedFiles: 0)
         value.folders = settings.folders
         value.summary = t("当前位置尚未识别内容", "Content not recognized in this location")
+        return value
+    }
+
+    private var documentStatus: SupplementarySearchStatus {
+        let t = settings.text
+        let title: String, message: String
+        if !settings.enabled {
+            title = t("内容搜索已关闭", "Content search is off")
+            message = t("在设置中启用内容搜索，或切换到文件名搜索。", "Enable content search in Settings or switch to filenames.")
+        } else if settings.folders.isEmpty {
+            title = t("还没有添加内容文件夹", "No content folders yet")
+            message = t("添加文件夹后，即可搜索文档和图片里的文字。", "Add a folder to search text in documents and images.")
+        } else if !settings.error.isEmpty {
+            title = t("内容索引未完成", "Content indexing incomplete"); message = settings.error
+        } else if settings.paused || settings.running {
+            title = settings.paused ? t("内容索引已暂停", "Content indexing paused") : t("正在索引内容", "Indexing contents")
+            message = t("已索引 \(settings.indexed) 个文件，已有内容仍可搜索。", "You can search the \(settings.indexed) files already indexed.")
+        } else {
+            title = t("没有匹配的内容", "No matching content")
+            message = t("试试更短的词，或检查内容索引文件夹。", "Try a shorter phrase or check your content folders.")
+        }
+        var value = SupplementarySearchStatus(title: title, message: message, actionTitle: t("查看内容搜索范围…", "Manage Content Folders…"),
+                                              canSearch: isEnabled && settings.indexed > 0, indexedFiles: settings.indexed)
+        value.folders = settings.folders
+        if isEnabled && (settings.paused || settings.running || !settings.error.isEmpty) { value.summary = title }
         return value
     }
 

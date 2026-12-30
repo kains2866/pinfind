@@ -337,7 +337,7 @@ enum L10n {
         "empty.filteredHelp": ("没有文件同时满足这些条件。可以单独移除上方条件，或清除全部条件后再试。", "No files match all these filters. Remove a filter above, or clear all filters and try again."),
         "empty.body": ("换个更短的词，或移除部分筛选条件后再试。", "Try a shorter phrase or remove some filters."),
         "indexing.title": ("正在建立索引", "Building index"),
-        "indexing.body": ("已扫描 %@ 项。首次建立大约需要一分钟，之后每次启动都即开即用。", "%@ items scanned. The first build takes about a minute; later launches are instant."),
+        "indexing.body": ("已扫描 %@ 项。首次索引耗时取决于文件数量，以后启动会加载已有索引。", "%@ items scanned. Initial indexing time depends on the number of files. Later launches reuse the saved index."),
         "welcome.subtitle": ("按下快捷键，搜索这台 Mac 上的文件。", "Press the shortcut to search files on this Mac."),
         "welcome.changeHotkey": ("更改快捷键…", "Change Shortcut…"),
         "welcome.permission": ("完全磁盘访问权限", "Full Disk Access"),

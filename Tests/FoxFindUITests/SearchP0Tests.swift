@@ -26,6 +26,24 @@ private final class ControlledContent: SupplementarySearchProvider {
 }
 
 final class SearchP0Tests: XCTestCase {
+    func testDisabledContentDoesNotScheduleSecondSearch() {
+        let store = fixture(), content = ControlledContent()
+        content.isEnabled = false
+        let scheduled = expectation(description: "No supplementary lookup for a name-only profile")
+        scheduled.isInverted = true; content.work = { scheduled.fulfill() }
+        let c = SearchViewController(snapshot: true); _ = c.view
+        c.additionalSources = { [SearchSource(id: "fixture", displayName: "", isOnline: false, store: store)] }
+        c.supplementaryProvider = content; c.searchField.text = "invoice"; c.startSearch()
+        waitUntil { c.results.result?.count == 2 }
+        wait(for: [scheduled], timeout: 0.35)
+        XCTAssertEqual(c.results.result?.count, 2)
+    }
+    func testPhysicalPageCaptionKeepsUTF16SnippetHighlight() {
+        let hit = SupplementaryHit(sourceID: "fixture", entryID: 1, detail: "📄合同", highlights: [NSRange(location: 2, length: 2)], matchedPage: 201, matchedText: "合同")
+        let caption = hit.presentation
+        XCTAssertTrue(caption.text.hasPrefix(L10n.text("workspace.page", "201")))
+        XCTAssertEqual(caption.highlights.map { (caption.text as NSString).substring(with: $0) }, ["合同"])
+    }
     private func fixture() -> IndexStore {
         _ = NSApplication.shared
         let names = ["", "invoice-z.txt", "memo-a.txt", "invoice-b.txt"]

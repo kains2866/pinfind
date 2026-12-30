@@ -162,6 +162,7 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         let caption = file.kind == 2 ? L10n.text("meta.app") : directory ? L10n.text("meta.folder") : Presentation.sizeText(file.size)
         cell.tile.name.stringValue = file.name; cell.tile.detail.stringValue = file.source.isOnline ? caption : L10n.text("source.offline")
         if !semanticCaption.isEmpty { cell.tile.detail.stringValue = semanticCaption }
+        else if let page = file.detail?.matchedPage { cell.tile.detail.stringValue += " · " + L10n.text("workspace.page", String(page)) }
         cell.tile.toolTip = (file.detail?.detail).map { $0 + "\n" + file.path } ?? file.path; cell.tile.setAccessibilityLabel(file.name)
         cell.tile.star.isFavorite = favorite
         cell.tile.star.onPress = { [weak self] in self?.onSelect?(indexPath.item); self?.onFavorite?(file) }

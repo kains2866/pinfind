@@ -218,6 +218,7 @@ final class SearchPresentation {
         return result
     }
     var hasSupplements: Bool { supplementedRows != nil }
+    var hasContentHits: Bool { !details.isEmpty }
     func withoutSupplements() -> SearchPresentation { single.map(SearchPresentation.init) ?? SearchPresentation(multiple!) }
     func index(sourceID: String, store: IndexStore, id: UInt32, path: String) -> Int? {
         guard let source = sources.first(where: { $0.id == sourceID }) else { return nil }
