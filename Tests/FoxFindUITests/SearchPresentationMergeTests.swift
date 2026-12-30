@@ -87,10 +87,14 @@ final class SearchPresentationMergeTests: XCTestCase {
         let cancelled = base.supplement(hits, options: .init(), cancelled: { checks += 1; return checks == 3 })
         XCTAssertNil(cancelled)
         XCTAssertEqual(checks, 3)
-        let combined = base.supplement(hits, options: .init())
-        XCTAssertEqual(combined.count, count + 1)
-        XCTAssertEqual(combined.row(count)?.id, UInt32(count + 1))
-        XCTAssertEqual(combined.detail(at: count)?.detail, "text")
+        for size in [1, 2, 8, 9, 64] {
+            let combined = base.supplement(Array(hits.prefix(size)), options: .init())
+            XCTAssertEqual(combined.count, count + 1)
+            XCTAssertEqual(combined.row(count)?.id, UInt32(count + 1))
+            XCTAssertEqual(combined.detail(at: count)?.detail, "text")
+        }
+        let last = try XCTUnwrap(base.row(count - 1))
+        XCTAssertEqual(base.supplement([.init(sourceID: "startup", entryID: last.id, detail: "overlap")], options: .init()).count, count)
     }
 
     func testAddingDetailsPreservesTiesInExplicitCatalogOrder() throws {

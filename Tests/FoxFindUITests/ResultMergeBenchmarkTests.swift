@@ -61,7 +61,7 @@ final class ResultMergeBenchmarkTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["FOX_MERGE_BENCHMARK"] == "1" else { throw XCTSkip("Opt-in merge benchmark") }
         let source = catalog("startup")
         let base = SearchPresentation(try XCTUnwrap(Searcher.search(.parse("report"), in: source.store)))
-        for size in [8, 9, 64] {
+        for size in [1, 2, 3, 8, 9, 64] {
             let hits = (0..<size).map { i in
                 SupplementaryHit(sourceID: source.id, entryID: UInt32(100_001 - i * 1201), detail: "report")
             }

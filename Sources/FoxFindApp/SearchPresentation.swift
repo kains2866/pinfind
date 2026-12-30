@@ -161,16 +161,21 @@ final class SearchPresentation {
         return mergeLocked(0)
     }
     private static func removeMatches(in ids: [UInt32], from candidates: inout Set<UInt32>, cancelled: () -> Bool) -> Bool {
-        // Screen out most IDs with a small fixed table. Collisions still require
-        // exact set membership. Tiny batches use contiguous comparisons directly.
-        let small = candidates.count <= 8
-        var buckets = [UInt8](repeating: 0, count: small ? 0 : 8192)
-        if !small { for id in candidates { buckets[Int(id & 8191)] = 1 } }
+        // Avoid setting up a table for one match or a short filename buffer.
+        if ids.count <= 4096 && candidates.count <= 8 {
+            candidates = candidates.filter { !ids.contains($0) }
+            return true
+        }
+        let single = candidates.count == 1 ? candidates.first : nil
+        // Multiple hits scan long buffers once. Bucket collisions still require
+        // exact set membership, even for IDs sharing all their low bits.
+        var buckets = [UInt8](repeating: 0, count: single == nil ? 8192 : 0)
+        if single == nil { for id in candidates { buckets[Int(id & 8191)] = 1 } }
         for start in stride(from: 0, to: ids.count, by: 4096) {
             if cancelled() { return false }
             let chunk = ids[start..<min(start + 4096, ids.count)]
-            if small {
-                for id in candidates where chunk.contains(id) { candidates.remove(id) }
+            if let single {
+                if chunk.contains(single) { candidates.remove(single); break }
             } else {
                 for id in chunk where buckets[Int(id & 8191)] != 0 { candidates.remove(id) }
             }
