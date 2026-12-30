@@ -154,7 +154,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         supplementaryProvider?.sourcesDidChange(searchSources)
         results.cancelPress()
         let contentDisabled = supplementaryProvider?.isEnabled != true && results.result?.hasSupplements == true
-        if supplementaryProvider?.isEnabled != true, let result = results.result, result.hasSupplements {
+        if contentDisabled && results.actionsSuspended {
+            // Dropping content matches must not republish the previous query's filenames.
+            results.clear()
+        } else if contentDisabled, let result = results.result {
             let base = toolsBar.mode == .contents ? result.supplement([], options: filters.options, only: true) : result.withoutSupplements()
             let row = results.selectedItem.flatMap { base.index(sourceID: $0.source.id, store: $0.source.store, id: $0.id, path: $0.path) } ?? 0
             present(base, selection: row, resetScroll: false)

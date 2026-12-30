@@ -172,6 +172,22 @@ final class SupplementarySearchTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(controller.results.result?.count, 1)
     }
+    func testDisablingContentsMidQueryDoesNotReactivatePreviousFile() throws {
+        _ = NSApplication.shared
+        let store = store(), provider = Provider(), controller = SearchViewController(snapshot: true)
+        _ = controller.view
+        controller.additionalSources = { [.init(id: "startup", displayName: "", isOnline: true, store: store)] }
+        controller.supplementaryProvider = provider
+        let base = SearchPresentation(try XCTUnwrap(Searcher.search(.parse("发票"), in: store)))
+        controller.present(base.supplement([.init(sourceID: "startup", entryID: 3, detail: "text")], options: .init()))
+        XCTAssertNotNil(controller.results.selectedItem)
+        controller.searchField.text = "unrelated"; controller.startSearch()
+        XCTAssertNil(controller.results.selectedItem)
+        provider.isEnabled = false; controller.sourcesChanged()
+        XCTAssertNil(controller.results.selectedItem)
+        XCTAssertTrue(controller.makeFileActions().isEmpty)
+    }
+
     func testStaleAndUnknownMatchesAreIgnored() throws {
         let store = store(), base = SearchPresentation(try XCTUnwrap(Searcher.search(Query.parse("发票"), in: store)))
         let result = base.supplement([.init(sourceID: "absent", entryID: 1, detail: "x"), .init(sourceID: "startup", entryID: 99, detail: "x")], options: .init())
