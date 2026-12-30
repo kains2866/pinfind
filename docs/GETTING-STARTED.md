@@ -37,6 +37,13 @@ Pages, Numbers, Keynote, XLS and PPT depend on the installed macOS importers and
 single-file document. Undownloaded cloud files are skipped during extraction and automatic preview.
 Folder access alone does not add a folder to the content index.
 
+## Find a file on a disconnected drive
+
+Let the drive finish indexing while connected. Keep **Search saved catalogs after disconnecting drives**
+enabled. Offline results show the drive name. You can search filenames and previously indexed text in
+your content folders. Changing filters offline only hides or reveals saved entries. Reconnect to open
+originals, pick up file changes or include folders that were excluded during the last scan.
+
 ## Description and similar-image search (experimental)
 
 1. Add a content folder containing suitable photos or documents.

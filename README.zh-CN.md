@@ -134,12 +134,10 @@ Fox Find 帮你少找了一会儿文件？[请作者喝杯咖啡](https://afdian
 <details>
 <summary>从源码构建</summary>
 
-需要 Apple 芯片 Mac、macOS 14+、Swift 5.10+ 的 Xcode/命令行工具、Git、CMake 和 Ninja。
-首次构建会获取固定版本的 llama.cpp 源码，不会下载模型权重。
+需要 Apple 芯片 Mac、macOS 14+、Swift 5.10+ 的 Xcode/命令行工具、Git 和 CMake。macOS 上可选用 Ninja。
+在本分支的源码目录执行以下命令。首次构建会获取固定版本的 llama.cpp 源码，不会下载模型权重。
 
 ```sh
-git clone https://github.com/Livindesign/fox-find.git
-cd fox-find
 source scripts/swift-environment.sh
 bash scripts/build-llama.sh
 CI=true swift test --jobs 1

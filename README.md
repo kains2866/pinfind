@@ -145,12 +145,10 @@ compatibility testing and documentation. [Support details / 支持说明](SUPPOR
 <summary>Build from source</summary>
 
 Requires Apple silicon, macOS 14+, Xcode / Command Line Tools with Swift 5.10+,
-Git, CMake and Ninja. The first build fetches pinned llama.cpp source; model weights
-are not downloaded by the build.
+Git and CMake. Ninja is optional on macOS. Run the following from this fork's source
+directory. The first build fetches pinned llama.cpp source without model weights.
 
 ```sh
-git clone https://github.com/Livindesign/fox-find.git
-cd fox-find
 source scripts/swift-environment.sh
 bash scripts/build-llama.sh
 CI=true swift test --jobs 1
