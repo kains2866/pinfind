@@ -4,7 +4,7 @@ import FoxFindCore
 
 private final class KeyHint: FlippedView {
     var key: String { didSet { needsLayout = true; needsDisplay = true } }
-    private let label = Theme.label(11.5, .regular, .tertiaryLabelColor)
+    private let label = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
     private let keyFont = NSFont.systemFont(ofSize: 10.5, weight: .medium)
     private var capWidth: CGFloat { max(28, Theme.textWidth(key, font: keyFont) + 14) }
     var desiredWidth: CGFloat { capWidth + 8 + Theme.textWidth(label.stringValue, font: label.font!) + 4 }
@@ -28,7 +28,7 @@ final class FooterBar: FlippedView {
     private let toast = Theme.label(11.5, .regular, .labelColor)
     private var toastTimer: Timer?
     private var toastContent: (ToastKind, String)?
-    private let status = Theme.label(11.5, .regular, .tertiaryLabelColor)
+    private let status = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
     private let hints = [KeyHint("↩", L10n.text("hint.open")), KeyHint("⌘Y", L10n.text("hint.preview"))]
     let actions = ToolbarButton()
     var onActions: (() -> Void)?
@@ -46,7 +46,7 @@ final class FooterBar: FlippedView {
     var spacePreview = false { didSet { updatePreviewKey() } }
     var previewKey: String { spacePreview ? L10n.text("hint.space") : "⌘Y" }
     private func updatePreviewKey() { hints[1].key = previewKey; needsLayout = true }
-    var warning = false { didSet { status.textColor = warning ? .systemOrange : .tertiaryLabelColor; needsLayout = true } }
+    var warning = false { didSet { status.textColor = warning ? .systemOrange : Theme.Ink.glassDetail; needsLayout = true } }
     var statusHelp = "" { didSet { guard oldValue != statusHelp else { return }; status.toolTip = text + (statusHelp.isEmpty ? "" : "\n" + statusHelp); status.setAccessibilityHelp(status.toolTip) } }
     var text: String { get { status.stringValue } set { guard status.stringValue != newValue else { return }; status.stringValue = newValue; status.toolTip = newValue + (statusHelp.isEmpty ? "" : "\n" + statusHelp) } }
     // Hints explain the keyboard controls even when there is no selected result.

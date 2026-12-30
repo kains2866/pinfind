@@ -32,10 +32,10 @@ final class ResultCell: NSTableCellView {
     let favoriteButton = FavoriteStarButton(frame: .zero)
     let actionsButton = ToolbarButton(symbol: "ellipsis")
     private let nameLabel = Theme.label(13.5, .medium, .labelColor)
-    private let detailLabel = Theme.label(11.5, .regular, .secondaryLabelColor)
-    private let pathLabel = Theme.label(11.5, .regular, .secondaryLabelColor)
-    private let dateLabel = Theme.label(11.5, .regular, .secondaryLabelColor)
-    private let sizeLabel = Theme.label(11.5, .regular, .tertiaryLabelColor)
+    private let detailLabel = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
+    private let pathLabel = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
+    private let dateLabel = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
+    private let sizeLabel = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
     private(set) var configuration = 0
     private var displayedItem: ResultItem?
     var displayedResult: ResultItem? { displayedItem }
@@ -98,7 +98,7 @@ final class ResultCell: NSTableCellView {
         let token = configuration
         displayingThumbnail = false
         updateThumbnailStyle()
-        let name = NSMutableAttributedString(string: item.name, attributes: [.font: nameLabel.font!, .foregroundColor: item.source.isOnline ? NSColor.labelColor : NSColor.tertiaryLabelColor])
+        let name = NSMutableAttributedString(string: item.name, attributes: [.font: nameLabel.font!, .foregroundColor: item.source.isOnline ? NSColor.labelColor : Theme.Ink.glassDetail])
         for range in item.source.isOnline ? Presentation.highlightRanges(name: item.name, query: query) : [] {
             name.addAttributes([.foregroundColor: Theme.accentText(self), .font: NSFont.systemFont(ofSize: 13.5, weight: .semibold)], range: range)
         }
@@ -109,7 +109,7 @@ final class ResultCell: NSTableCellView {
         detailTextWidth = 0
         if let detail = item.detail {
             let decoration = detail.presentation
-            let text = NSMutableAttributedString(string: decoration.text + " · ", attributes: [.font: detailLabel.font!, .foregroundColor: NSColor.secondaryLabelColor])
+            let text = NSMutableAttributedString(string: decoration.text + " · ", attributes: [.font: detailLabel.font!, .foregroundColor: Theme.Ink.glassDetail])
             for range in decoration.highlights where NSMaxRange(range) <= text.length { text.addAttribute(.foregroundColor, value: Theme.accentText(self), range: range) }
             detailLabel.attributedStringValue = text; detailLabel.toolTip = decoration.text
             detailTextWidth = ceil(text.size().width)
@@ -359,9 +359,9 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         gridNeedsReload = true
         if gridMode { grid.reload(count: result?.count ?? 0, selection: selectedRow); gridNeedsReload = false }
     }
-    private let hoverPlate = TintPlate(radius: 10) { _ in NSColor.labelColor.withAlphaComponent(0.04) }
-    private let selectionPlate = TintPlate(radius: 10) { view in
-        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.18 : 0.16)
+    private let hoverPlate = TintPlate(radius: Theme.Surface.rowRadius) { _ in NSColor.labelColor.withAlphaComponent(0.04) }
+    private let selectionPlate = TintPlate(radius: Theme.Surface.rowRadius, finish: .selection) { view in
+        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.14 : 0.19)
     }
     private var refreshing = false, repeating = false
     private var pressGeneration = 0

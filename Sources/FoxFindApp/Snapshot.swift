@@ -131,7 +131,7 @@ enum Snapshot {
             let model = guide ?? GuideModel(defaults: guideDefaults, returningUser: false)
             if !model.active { model.send(.start) }
             if model.step == .result { model.resultsChanged(available: true, previewable: true) }
-            let host = NSHostingView(rootView: GuideCard(model: model)); host.sizingOptions = []
+            let host = NSHostingView(rootView: GuideCard(model: model, snapshot: true)); host.sizingOptions = []
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 306, height: 610), styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = host; window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             RunLoop.main.run(until: Date().addingTimeInterval(1.2)); host.layoutSubtreeIfNeeded()

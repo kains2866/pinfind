@@ -14,7 +14,14 @@ final class FoxPolishTests: XCTestCase {
             let label = try XCTUnwrap(footer.actions.subviews.compactMap { $0 as? NSTextField }.first)
             XCTAssertEqual(label.stringValue, L10n.text("hint.actions"))
             XCTAssertGreaterThanOrEqual(label.frame.width, label.cell!.cellSize.width)
-            XCTAssertEqual(label.textColor, .tertiaryLabelColor)
+            for (name, hex) in [(NSAppearance.Name.darkAqua, "303544"), (.aqua, "DBE3ED")] {
+                let bg = try XCTUnwrap(AppearancePreferences.color(hex))
+                try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                    guard let fg = label.textColor?.usingColorSpace(.sRGB),
+                          let ink = bg.blended(withFraction: fg.alphaComponent, of: fg.withAlphaComponent(1)) else { return XCTFail("Unresolved foreground") }
+                    XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(ink, bg), 4.5, "Footer over \(hex)")
+                }
+            }
         }
     }
     func testDetachedGuideMatchesParentTopAndBottomAfterResizeAndMove() throws {

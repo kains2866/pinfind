@@ -1,42 +1,68 @@
 import AppKit
 import QuartzCore
+import SwiftUI
 
-final class PanelSurface: FlippedView {
-    private let effect = NSVisualEffectView()
-    private let snapshot: Bool
-    init(snapshot: Bool) {
-        self.snapshot = snapshot
-        super.init(frame: NSRect(origin: .zero, size: Theme.panelSize))
-        wantsLayer = true; layer?.cornerRadius = Theme.corner; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
-        if !snapshot {
-            effect.material = .popover; effect.blendingMode = .behindWindow; effect.state = .active
-            let mask = NSImage(size: NSSize(width: 46, height: 46), flipped: false) { rect in
-                NSColor.black.setFill(); NSBezierPath(roundedRect: rect, xRadius: 22, yRadius: 22).fill(); return true
-            }
-            mask.capInsets = NSEdgeInsets(top: 22, left: 22, bottom: 22, right: 22)
-            mask.resizingMode = .stretch; effect.maskImage = mask
-            addSubview(effect)
-        }
-        addSubview(SurfaceTint(snapshot: snapshot))
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layout() {
-        super.layout(); effect.frame = bounds
-        subviews.first(where: { $0 is SurfaceTint })?.frame = bounds
-    }
+#if compiler(>=6.2)
+@available(macOS 26.0, *)
+private final class WindowGlass: NSGlassEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+#endif
+
+struct PanelBackground: NSViewRepresentable {
+    var snapshot = false
+    func makeNSView(context: Context) -> PanelSurface { PanelSurface(snapshot: snapshot) }
+    func updateNSView(_ nsView: PanelSurface, context: Context) {}
 }
 
-private final class SurfaceTint: NSView {
-    let snapshot: Bool
-    init(snapshot: Bool) { self.snapshot = snapshot; super.init(frame: .zero) }
+final class PanelSurface: FlippedView {
+    private let effect: NSView?
+    private let tint: TintPlate
+    init(snapshot: Bool) {
+        effect = snapshot ? nil : Self.backdrop()
+        tint = TintPlate(radius: Theme.corner, finish: .window) { view in
+            let dark = Theme.dark(view)
+            let alpha = snapshot || Theme.Surface.opaque ? 1 : Theme.Surface.tintOpacity(dark: dark)
+            return Theme.glassTint(dark: dark).withAlphaComponent(alpha)
+        }
+        super.init(frame: NSRect(origin: .zero, size: Theme.panelSize))
+        wantsLayer = true; layer?.cornerRadius = Theme.corner; layer?.cornerCurve = .continuous; layer?.masksToBounds = true
+        if let effect {
+            effect.setAccessibilityElement(false)
+            addSubview(effect)
+        }
+        addSubview(tint)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        displayOptionsChanged()
+    }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) {
-        let dark = Theme.dark(self)
-        let path = NSBezierPath(roundedRect: bounds, xRadius: 22, yRadius: 22)
-        let opaque = snapshot || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let tint = Theme.glassTint(dark: dark)
-        tint.withAlphaComponent(opaque ? 1 : Theme.Surface.tintOpacity(dark: dark)).setFill(); path.fill()
+    private static func backdrop() -> NSView {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let glass = WindowGlass(frame: .zero)
+            glass.style = .regular; glass.cornerRadius = Theme.corner
+            return glass
+        }
+        #endif
+        let blur = NSVisualEffectView()
+        blur.material = .popover; blur.blendingMode = .behindWindow; blur.state = .active
+        let radius = Theme.corner, diameter = 2 * radius + 2
+        let mask = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
+            NSColor.black.setFill(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill(); return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch; blur.maskImage = mask
+        return blur
+    }
+    @objc private func displayOptionsChanged() {
+        effect?.isHidden = Theme.Surface.opaque
+        tint.needsDisplay = true
+    }
+    override func layout() {
+        super.layout()
+        if let effect { Theme.place(effect, bounds) }
+        Theme.place(tint, bounds)
     }
 }
 

@@ -2,14 +2,6 @@ import AppKit
 import SwiftUI
 import FoxFindCore
 
-private struct GuideGlass: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView(); view.material = .popover; view.blendingMode = .behindWindow; view.state = .active
-        return view
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
 /// A finite demonstration, not a permanent attention-grabbing loop.
 private struct GuideKeycaps: View {
     let page: Int
@@ -67,8 +59,8 @@ struct GuideCard: View {
     @ObservedObject private var appearance = AppearancePreferences.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var compact = false
+    var snapshot = false
     var primary: (() -> Void)?
     var secondary: (() -> Void)?
     private var background: NSColor { Theme.glassTint(dark: scheme == .dark) }
@@ -146,8 +138,8 @@ struct GuideCard: View {
                 .animation(motion, value: model.cardStep)
         }
         .padding(compact ? 14 : 23).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { ZStack { GuideGlass(); Color(nsColor: background).opacity(reduceTransparency ? 1 : Theme.Surface.tintOpacity(dark: scheme == .dark)) } }
-        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .background(PanelBackground(snapshot: compact || snapshot).allowsHitTesting(false))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.local("使用引导，第 \(model.cardNumber) 步，共 3 步", "Getting started, step \(model.cardNumber) of 3"))
         .accessibilityIdentifier("guide.card")

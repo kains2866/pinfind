@@ -47,7 +47,7 @@ final class ToolbarButton: ChromeButton {
     var shortcutHint: String? { didSet { needsLayout = true; needsDisplay = true } }
     var quietHint = false {
         didSet {
-            if quietHint && hintLabel == nil { let label = Theme.label(11.5, .regular, .tertiaryLabelColor); addSubview(label); hintLabel = label }
+            if quietHint && hintLabel == nil { let label = Theme.label(11.5, .regular, Theme.Ink.glassDetail); addSubview(label); hintLabel = label }
             hintLabel?.isHidden = !quietHint; needsLayout = true; needsDisplay = true
         }
     }
@@ -102,10 +102,10 @@ final class ToolbarButton: ChromeButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         let selectedInk = Theme.accentText(self)
-        let ink: NSColor = active ? selectedInk : (hovered ? .labelColor : (quietHint ? .tertiaryLabelColor : .secondaryLabelColor))
+        let ink: NSColor = active ? selectedInk : (hovered ? .labelColor : (quietHint ? Theme.Ink.glassDetail : .secondaryLabelColor))
         if active && selection == .tint || hovered || menuExpanded || cell?.isHighlighted == true {
             (active ? selectedInk.withAlphaComponent(0.14) : NSColor.labelColor.withAlphaComponent(0.055)).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 7, yRadius: 7).fill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 16, yRadius: 16).fill()
         }
         if active && selection == .underline {
             selectedInk.setFill()
@@ -137,7 +137,7 @@ final class SearchToolsBar: FlippedView {
     let more = ToolbarButton(symbol: "ellipsis")
     let list = ToolbarButton(symbol: "list.bullet"), grid = ToolbarButton(symbol: "square.grid.2x2")
     var sortControl: ChromeButton? { didSet { if let sortControl { addSubview(sortControl) }; needsLayout = true } }
-    private let viewModePlate = TintPlate(radius: 8) { _ in NSColor.labelColor.withAlphaComponent(0.035) }
+    private let viewModePlate = TintPlate(radius: Theme.Surface.capsuleRadius, finish: .selection) { _ in NSColor.labelColor.withAlphaComponent(0.035) }
     var onMode: ((SearchMode) -> Void)?
     var onScope: (() -> Void)?, onRefine: (() -> Void)?, onMore: (() -> Void)?
     var mode: SearchMode = .combined { didSet { localize() } }

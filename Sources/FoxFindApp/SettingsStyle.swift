@@ -15,7 +15,12 @@ public struct SettingsGroup<Content: View>: View {
             header.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 16) { content }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(18)
-                .background(Color(nsColor: Theme.Surface.section), in: RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius))
+                .background(Color.primary.opacity(Theme.Surface.section.alphaComponent), in: RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius)
+                        .strokeBorder(Color.primary.opacity(Theme.Surface.border.alphaComponent), lineWidth: Theme.Surface.stroke)
+                        .allowsHitTesting(false)
+                }
             footer.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 4)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -30,20 +35,16 @@ private struct SettingsButtonBody: View {
     @Environment(\.isEnabled) private var enabled
     @State private var hovered = false
     var body: some View {
+        let plate = configuration.isPressed ? Theme.Control.pressed : hovered ? Theme.Control.hover : Theme.Control.secondary
         configuration.label.font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Color(nsColor: Theme.Ink.primary).opacity(enabled ? 1 : 0.32))
+            .foregroundStyle(Color.primary.opacity(enabled ? 1 : 0.38))
             .padding(.horizontal, Theme.Control.horizontalInset).frame(minHeight: Theme.Control.height)
-            .background(Color(nsColor: configuration.isPressed ? Theme.Control.pressed : hovered ? Theme.Control.hover : Theme.Control.secondary),
-                        in: RoundedRectangle(cornerRadius: Theme.Surface.controlRadius))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Surface.controlRadius))
+            .background(Color.primary.opacity(plate.alphaComponent), in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.primary.opacity(Theme.Control.border.alphaComponent), lineWidth: Theme.Surface.stroke).allowsHitTesting(false) }
+            .contentShape(Capsule())
             .onHover { hovered = $0 && enabled }
             .animation(Theme.Motion.reduced ? nil : .easeOut(duration: Theme.Motion.hover), value: hovered)
     }
-}
-
-private struct SettingsGlass: NSViewRepresentable {
-    func makeNSView(context: Context) -> PanelSurface { PanelSurface(snapshot: false) }
-    func updateNSView(_ nsView: PanelSurface, context: Context) {}
 }
 
 struct SettingsShell<Content: View>: View {
@@ -54,7 +55,8 @@ struct SettingsShell<Content: View>: View {
             HStack { Text(L10n.text("settings.title")).font(.system(size: 15, weight: .semibold)); Spacer() }
                 .padding(.leading, 78).frame(height: 52)
             content.frame(maxHeight: .infinity)
-        }.frame(width: 540, height: 600).background(SettingsGlass()).clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius)).ignoresSafeArea()
+        }.frame(width: 540, height: 600).background(PanelBackground(snapshot: model.snapshot).allowsHitTesting(false))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius)).ignoresSafeArea()
     }
 }
 

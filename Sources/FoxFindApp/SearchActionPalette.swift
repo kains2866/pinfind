@@ -108,7 +108,8 @@ final class SearchActionTable: NSTableView {
 final class SearchActionPalette: FlippedView, NSTableViewDataSource, NSTableViewDelegate {
     let table = SearchActionTable()
     let scroll = ResultScrollView()
-    private let surface = PanelSurface(snapshot: false)
+    // This overlay already sits on a glass window. Keep the filenames underneath private.
+    private let surface = PanelSurface(snapshot: true)
     private let title = Theme.label(13, .medium, .labelColor)
     private let hint = Theme.label(11, .regular, .secondaryLabelColor)
     private(set) var actions: [SearchAction] = []

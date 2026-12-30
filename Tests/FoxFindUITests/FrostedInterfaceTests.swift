@@ -7,6 +7,53 @@ import Quartz
 
 final class FrostedInterfaceTests: XCTestCase {
     override func setUp() { super.setUp(); _ = NSApplication.shared }
+    func testWindowUsesOneNativeMaterialAndSnapshotsNeedNoBackdrop() throws {
+        let panel = PanelSurface(snapshot: false), snapshot = PanelSurface(snapshot: true)
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        for width: CGFloat in [720, 1200] {
+            panel.setFrameSize(NSSize(width: width, height: 500)); panel.layoutSubtreeIfNeeded()
+            let legacy = panel.subviews.filter { $0 is NSVisualEffectView && !$0.isHidden }
+            XCTAssertFalse(snapshot.subviews.contains { $0 is NSVisualEffectView })
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                let glass = panel.subviews.compactMap { $0 as? NSGlassEffectView }.filter { !$0.isHidden }
+                XCTAssertEqual(glass.count, reduced ? 0 : 1)
+                XCTAssertTrue(legacy.isEmpty)
+                XCTAssertFalse(snapshot.subviews.contains { $0 is NSGlassEffectView })
+                if let backing = glass.first {
+                    XCTAssertEqual(backing.frame, panel.bounds)
+                    XCTAssertEqual(backing.cornerRadius, Theme.corner)
+                    XCTAssertNil(backing.hitTest(NSPoint(x: 40, y: 40)))
+                }
+                continue
+            }
+            #endif
+            XCTAssertEqual(legacy.count, reduced ? 0 : 1)
+        }
+    }
+
+    func testSearchFieldAndSettingsPlatesNeverCaptureClicks() throws {
+        let field = SearchField(frame: NSRect(x: 0, y: 0, width: 960, height: Theme.searchHeight))
+        field.text = "项目"
+        for width: CGFloat in [680, 720, 960, 1200] {
+            field.setFrameSize(NSSize(width: width, height: Theme.searchHeight)); field.layoutSubtreeIfNeeded()
+            let plates = field.subviews.compactMap { $0 as? TintPlate }
+            XCTAssertEqual(plates.count, 2)
+            for plate in plates {
+                XCTAssertTrue(field.bounds.contains(plate.frame))
+                XCTAssertNil(plate.hitTest(NSPoint(x: plate.frame.midX, y: plate.frame.midY)))
+            }
+            let search = try XCTUnwrap(plates.first { $0.frame.contains(field.input.frame) })
+            let settings = try XCTUnwrap(plates.first { $0.frame.contains(field.settings.frame) })
+            XCTAssertTrue(search.frame.contains(field.clear.frame))
+            XCTAssertLessThan(search.frame.maxX, settings.frame.minX)
+            XCTAssertEqual(settings.frame.width, settings.frame.height)
+            XCTAssertTrue(field.hitTest(NSPoint(x: settings.frame.maxX - 4, y: settings.frame.midY)) === field.settings)
+            for button in [field.settings, field.clear] {
+                XCTAssertTrue(field.hitTest(NSPoint(x: button.frame.midX, y: button.frame.midY)) === button)
+            }
+        }
+    }
     func testDropdownRotationKeepsCenterAcrossTrackingRelayoutAndResize() throws {
         let bar = SearchToolsBar(frame: NSRect(x: 0, y: 0, width: 960, height: 44))
         let window = NSWindow(contentRect: bar.frame, styleMask: .borderless, backing: .buffered, defer: false)

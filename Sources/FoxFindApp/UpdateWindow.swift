@@ -2,11 +2,6 @@ import AppKit
 import SwiftUI
 import FoxFindCore
 
-private struct UpdateGlass: NSViewRepresentable {
-    func makeNSView(context: Context) -> PanelSurface { PanelSurface(snapshot: false) }
-    func updateNSView(_ nsView: PanelSurface, context: Context) {}
-}
-
 private struct UpdateActionStyle: ButtonStyle {
     var primary = false
     func makeBody(configuration: Configuration) -> some View {
@@ -104,7 +99,7 @@ struct UpdateView: View {
                 }
             }
         }.font(.system(size: 12)).padding(28).frame(width: 440, height: contentHeight)
-            .background(UpdateGlass()).clipShape(RoundedRectangle(cornerRadius: 22))
+            .background(PanelBackground(snapshot: model.snapshot).allowsHitTesting(false)).clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius))
             .animation(.easeOut(duration: reducedMotion ? 0 : 0.18), value: section)
     }
     private var isChecking: Bool { model.state == .checking || model.state == .idle }

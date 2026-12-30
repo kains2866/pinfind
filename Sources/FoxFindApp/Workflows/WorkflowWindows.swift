@@ -86,7 +86,7 @@ class WorkflowWindow: NSWindowController, NSWindowDelegate {
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.minSize = NSSize(width: width, height: height); panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true; panel.hasShadow = true; panel.isOpaque = false
-        panel.backgroundColor = NSColor(name: nil) { Theme.glassTint(dark: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+        panel.backgroundColor = .clear
         let surface = PanelSurface(snapshot: false); panel.contentView = surface
         body.frame = surface.bounds; body.autoresizingMask = [.width, .height]; surface.addSubview(body)
         heading.stringValue = "Fox Find"; pageTitle.stringValue = title; status.lineBreakMode = .byTruncatingTail

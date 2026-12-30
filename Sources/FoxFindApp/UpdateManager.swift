@@ -24,7 +24,7 @@ final class UpdateManager: ObservableObject {
     var onChange: (() -> Void)?
     private let preferences: UpdatePreferences
     let runningVersion: UpdateVersion
-    private let snapshot: Bool
+    let snapshot: Bool
     private var timer: Timer?
     private var windowController: UpdateWindowController?
     private var started = false

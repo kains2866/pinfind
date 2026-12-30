@@ -43,6 +43,7 @@ private struct WelcomeKeycap: View {
 
 struct WelcomeContent: View {
     @ObservedObject var model: WelcomeModel
+    var snapshot = false
     @Environment(\.displayScale) private var displayScale
     private let modifierKeys: [(Int, String, NSEvent.ModifierFlags)] = [
         (controlKey, "⌃", .control), (optionKey, "⌥", .option), (shiftKey, "⇧", .shift), (cmdKey, "⌘", .command)
@@ -83,7 +84,7 @@ struct WelcomeContent: View {
         .foregroundStyle(Color(nsColor: .labelColor))
         .padding(.horizontal, 28).padding(.top, 36).padding(.bottom, 24)
         .frame(width: 420).fixedSize(horizontal: false, vertical: true)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(PanelBackground(snapshot: snapshot).allowsHitTesting(false))
     }
 }
 
@@ -117,9 +118,10 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         model = WelcomeModel(granted: granted, snapshot: snapshot)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
+        window.isOpaque = false; window.backgroundColor = .clear
         super.init(window: window)
         window.delegate = self
-        let hosting = NSHostingController(rootView: WelcomeContent(model: model))
+        let hosting = NSHostingController(rootView: WelcomeContent(model: model, snapshot: snapshot))
         hosting.safeAreaRegions = []
         window.contentViewController = hosting
         model.onContentChange = { [weak self] in self?.resizeToContent() }

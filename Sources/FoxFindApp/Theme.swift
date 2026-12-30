@@ -7,10 +7,17 @@ enum Theme {
     enum Surface {
         static let windowRadius: CGFloat = 22, sectionRadius: CGFloat = 14, controlRadius: CGFloat = 10
         static let stroke: CGFloat = 0.5
-        static let section = NSColor(white: 1, alpha: 0.035)
-        static let border = NSColor(white: 1, alpha: 0.075)
+        static let section = NSColor(white: 1, alpha: 0.05)
+        static let border = NSColor(white: 1, alpha: 0.13)
         static let divider = NSColor(white: 1, alpha: 0.07)
-        static func tintOpacity(dark: Bool) -> CGFloat { dark ? 0.86 : 0.82 }
+        static let searchDiameter: CGFloat = 56
+        static let capsuleRadius: CGFloat = 17
+        static let rowRadius: CGFloat = 14
+        static func tintOpacity(dark: Bool) -> CGFloat { dark ? 0.44 : 0.55 }
+        static var opaque: Bool {
+            let workspace = NSWorkspace.shared
+            return workspace.accessibilityDisplayShouldReduceTransparency || workspace.accessibilityDisplayShouldIncreaseContrast
+        }
     }
     enum Ink {
         static let primary = NSColor(white: 0.94, alpha: 1)
@@ -18,6 +25,12 @@ enum Theme {
         static let secondary = NSColor(white: 0.68, alpha: 1)
         static let muted = NSColor(white: 0.56, alpha: 1)
         static let icon = NSColor(white: 0.75, alpha: 1)
+        // System tertiary labels become nearly invisible over bright desktop colors.
+        static let glassDetail = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let value: CGFloat = dark ? 0.81 : 0.27
+            return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
+        }
     }
     enum Control {
         static let horizontalInset: CGFloat = 16, height: CGFloat = 36, footerHeight: CGFloat = 38
@@ -108,7 +121,10 @@ enum Theme {
     static func accentText(_ view: NSView) -> NSColor {
         NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let background = glassTint(dark: dark)
+            // Account for the brighter selected plate in dark mode and the tinted
+            // plate in light mode when resolving user-supplied highlight colors.
+            let value: CGFloat = dark ? 0.35 : 0.80
+            let background = NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
             return AppearancePreferences.shared.readableAccent(on: background)
         }
     }
@@ -126,7 +142,7 @@ enum Theme {
             ?? NSImage(size: NSSize(width: size, height: size))
         return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size, weight: weight)) ?? image
     }
-    static let filterCorner = Surface.controlRadius
+    static let filterCorner = Surface.capsuleRadius
     static func label(_ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSTextField {
         let label = NSTextField(labelWithString: "")
         label.font = .systemFont(ofSize: size, weight: weight)
@@ -146,17 +162,41 @@ class FlippedView: NSView {
 
 // A passive backing plate never intercepts a row or button's native hit testing.
 final class TintPlate: FlippedView {
+    enum Finish { case flat, window, control, selection }
     let radius: CGFloat
+    let finish: Finish
     let color: (NSView) -> NSColor
-    init(radius: CGFloat, color: @escaping (NSView) -> NSColor) {
-        self.radius = radius; self.color = color
+    init(radius: CGFloat, finish: Finish = .flat, color: @escaping (NSView) -> NSColor) {
+        self.radius = radius; self.finish = finish; self.color = color
         super.init(frame: .zero); wantsLayer = true
+        setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
-        color(self).setFill(); NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        color(self).setFill(); path.fill()
+        guard finish != .flat else { return }
+        // Keep highlights on the shared backing plates. Scrolling never creates a blur per cell.
+        let dark = Theme.dark(self), contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        if !contrast {
+            let glow: CGFloat = finish == .control ? 0.105 : finish == .window ? 0.05 : 0.038
+            NSGradient(starting: .white.withAlphaComponent(dark ? glow : glow * 2),
+                       ending: .white.withAlphaComponent(0))?.draw(in: path, angle: 90)
+        }
+        let width: CGFloat = contrast ? 1.5 : (finish == .selection ? 0.65 : 1)
+        let inner = NSBezierPath(roundedRect: bounds.insetBy(dx: width, dy: width), xRadius: max(0, radius - width), yRadius: max(0, radius - width))
+        path.append(inner); path.windingRule = .evenOdd
+        if contrast {
+            NSColor.labelColor.withAlphaComponent(0.65).setFill(); path.fill()
+        } else {
+            let strength: CGFloat = finish == .selection ? 0.55 : 1
+            let edge: NSColor = dark ? .white : .black
+            let stops: [CGFloat] = dark ? [0.36, 0.12, 0.055, 0.22] : [0.14, 0.065, 0.09, 0.18]
+            NSGradient(colors: stops.map { edge.withAlphaComponent($0 * strength) })?.draw(in: path, angle: 65)
+        }
     }
 }
 

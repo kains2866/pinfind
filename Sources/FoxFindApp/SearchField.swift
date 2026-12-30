@@ -61,15 +61,18 @@ final class SearchIconButton: NSButton {
         super.layout()
         icon.frame = NSRect(x: (bounds.width - 20) / 2, y: (bounds.height - 20) / 2, width: 20, height: 20)
     }
-    override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard isEnabled, !isHidden, alphaValue > 0 else { return nil }
+        return NSPointInRect(convert(point, from: superview), bounds) ? self : nil
+    }
     override func draw(_ dirtyRect: NSRect) {
         if hovered || cell?.isHighlighted == true {
             NSColor.labelColor.withAlphaComponent(cell?.isHighlighted == true ? 0.12 : 0.06).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+            NSBezierPath(ovalIn: bounds).fill()
         }
         if window?.firstResponder === self {
             Theme.accentText(self).setStroke()
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 9, yRadius: 9)
+            let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
             ring.lineWidth = 2; ring.stroke()
         }
     }
@@ -92,6 +95,12 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
     let input = NSTextField()
     let editor = SearchEditor()
     private let glass = NSImageView()
+    private let searchPlate = TintPlate(radius: Theme.Surface.searchDiameter / 2, finish: .control) { view in
+        Theme.dark(view) ? .white.withAlphaComponent(0.035) : .white.withAlphaComponent(0.68)
+    }
+    private let settingsPlate = TintPlate(radius: Theme.Surface.searchDiameter / 2, finish: .control) { view in
+        .white.withAlphaComponent(Theme.dark(view) ? 0.07 : 0.55)
+    }
     let clear = SearchIconButton(symbol: "xmark.circle.fill", size: 18)
     private let progress = PassiveProgressIndicator()
     let settings = SearchIconButton(symbol: "gearshape", size: 18)
@@ -116,7 +125,6 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
         input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none
         input.cell?.isScrollable = true; input.cell?.usesSingleLineMode = true
         input.lineBreakMode = .byClipping
-        input.placeholderAttributedString = NSAttributedString(string: L10n.text("placeholder"), attributes: [.font: input.font!, .foregroundColor: NSColor.placeholderTextColor])
         input.delegate = self
         editor.isFieldEditor = true
         // Queries are literal input. Do not start the system rewriting UI while
@@ -129,12 +137,12 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
         [clear, progress].forEach { $0.wantsLayer = true; $0.alphaValue = 0 }
         settings.onPress = { [weak self] in self?.onSettings?() }
-        [glass, input, clear, progress, settings].forEach(addSubview)
+        [searchPlate, settingsPlate, glass, input, clear, progress, settings].forEach(addSubview)
         localize(); updateAccessory()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func localize() {
-        input.placeholderAttributedString = NSAttributedString(string: L10n.text("placeholder"), attributes: [.font: input.font!, .foregroundColor: NSColor.placeholderTextColor])
+        input.placeholderAttributedString = NSAttributedString(string: L10n.text("placeholder"), attributes: [.font: input.font!, .foregroundColor: NSColor.secondaryLabelColor])
         clear.toolTip = L10n.local("清除搜索", "Clear Search"); clear.setAccessibilityLabel(clear.toolTip)
         input.setAccessibilityLabel(L10n.local("搜索文件与内容", "Search files and content"))
         settings.toolTip = L10n.text("panel.settings")
@@ -142,11 +150,15 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
     }
     override func layout() {
         super.layout()
-        glass.frame = NSRect(x: 24, y: (bounds.height - 22) / 2, width: 22, height: 22)
-        input.frame = NSRect(x: 58, y: (bounds.height - 44) / 2, width: max(0, bounds.width - 164), height: 44)
-        clear.frame = NSRect(x: bounds.width - 96, y: (bounds.height - 36) / 2, width: 36, height: 36)
+        let diameter = Theme.Surface.searchDiameter, inset = Theme.Space.group
+        let button = NSRect(x: bounds.width - inset - diameter, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
+        let bar = NSRect(x: inset, y: button.minY, width: max(0, button.minX - Theme.Space.control - inset), height: diameter)
+        Theme.place(searchPlate, bar); Theme.place(settingsPlate, button)
+        glass.frame = NSRect(x: bar.minX + 18, y: bounds.midY - 11, width: 22, height: 22)
+        input.frame = NSRect(x: bar.minX + 52, y: bounds.midY - 22, width: max(0, bar.width - 56 - diameter), height: 44)
+        clear.frame = NSRect(x: bar.maxX - diameter, y: button.minY, width: diameter, height: diameter)
         progress.frame = NSRect(x: clear.frame.midX - 8, y: bounds.midY - 8, width: 16, height: 16)
-        settings.frame = NSRect(x: bounds.width - 52, y: (bounds.height - 36) / 2, width: 36, height: 36)
+        settings.frame = button
     }
     func focus(selectAll: Bool = false) {
         guard let window else { return }

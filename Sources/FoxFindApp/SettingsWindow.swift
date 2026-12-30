@@ -10,7 +10,7 @@ final class SettingsModel: ObservableObject {
     private var languageObserver: NSObjectProtocol?
     private let languageDefaults: UserDefaults
     private var coverageExplanation: CoverageExplanation?
-    private let snapshot: Bool
+    let snapshot: Bool
     private let preferences: UserDefaults
     @Published var loginError: String?
     @Published var previewWithSpace: Bool

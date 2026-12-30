@@ -5,8 +5,8 @@ final class FilterBar: FlippedView, NSMenuDelegate {
     static let names = ["all", "folder", "app", "document", "image", "video", "audio", "code", "archive"]
     private var buttons: [ChromeButton] = []
     private var buttonWidths: [CGFloat] = []
-    private let capsule = TintPlate(radius: Theme.filterCorner) { view in
-        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.16 : 0.18)
+    private let capsule = TintPlate(radius: Theme.filterCorner, finish: .selection) { view in
+        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.19 : 0.23)
     }
     private var laidOut = false
     let conversationsButton = ChromeButton("", style: .filter, size: 13.5, weight: .medium)
