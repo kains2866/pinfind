@@ -218,7 +218,7 @@ private final class SearchScratch {
     var streams: [[UInt32]]
     var positions: [Int]
     var candidates: [UInt32]?
-    var full: [UInt8] = [], initials: [UInt8] = [], path: [UInt8] = []
+    var path: [UInt8] = []
     var ranked: [Ranked] = [], heap: [Ranked] = []
     let scanOut: UnsafeMutablePointer<UInt32>?
     let scoreOut: UnsafeMutablePointer<Int32>?
@@ -232,7 +232,7 @@ private final class SearchScratch {
         }
         ranked.reserveCapacity(chunkSize)
         heap.reserveCapacity(5000)
-        full.reserveCapacity(2048); initials.reserveCapacity(2048); path.reserveCapacity(4096)
+        path.reserveCapacity(4096)
         scanOut = needsScanOut ? .allocate(capacity: 4096) : nil
         scoreOut = needsScoreOut ? .allocate(capacity: min(4096, chunkSize)) : nil
     }
@@ -823,7 +823,7 @@ public enum Searcher {
         let name = UnsafeBufferPointer(start: store.names.advanced(by: Int(store.nameOff[i])), count: Int(store.nameOff[i+1] - store.nameOff[i]))
         switch atom.tag {
         case .name:
-            let match = matchNameHot(name, needle: UnsafeBufferPointer(start: atom.bytes, count: atom.length), cs: atom.flag, ascii: atom.ascii, id: id, pinyin: options.pinyin, store: store, scratch: scratch, scoreNeeded: scoreNeeded)
+            let match = matchNameHot(name, needle: UnsafeBufferPointer(start: atom.bytes, count: atom.length), cs: atom.flag, ascii: atom.ascii, id: id, pinyin: options.pinyin, store: store, scoreNeeded: scoreNeeded)
             if atom.excludesAncestors && !match.0 {
                 if atom.excludesRootAncestor || sift_has_ancestor(id, store.parent, store.names, store.nameOff, atom.bytes, atom.length) != 0 {
                     return AtomMatch(matched: true, baseScore: 0, needleLength: 0)
@@ -842,11 +842,11 @@ public enum Searcher {
             return AtomMatch(matched: match.0, baseScore: match.1, needleLength: match.2)
         case .fileName:
             if store.kind[i] == 1 { return AtomMatch(matched: false, baseScore: 0, needleLength: 0) }
-            let match = matchNameHot(name, needle: UnsafeBufferPointer(start: atom.bytes, count: atom.length), cs: false, ascii: atom.ascii, id: id, pinyin: options.pinyin, store: store, scratch: scratch, scoreNeeded: scoreNeeded)
+            let match = matchNameHot(name, needle: UnsafeBufferPointer(start: atom.bytes, count: atom.length), cs: false, ascii: atom.ascii, id: id, pinyin: options.pinyin, store: store, scoreNeeded: scoreNeeded)
             return AtomMatch(matched: match.0, baseScore: match.1, needleLength: match.2)
         case .folderName:
             if store.kind[i] != 1 { return AtomMatch(matched: false, baseScore: 0, needleLength: 0) }
-            let match = matchNameHot(name, needle: UnsafeBufferPointer(start: atom.bytes, count: atom.length), cs: false, ascii: atom.ascii, id: id, pinyin: options.pinyin, store: store, scratch: scratch, scoreNeeded: scoreNeeded)
+            let match = matchNameHot(name, needle: UnsafeBufferPointer(start: atom.bytes, count: atom.length), cs: false, ascii: atom.ascii, id: id, pinyin: options.pinyin, store: store, scoreNeeded: scoreNeeded)
             return AtomMatch(matched: match.0, baseScore: match.1, needleLength: match.2)
         case .path: return AtomMatch(matched: atom.pathMask.map { $0[i] != 0 } ?? matchPathHot(atom.components, atom.componentCount, id: id, store: store), baseScore: 0, needleLength: 0)
         case .glob:
@@ -895,29 +895,26 @@ public enum Searcher {
             return AtomMatch(matched: lo % 2 == 1, baseScore: 0, needleLength: 0)
         }
     }
-    private static func matchNameHot(_ name: UnsafeBufferPointer<UInt8>, needle: UnsafeBufferPointer<UInt8>, cs: Bool, ascii: Bool, id: UInt32, pinyin: Bool, store: IndexStore, scratch: SearchScratch, scoreNeeded: Bool) -> (Bool, Int, Int) {
+    private static func matchNameHot(_ name: UnsafeBufferPointer<UInt8>, needle: UnsafeBufferPointer<UInt8>, cs: Bool, ascii: Bool, id: UInt32, pinyin: Bool, store: IndexStore, scoreNeeded: Bool) -> (Bool, Int, Int) {
         let quality = scoreNeeded ? sift_match_quality(name.baseAddress, name.count, needle.baseAddress, needle.count, cs ? 1 : 0) : (sift_contains(name.baseAddress, name.count, needle.baseAddress, needle.count, cs ? 1 : 0) != 0 ? 1 : 0)
         if quality > 0 { return (true, scoreNeeded ? Int(quality) * 200 + 200 : 0, needle.count) }
-        if cs { return (false, 0, 0) }
-        var nonASCII = false
-        for byte in name where byte >= 128 { nonASCII = true; break }
-        if !nonASCII { return (false, 0, 0) }
-        if pinyin && ascii && Pinyin.shared.keys(for: name, full: &scratch.full, initials: &scratch.initials) {
-            let full = scratch.full.withUnsafeBufferPointer { sift_contains($0.baseAddress, $0.count, needle.baseAddress, needle.count, 0) != 0 }
-            let initials = scratch.initials.withUnsafeBufferPointer { sift_contains($0.baseAddress, $0.count, needle.baseAddress, needle.count, 0) != 0 }
-            if full || initials {
-                let prefix = scratch.full.withUnsafeBufferPointer { sift_has_prefix($0.baseAddress, $0.count, needle.baseAddress, needle.count, 0) != 0 } || scratch.initials.withUnsafeBufferPointer { sift_has_prefix($0.baseAddress, $0.count, needle.baseAddress, needle.count, 0) != 0 }
-                return (true, scoreNeeded ? (prefix ? 500 : 350) : 0, needle.count)
+        guard !cs, pinyin || !ascii, store.altCount > 0, name.contains(where: { $0 >= 128 }) else { return (false, 0, 0) }
+        // Use the same persisted bytes as the candidate scan. Han names have two keys
+        // (full and initials). A single key is the Unicode lowercase fallback.
+        var a = lowerBound(store.altOwner, store.altCount, id)
+        if ascii && (a + 1 >= store.altCount || store.altOwner[a + 1] != id) { return (false, 0, 0) }
+        var matched = false
+        while a < store.altCount && store.altOwner[a] == id {
+            let start = Int(store.altOff[a]), length = Int(store.altOff[a + 1]) - start
+            let key = store.altNames.advanced(by: start)
+            if scoreNeeded && ascii && sift_has_prefix(key, length, needle.baseAddress, needle.count, 0) != 0 { return (true, 500, needle.count) }
+            if !matched && sift_contains(key, length, needle.baseAddress, needle.count, 0) != 0 {
+                if !scoreNeeded { return (true, 0, needle.count) }
+                matched = true
             }
+            a += 1
         }
-        if !ascii {
-            let a0 = lowerBound(store.altOwner, store.altCount, id), a1 = lowerBound(store.altOwner, store.altCount, id &+ 1)
-            for a in a0..<a1 {
-                let start = Int(store.altOff[a]), length = Int(store.altOff[a+1] - store.altOff[a])
-                if sift_contains(store.altNames.advanced(by: start), length, needle.baseAddress, needle.count, 0) != 0 { return (true, scoreNeeded ? 350 : 0, needle.count) }
-            }
-        }
-        return (false, 0, 0)
+        return matched ? (true, 350, needle.count) : (false, 0, 0)
     }
     internal static func pathMatchesByWalking(_ components: [[UInt8]], id: UInt32, in store: IndexStore) -> Bool {
         let plan = SearchPlan()

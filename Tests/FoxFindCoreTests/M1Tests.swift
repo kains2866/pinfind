@@ -176,6 +176,19 @@ final class M1Tests: XCTestCase {
         for q in ["xmwd","xiangmu","wendang"] { XCTAssertTrue(f.ids(q).contains(f.root.appendingPathComponent("项目/项目文档.md").path)) }
         XCTAssertFalse(f.ids("xmwd",SearchOptions(pinyin:false)).contains(f.root.appendingPathComponent("项目/项目文档.md").path))
     } }
+    func testScoringUsesSamePersistedPinyinKeysAsCandidateScan() throws { try withFixture { f in
+        let id = f.id("项目文档.md"), db = f.root.appendingPathComponent("snapshot.oilfind")
+        let keys = (0..<f.store.altCount).filter { f.store.altOwner[$0] == id }
+        XCTAssertEqual(keys.count, 2)
+        // Simulate a catalog created with a different system transliteration table.
+        for key in keys { f.store.altNames[Int(f.store.altOff[key])] = Character("z").asciiValue! }
+        try f.store.save(to: db.path)
+        let loaded = try XCTUnwrap(IndexStore.load(from: db.path))
+        for term in ["zmwd", "ziangmu", "file:zmwd ext:md"] {
+            XCTAssertEqual(Searcher.search(.parse(term), in: loaded)?.items, [id], term)
+            XCTAssertEqual(Searcher.search(.parse(term), options: .init(pinyin: false), in: loaded)?.total, 0)
+        }
+    } }
     func testT11Sort() throws { try withFixture { f in
         for sort in [SortKey.relevance,.name,.modified,.size] {
             let r=Searcher.search(Query.parse("readme"),options:.init(sort:sort,ascending:sort == .name),in:f.store)!
