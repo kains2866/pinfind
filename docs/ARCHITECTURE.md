@@ -36,16 +36,18 @@ is scoped to the application. Onboarding dismissal persists across launches; rep
 ## Content and privacy
 
 Content indexing is opt-in per folder. Vision OCR, document extraction and optional
-embeddings run locally. Model download, update checks and user-opened web links are the
-network boundaries; see [privacy](../PRIVACY.md). The plaintext content cache is not a
+embeddings run locally. The indexer yields during typing, low power mode and high
+thermal load. It checks unchanged sources again after 15 minutes. The SQLite index
+uses trigrams for longer terms and per-document Han character sets for short terms.
+Matches are checked against the original text to preserve UTF-16 offsets and PDF pages.
+Model downloads and user-opened links are documented in [privacy](../PRIVACY.md). The plaintext content cache is not a
 backup of original files. Semantic results are experimental and depend on indexed content.
 
 ## Updates and delivery
 
-From 0.8.6, a signed manifest and app ZIP are hosted in Fox Find's GitHub Releases.
-Ed25519 verifies the manifest; SHA-256 and byte count bind the archive; code validation
-and bundle/version checks verify extracted contents. Installation preserves a rollback
-copy and confirms relaunch before cleanup. See [updates](UPDATES.md) for the exact workflow.
+The local fork has its own preferences, application data directory and CLI cache under
+`io.github.kains2866.fox-find`. The upstream [update workflow](UPDATES.md) is disabled.
+Local packaging creates an app ZIP and SHA-256 checksum without signing an update manifest.
 
 Packaging never installs the application or publishes a release. Private keys, indexes,
 models, local build output, website files and internal marketing drafts are excluded

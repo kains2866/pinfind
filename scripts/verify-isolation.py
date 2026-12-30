@@ -37,6 +37,7 @@ assert 'UpdateManager.shared.start()' not in app
 assert 'SystemUpdateFiles()' not in app
 assert 'FileSearchProfile.identifier' in (root / 'Sources/FoxFindCore/Update/UpdateInstaller.swift').read_text()
 assert 'app.localfind.desktop' not in (root / 'scripts/build-app.sh').read_text()
+assert 'sign-update.swift' not in (root / 'scripts/package.sh').read_text()
 manager = (root / 'Sources/FoxFindApp/UpdateManager.swift').read_text()
 assert re.search(r'(?<!\w)UpdateClient\(', manager) is None
 assert 'GitHubUpdateClient(publicKey:' in manager and 'signature: FoxUpdateSignature()' in manager

@@ -14,10 +14,10 @@ upstream and third-party notices when modifying or distributing it.
 - `origin` is `kains2866/fox-find`. Use `upstream` (`Livindesign/fox-find`) for
   reading and fetching changes. Keep issues and pull requests on the fork unless
   the maintainer explicitly requests an upstream contribution.
-- Git remotes do not control app updates. The inherited app uses `app.localfind.desktop`,
-  the `localfind` URL scheme, `Local Find` storage and Livindesign's signed release
-  feed. Before distributing a separate app, review [updates](docs/UPDATES.md),
-  `Resources/Info.plist`, signing, data migration and the isolation tests together.
+- This fork uses `io.github.kains2866.fox-find` for its identity and storage, with
+  `kains-fox-find` links. Keep the upstream updater disabled. Local packaging signs
+  the app and checksums the ZIP without reading any upstream release key. See
+  [updates](docs/UPDATES.md) and `scripts/verify-isolation.py` before changing this.
 
 ## Where to work
 
