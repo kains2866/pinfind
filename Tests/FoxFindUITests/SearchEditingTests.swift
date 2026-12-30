@@ -3,6 +3,19 @@ import XCTest
 import FoxFindCore
 @testable import FoxFindApp
 
+// Route native editing commands to a disposable pasteboard. Reading, saving and
+// restoring the system clipboard can expose private data or overwrite a newer copy.
+private final class IsolatedEditor: NSTextView, NSWindowDelegate {
+    let board = NSPasteboard.withUniqueName()
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? { self }
+    override func copy(_ sender: Any?) {
+        board.clearContents()
+        XCTAssertTrue(board.setString((string as NSString).substring(with: selectedRange()), forType: .string))
+    }
+    override func cut(_ sender: Any?) { copy(sender); delete(sender) }
+    override func paste(_ sender: Any?) { XCTAssertTrue(readSelection(from: board)) }
+}
+
 final class SearchEditingTests: XCTestCase {
     func testRepeatedFocusAndViewSwitchPreserveInsertionPoint() throws {
         _ = NSApplication.shared
@@ -34,24 +47,22 @@ final class SearchEditingTests: XCTestCase {
 
     func testTextEditingShortcutsWorkWithoutAnApplicationMenu() throws {
         _ = NSApplication.shared
-        let pasteboard = NSPasteboard.general
-        let saved = (pasteboard.pasteboardItems ?? []).map { item -> NSPasteboardItem in
-            let copy = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
-            }
-            return copy
-        }
-        defer { pasteboard.clearContents(); pasteboard.writeObjects(saved) }
+        let editor = IsolatedEditor()
+        editor.isFieldEditor = true
+        let pasteboard = editor.board
+        defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents(); pasteboard.setString("unchanged", forType: .string)
         let panel = SearchPanel(snapshot: true)
+        panel.delegate = editor
+        panel.searchController.resultPasteboard = pasteboard
         defer { panel.close() }
         let field = panel.searchController.searchField
         panel.contentView?.layoutSubtreeIfNeeded()
         field.text = "自媒体 html"
         field.focus()
-        let editor = try XCTUnwrap(field.input.currentEditor() as? SearchEditor)
-        XCTAssertTrue(panel.firstResponder === editor)
+        guard field.input.currentEditor() === editor, panel.firstResponder === editor else {
+            return XCTFail("Expected the isolated field editor")
+        }
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
 
         // This headless fixture is not a key window. Test text commands at the

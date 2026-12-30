@@ -18,6 +18,9 @@ final class SearchSourcesUITests: XCTestCase {
         let external = try store(root.appendingPathComponent("T7 Shield"), name: "external.txt")
         let source = SearchSource(id: "external", displayName: "T7 Shield", isOnline: false, store: external)
         let controller = SearchViewController(snapshot: true)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        controller.resultPasteboard = pasteboard
         let previousLanguage = L10n.snapshotChinese
         L10n.snapshotChinese = true
         defer { L10n.snapshotChinese = previousLanguage }
@@ -40,9 +43,9 @@ final class SearchSourcesUITests: XCTestCase {
             XCTAssertEqual(controller.quickLook.isVisible, previewVisible)
         }
         XCTAssertTrue(controller.handleKey(key(8, characters: "c", flags: .command)))
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), item.path)
+        XCTAssertEqual(pasteboard.string(forType: .string), item.path)
         XCTAssertTrue(controller.handleKey(key(8, characters: "c", flags: [.command, .option])))
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), item.name)
+        XCTAssertEqual(pasteboard.string(forType: .string), item.name)
         XCTAssertTrue(controller.handleKey(key(51, flags: .command)))
         XCTAssertTrue(FileManager.default.fileExists(atPath: item.path))
     }
