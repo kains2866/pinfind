@@ -48,6 +48,40 @@ final class M5Tests: XCTestCase {
         XCTAssertEqual(a.storeVersion, b.storeVersion, file: file, line: line)
     }
 
+    func testSingleNameAlternateKeyScoresMatchGeneralEvaluator() throws {
+        let s = store(["项目文档.md", "旧项目文档.txt", "xMwD项目.md", "Éİ.md", "ÉCLAIR.txt", "Café.md",
+                       "項目.txt", "xiangMu.md", "文档项目.md", "项目XMWD.txt", "项目.doc", "项目计划.md"], copies: 23)
+        s.flags[1] |= SiftFlag.hidden; s.flags[2] |= SiftFlag.inPackage; s.flags[9] |= SiftFlag.deleted
+        s.kind[12] = 2; s.kind[13] = 1
+        for text in ["xmwd", "XM", "xiangmu", "wendang", "mu", "x", "项目", "é", "écl", "i", "éi", "case:XM", "case:xMwD"] {
+            for options in [SearchOptions(), .init(kind: 3), .init(pinyin: false)] {
+                // The size predicate forces the general evaluator without changing membership or score.
+                let expected = try XCTUnwrap(Searcher.search(.parse(text + " size:0..1000000000"), options: options, in: s))
+                same(try XCTUnwrap(Searcher.search(.parse(text), options: options, in: s)), expected)
+            }
+        }
+        XCTAssertFalse(try XCTUnwrap(Searcher.search(.parse("i"), in: s)).items.contains(4),
+                       "A single Unicode lowercase key must never act as ASCII pinyin")
+        XCTAssertTrue(try XCTUnwrap(Searcher.search(.parse("éi"), options: .init(pinyin: false), in: s)).items.contains(4))
+    }
+
+    func testShuffledAlternateCandidatesCrossScoreBatchesAndCancel() throws {
+        let s = store(["项目文档.md", "项目纪要.md", "旧项目文档.md", "项目.txt", "先行.md", "XMWD.md"], copies: 1_500)
+        let previous = try XCTUnwrap(Searcher.search(.parse("x"), options: .init(sort: .size), in: s))
+        XCTAssertGreaterThan(previous.items.count, 4096)
+        XCTAssertGreaterThan(try XCTUnwrap(previous.items.first), try XCTUnwrap(previous.items.last))
+        let query = Query.parse("xmwd")
+        let full = try XCTUnwrap(Searcher.search(.parse("xmwd size:0..1000000000"), in: s))
+        let narrowed = try XCTUnwrap(Searcher.search(query, in: s, previous: previous))
+        XCTAssertTrue(narrowed.isNarrowed)
+        same(narrowed, full)
+        var checks = 0
+        XCTAssertNil(Searcher.search(query, in: s, previous: previous) {
+            checks += 1
+            return checks == 4 // Initial check, two candidate batches, then the score batch boundary.
+        })
+    }
+
     func testT60NarrowingMatchesFullSearch() throws {
         let s = store(["README.md", "readme.txt", "myreadme", "readme-node_modules", "replay", "abc", "abd",
                        "xml.swift", "xmw.txt", "项目文档.md", "项目文档备份.txt", "ÉCLAIR.md", "unrelated"])

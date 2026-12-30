@@ -548,7 +548,7 @@ public enum Searcher {
                 if simpleName {
                     guard let candidateIDs = scratch.candidates else { cancelled = true; return }
                     if atoms.count == 1 {
-                        cancelled = scoreSimpleName(atoms[0], candidates: candidateIDs, plan: plan, options: options, store: store, now: now, scratch: scratch, isCancelled: isCancelled)
+                        cancelled = scoreSimpleName(atoms[0], candidates: candidateIDs, options: options, store: store, now: now, scratch: scratch, isCancelled: isCancelled)
                     } else {
                         cancelled = scoreNameWithNegations(atoms[0], candidates: candidateIDs, plan: plan, options: options, store: store, now: now, scratch: scratch, isCancelled: isCancelled)
                     }
@@ -615,10 +615,11 @@ public enum Searcher {
         }
         return result
     }
-    private static func scoreSimpleName(_ atom: HotAtom, candidates: [UInt32], plan: SearchPlan, options: SearchOptions, store: IndexStore, now: UInt32, scratch: SearchScratch, isCancelled: () -> Bool) -> Bool {
+    private static func scoreSimpleName(_ atom: HotAtom, candidates: [UInt32], options: SearchOptions, store: IndexStore, now: UInt32, scratch: SearchScratch, isCancelled: () -> Bool) -> Bool {
         guard let scoreOut = scratch.scoreOut else { return true }
         let batchSize = 4096
-        var batchStart = 0
+        var batchStart = 0, alternate = 0
+        let useKeys = !atom.flag && (options.pinyin || !atom.ascii) && store.altCount > 0
         while batchStart < candidates.count {
             if batchStart > 0 && isCancelled() { return true }
             let batchEnd = min(batchStart + batchSize, candidates.count)
@@ -632,7 +633,9 @@ public enum Searcher {
                     let score = scoreOut[j]
                     if score == OILFIND_SCORE_NO_MATCH { continue }
                     if score == OILFIND_SCORE_FALLBACK {
-                        if let fallback = plan.atoms.withUnsafeBufferPointer({ atoms in plan.clauses.withUnsafeBufferPointer { clauses in evaluateHot(id: id, atoms: atoms.baseAddress!, clauses: clauses.baseAddress!, clauseCount: clauses.count, plan: plan, options: options, store: store, now: now, scratch: scratch, isCancelled: isCancelled) } }) { scratch.ranked.append(fallback) }
+                        // The C batch has already ruled out a direct match and ASCII-only names.
+                        guard useKeys, let base = alternateScore(id, atom: atom, store: store, cursor: &alternate) else { continue }
+                        scratch.ranked.append(adjustedScore(id, base: base, needleLength: atom.length, store: store, now: now))
                     } else {
                         scratch.ranked.append(Ranked(id: id, score: score))
                     }
@@ -641,6 +644,34 @@ public enum Searcher {
             batchStart = batchEnd
         }
         return false
+    }
+
+    /// Full scans emit increasing IDs. Stay at the first key for this owner
+    /// and advance locally, but seek again for sparse or relevance-ordered IDs
+    /// from a previous query. The cursor belongs to one chunk only.
+    @inline(__always)
+    private static func alternateScore(_ id: UInt32, atom: HotAtom, store: IndexStore, cursor: inout Int) -> Int? {
+        let owners = store.altOwner, count = store.altCount
+        if cursor == count || owners[cursor] > id || (cursor + 8 < count && owners[cursor + 8] < id) {
+            cursor = lowerBound(owners, count, id)
+        } else {
+            while cursor < count && owners[cursor] < id { cursor += 1 }
+        }
+        guard cursor < count, owners[cursor] == id else { return nil }
+        // A single key is Unicode lowercase, never an ASCII pinyin alias.
+        if atom.ascii && (cursor + 1 == count || owners[cursor + 1] != id) { return nil }
+        var key = cursor, score: Int?
+        while key < count && owners[key] == id {
+            let start = Int(store.altOff[key]), length = Int(store.altOff[key + 1]) - start
+            let position = sift_find(store.altNames.advanced(by: start), length, 0, atom.bytes, atom.length, 0)
+            if position == 0 && atom.ascii { return 500 }
+            if position >= 0 {
+                if !atom.ascii { return 350 }
+                score = 350 // A later key may still match at its start.
+            }
+            key += 1
+        }
+        return score
     }
 
     private static func scoreNameWithNegations(_ atom: HotAtom, candidates: [UInt32], plan: SearchPlan, options: SearchOptions, store: IndexStore, now: UInt32, scratch: SearchScratch, isCancelled: () -> Bool) -> Bool {
@@ -780,8 +811,13 @@ public enum Searcher {
             if !any { return nil }
         }
         if !scoreNeeded { return Ranked(id: id, score: 0) }
+        return adjustedScore(id, base: baseCount == 0 ? nil : baseSum / baseCount, needleLength: needleLength, store: store, now: now)
+    }
+    @inline(__always)
+    private static func adjustedScore(_ id: UInt32, base: Int?, needleLength: Int, store: IndexStore, now: UInt32) -> Ranked {
+        let i = Int(id), flags = store.flags[i]
         let nameLength = Int(store.nameOff[i+1] - store.nameOff[i])
-        var score = baseCount == 0 ? 400 : baseSum / baseCount - 2 * min(max(0, nameLength - needleLength), 64)
+        var score = base.map { $0 - 2 * min(max(0, nameLength - needleLength), 64) } ?? 400
         if flags & SiftFlag.userArea != 0 && flags & (SiftFlag.noise | SiftFlag.inPackage | SiftFlag.hidden) == 0 { score += 60 }
         if store.kind[i] == 2 { score += 150 }
         if store.kind[i] == 1 { score += 20 }
