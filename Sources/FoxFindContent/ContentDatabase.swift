@@ -68,11 +68,21 @@ final class ContentDatabase {
     static func folded(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")).precomposedStringWithCanonicalMapping
     }
-    func fingerprints(source: String) throws -> [String: String] {
+    /// The single writer also handles explicit retries, cache clears and migrations.
+    var changeCount: Int64 {
+        lock.lock(); defer { lock.unlock() }
+        return sqlite3_total_changes64(db)
+    }
+    func fingerprints(source: String, cancelled: () -> Bool = { false }) throws -> [String: String] {
         lock.lock(); defer { lock.unlock() }
         let s = try statement("SELECT path,fingerprint FROM documents WHERE source=?", [source]); defer { sqlite3_finalize(s) }
         var result: [String: String] = [:]
-        while sqlite3_step(s) == SQLITE_ROW { result[string(s, 0)] = string(s, 1) }
+        while !cancelled() {
+            let status = sqlite3_step(s)
+            if status == SQLITE_DONE { break }
+            guard status == SQLITE_ROW else { throw failure() }
+            result[string(s, 0)] = string(s, 1)
+        }
         return result
     }
     func put(_ record: ContentRecord) throws {

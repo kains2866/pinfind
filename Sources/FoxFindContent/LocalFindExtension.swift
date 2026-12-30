@@ -101,7 +101,12 @@ public final class LocalFindExtension: ApplicationExtension {
     }
     public func start(chinese: Bool, showSettings: @escaping () -> Void) {
         settings.chinese = chinese; self.showSettings = showSettings
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.engine?.request(); self?.semanticEngine?.request() }
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self, self.settings.enabled, !self.settings.paused, !self.settings.folders.isEmpty else { return }
+            self.engine?.request()
+            if self.settings.semanticEnabled { self.semanticEngine?.request() }
+        }
+        timer?.tolerance = 10
         refreshOffline()
     }
     public var settingsMenuItem: ApplicationMenuItem? {

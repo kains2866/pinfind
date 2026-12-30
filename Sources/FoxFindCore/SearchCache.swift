@@ -14,7 +14,8 @@ public final class SearchCache {
     private var entries: [Entry] = []
     private var itemCount = 0
 
-    public init(maxEntries: Int = 32, maxItems: Int = 4_000_000, clock: @escaping () -> Date = { Date() }) {
+    public static let defaultItemLimit = 2_000_000
+    public init(maxEntries: Int = 32, maxItems: Int = SearchCache.defaultItemLimit, clock: @escaping () -> Date = { Date() }) {
         self.maxEntries = max(0, maxEntries); self.maxItems = max(0, maxItems)
         self.clock = clock
     }

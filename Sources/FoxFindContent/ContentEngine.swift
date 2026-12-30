@@ -14,10 +14,20 @@ struct ContentCandidate {
 }
 
 final class ContentEngine {
+    /// Only the worker queue accesses completed passes. Never retain a replaced, multi-GB store.
+    private struct Pass {
+        weak var store: IndexStore?
+        let version: UInt64, root: String, online: Bool, folders: [String], options: ExtractionOptions
+        let finished: TimeInterval
+    }
+    private var completed = [String: Pass]()
+    private var lastWrite: Int64 = -1
+    private let clock: () -> TimeInterval
+    private var observers = [NSObjectProtocol]()
     let database: ContentDatabase
     let settings: ContentSettings
     let budget: BackgroundWorkBudget
-    private let queue = DispatchQueue(label: "app.localfind.desktop.content", qos: .utility)
+    private let queue = DispatchQueue(label: FileSearchProfile.identifier + ".content", qos: .background)
     private var sources = [SearchSource]()
     private var token: ContentCancellation?
     private var running = false, dirty = false, stopped = false
@@ -26,10 +36,26 @@ final class ContentEngine {
     private let availableCapacity: (URL) -> Int64?
     var onResultsChange: (() -> Void)?
     init(database: ContentDatabase, settings: ContentSettings, budget: BackgroundWorkBudget = BackgroundWorkBudget(),
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          availableCapacity: @escaping (URL) -> Int64? = { try? $0.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage }) {
-        self.database = database; self.settings = settings; self.budget = budget; self.availableCapacity = availableCapacity
+        self.database = database; self.settings = settings; self.budget = budget; self.availableCapacity = availableCapacity; self.clock = clock
+        for name in [ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                if Self.constrained { self?.token?.cancel() } else { self?.request() }
+            })
+        }
     }
-    func updateSources(_ sources: [SearchSource]) { self.sources = sources; request() }
+    deinit { for observer in observers { NotificationCenter.default.removeObserver(observer) } }
+    private static var constrained: Bool {
+        ProcessInfo.processInfo.isLowPowerModeEnabled || [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+    }
+    func updateSources(_ sources: [SearchSource]) {
+        if running && self.sources.contains(where: { old in
+            !sources.contains { $0.id == old.id && $0.store === old.store && $0.isOnline == old.isOnline }
+        }) { token?.cancel() }
+        self.sources = sources
+        if pending == nil { request() }
+    }
     func settingsChanged() { token?.cancel(); request() }
     func stop() { stopped = true; pending?.cancel(); token?.cancel() }
     func userActivity(typing: Bool) {
@@ -45,9 +71,10 @@ final class ContentEngine {
         pending = work; DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
     func clear() {
-        token?.cancel(); pending?.cancel()
+        token?.cancel(); pending?.cancel(); pending = nil
         queue.async { [weak self] in
             guard let self else { return }
+            self.completed.removeAll()
             do { try self.database.clear() }
             catch { DispatchQueue.main.async { self.settings.error = error.localizedDescription } }
             DispatchQueue.main.async { self.settings.indexed = 0; self.settings.skipped = 0; self.onResultsChange?(); self.request() }
@@ -57,6 +84,7 @@ final class ContentEngine {
         token?.cancel()
         queue.async { [weak self] in
             guard let self else { return }
+            self.completed.removeAll()
             do { try self.database.retryIncomplete() }
             catch { DispatchQueue.main.async { self.settings.error = error.localizedDescription } }
             DispatchQueue.main.async { self.request() }
@@ -71,30 +99,47 @@ final class ContentEngine {
         }
     }
     private func begin() {
+        pending = nil
         guard !stopped, !running else { return }
         guard settings.enabled, !settings.paused else { settings.running = false; return }
         if Date().timeIntervalSince(lastInteraction) < 8 { request(delay: 8); return }
-        if ProcessInfo.processInfo.isLowPowerModeEnabled || [.serious, .critical].contains(ProcessInfo.processInfo.thermalState) {
+        if Self.constrained {
             request(delay: 30); return
         }
         let token = ContentCancellation()
         guard budget.beginBackground(token) else { request(delay: 8); return }
         running = true; dirty = false
-        let sources = self.sources, folders = settings.folders, options = settings.options, enabled = settings.enabled && !settings.paused
+        let sources = self.sources, folders = settings.folders, options = settings.options
         self.token = token
-        settings.running = enabled && !folders.isEmpty; settings.completed = 0; settings.total = 0; settings.error = ""
         let db = database, capacity = availableCapacity, budget = budget
         queue.async { [weak self] in
-            var changed = false
+            var changed = false, started = false
             var publishedFirstContent = false
             defer {
                 budget.endBackground(token)
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.running = false; self.settings.running = false; self.settings.currentFile = ""
+                    self.running = false; self.token = nil
+                    if started { self.settings.running = false; self.settings.currentFile = "" }
                     if changed { self.onResultsChange?() }
-                    if self.dirty || token.cancelled { self.request(delay: 8) }
+                    if self.dirty || token.cancelled { self.request(delay: token.cancelled ? 8 : 0.6) }
                 }
+            }
+            guard let worker = self, !token.cancelled else { return }
+            if worker.lastWrite != db.changeCount { worker.completed.removeAll() }
+            worker.completed = worker.completed.filter { $0.value.store != nil }
+            let work = sources.compactMap { source -> (SearchSource, UInt64, String)? in
+                let (version, root) = source.store.read { (source.store.version, source.store.rootPath) }
+                if let pass = worker.completed[source.id], pass.store === source.store,
+                   pass.version == version, pass.root == root, pass.online == source.isOnline,
+                   pass.folders == folders, pass.options == options, worker.clock() - pass.finished < 900 { return nil }
+                return (source, version, root)
+            }
+            guard !work.isEmpty, !token.cancelled else { return }
+            started = true
+            DispatchQueue.main.async {
+                guard let self, !token.cancelled else { return }
+                self.settings.running = !folders.isEmpty; self.settings.completed = 0; self.settings.total = 0; self.settings.error = ""
             }
             budget.prepareBackground?()
             // Purgeable-space accounting can block on system services. Never run it on the UI queue.
@@ -108,33 +153,24 @@ final class ContentEngine {
             }
             guard !token.cancelled else { return }
             do {
-                for source in sources {
+                for (source, version, root) in work {
                     if token.cancelled { break }
-                    let candidates = Self.candidates(source, folders: folders, options: options, cancelled: { token.cancelled })
-                    let fingerprints = try db.fingerprints(source: source.id)
-                    guard !token.cancelled else { break }
-                    let paths = Set(candidates.map(\.relative))
-                    let obsolete = fingerprints.keys.filter { !paths.contains($0) }
-                    try db.remove(source: source.id, paths: obsolete); changed = changed || !obsolete.isEmpty
-                    guard enabled, source.isOnline else { continue }
-                    DispatchQueue.main.async { self?.settings.total += candidates.count }
-                    var reported = 0
-                    for (i, item) in candidates.enumerated() {
-                        if token.cancelled { break }
-                        let url = URL(fileURLWithPath: item.path)
-                        do {
-                            let stamp = try ContentExtractor.stamp(url), fingerprint = stamp + (url.pathExtension.lowercased() == "pdf" ? "#positions-v2" : "") + "#" + options.fingerprint
-                            if fingerprints[item.relative] != fingerprint {
-                                let output = try autoreleasepool { try ContentExtractor().extract(url, options: options, cancelled: { token.cancelled }) }
-                                guard !token.cancelled else { break }
-                                // Discard a read if the file changed during extraction.
-                                guard (try? ContentExtractor.stamp(url)) == stamp else { continue }
-                                try db.put(ContentRecord(source: item.source, path: item.relative, fingerprint: fingerprint,
-                                                         text: output.text, category: output.category, note: output.note,
-                                                         mtime: item.mtime, size: item.size, segments: output.segments)); changed = true
-                                // Publish the first usable text once per pass so a new user can
-                                // search while the remaining OCR runs. Never count rows on the UI thread.
-                                if !publishedFirstContent && !output.text.isEmpty {
+                    worker.completed[source.id] = nil
+                    var fingerprints = try db.fingerprints(source: source.id, cancelled: { token.cancelled })
+                    var stable = true
+                    try Self.visitCandidates(source, folders: folders, options: options, cancelled: { token.cancelled }) { batch in
+                        let count = batch.count
+                        if source.isOnline { DispatchQueue.main.async { self?.settings.total += count } }
+                        var reported = 0
+                        for (i, item) in batch.enumerated() {
+                            if token.cancelled { break }
+                            let previous = fingerprints.removeValue(forKey: item.relative)
+                            guard source.isOnline else { continue }
+                            let record = autoreleasepool { Self.read(item, previous: previous, options: options, token: token, stable: &stable) }
+                            if token.cancelled { break }
+                            if let record {
+                                try db.put(record); changed = true
+                                if !publishedFirstContent && !record.text.isEmpty {
                                     publishedFirstContent = true
                                     let stats = try db.statistics()
                                     DispatchQueue.main.async {
@@ -144,55 +180,86 @@ final class ContentEngine {
                                     }
                                 }
                             }
-                        } catch {
-                            guard !token.cancelled else { break }
-                            // Remove stale searchable content immediately, and retain a visible diagnostic count.
-                            let fingerprint = ((try? ContentExtractor.stamp(url)) ?? "unavailable") + "#" + options.fingerprint
-                            if fingerprints[item.relative] != fingerprint {
-                                try db.put(ContentRecord(source: item.source, path: item.relative, fingerprint: fingerprint,
-                                                         text: "", category: "skipped", note: String(describing: error),
-                                                         mtime: item.mtime, size: item.size)); changed = true
-                            }
-                        }
-                        if i % 8 == 0 || i == candidates.count - 1 {
-                            let increment = i + 1 - reported; reported = i + 1
-                            DispatchQueue.main.async {
-                                guard !token.cancelled else { return }
-                                self?.settings.currentFile = url.lastPathComponent
-                                self?.settings.completed += increment
+                            if i % 32 == 0 || i == count - 1 {
+                                let increment = i + 1 - reported; reported = i + 1
+                                DispatchQueue.main.async {
+                                    guard !token.cancelled else { return }
+                                    self?.settings.currentFile = (item.path as NSString).lastPathComponent
+                                    self?.settings.completed += increment
+                                }
                             }
                         }
                     }
+                    // A cancelled or changing listing cannot establish that a cached file was deleted.
+                    guard !token.cancelled, stable, source.store.read({ source.store.version == version && source.store.rootPath == root }) else { continue }
+                    if !fingerprints.isEmpty {
+                        try db.remove(source: source.id, paths: Array(fingerprints.keys)); changed = true
+                    }
+                    worker.completed[source.id] = Pass(store: source.store, version: version, root: root, online: source.isOnline,
+                        folders: folders, options: options, finished: worker.clock())
                 }
+                worker.lastWrite = db.changeCount
                 let stats = try db.statistics()
                 DispatchQueue.main.async { self?.settings.indexed = stats.indexed; self?.settings.skipped = stats.skipped }
             } catch { DispatchQueue.main.async { self?.settings.error = error.localizedDescription } }
         }
     }
+    private static func read(_ item: ContentCandidate, previous: String?, options: ExtractionOptions,
+                             token: ContentCancellation, stable: inout Bool) -> ContentRecord? {
+        let url = URL(fileURLWithPath: item.path)
+        let suffix = (url.pathExtension.lowercased() == "pdf" ? "#positions-v2" : "") + "#" + options.fingerprint
+        let stamp = try? ContentExtractor.stamp(url)
+        let fingerprint = (stamp ?? "unavailable") + suffix
+        guard fingerprint != previous else { return nil }
+        let output: ExtractedContent
+        do {
+            output = try ContentExtractor().extract(url, options: options, cancelled: { token.cancelled })
+        } catch {
+            output = ExtractedContent(text: "", category: "skipped", note: String(describing: error))
+        }
+        guard !token.cancelled, (try? ContentExtractor.stamp(url)) == stamp else { stable = false; return nil }
+        return ContentRecord(source: item.source, path: item.relative, fingerprint: fingerprint,
+                             text: output.text, category: output.category, note: output.note,
+                             mtime: item.mtime, size: item.size, segments: output.segments)
+    }
     static func candidates(_ source: SearchSource, folders: [String], options: ExtractionOptions, cancelled: () -> Bool) -> [ContentCandidate] {
-        guard !folders.isEmpty else { return [] }
+        var result = [ContentCandidate]()
+        visitCandidates(source, folders: folders, options: options, cancelled: cancelled) { result.append(contentsOf: $0) }
+        return result
+    }
+    private static func visitCandidates(_ source: SearchSource, folders: [String], options: ExtractionOptions,
+                                        cancelled: () -> Bool, visit: ([ContentCandidate]) throws -> Void) rethrows {
+        guard !folders.isEmpty else { return }
         let store = source.store, count = store.read { store.count }
         let scope = ExcludedFolders.Matcher(folders)
-        var result = [ContentCandidate]()
+        var batch = [ContentCandidate]()
         // Drain bridged names/paths per batch, and release the index lock often
         // enough that FSEvents writers cannot stall foreground result reads.
         for start in stride(from: 1, to: count, by: 256) {
             if cancelled() { break }
+            batch.removeAll(keepingCapacity: true)
             autoreleasepool { store.read {
+                var previousParent: UInt32?, inScope = false
                 for i in start..<min(start + 256, min(count, store.count)) {
                     if i % 32 == 0 && cancelled() { break }
                     let id = UInt32(i)
                     guard store.isLive(id), store.flags[i] & (SiftFlag.dir | SiftFlag.symlink) == 0 else { continue }
-                    let ext = (store.name(id) as NSString).pathExtension.lowercased()
+                    let parent = store.parent[i]
+                    if parent != previousParent {
+                        previousParent = parent; inScope = scope.containsIndexedPath(store.path(parent))
+                    }
+                    guard inScope else { continue }
+                    let bytes = store.nameBytes(id)
+                    guard let dot = bytes.lastIndex(of: 46), dot > 0 else { continue }
+                    let ext = String(decoding: bytes[(dot + 1)...], as: UTF8.self).lowercased()
                     guard ContentExtractor.supports(ext, options: options) else { continue }
                     let path = store.path(id)
-                    guard scope.containsIndexedPath(path) else { continue }
                     let root = store.rootPath == "/" ? "" : store.rootPath
-                    result.append(ContentCandidate(source: source.id, relative: String(path.dropFirst(root.count)), path: path,
+                    batch.append(ContentCandidate(source: source.id, relative: root.isEmpty ? path : String(path.dropFirst(root.count)), path: path,
                                                    mtime: store.mtime[i], size: store.size(id)))
                 }
             } }
+            if !batch.isEmpty && !cancelled() { try visit(batch) }
         }
-        return result
     }
 }

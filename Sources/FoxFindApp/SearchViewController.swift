@@ -111,6 +111,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var textPreview: ContentPreviewWindow?
     private let queue = DispatchQueue(label: "app.localfind.desktop.search", qos: .userInteractive)
     private let generation = SearchGeneration(), cache = SearchCache()
+    private var cachePressure: DispatchSourceMemoryPressure?
     private var timer: Timer?
     private var stateView: NSView?
     private var languageObserver: NSObjectProtocol?
@@ -232,6 +233,13 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     override func loadView() { view = PanelSurface(snapshot: snapshot) }
     override func viewDidLoad() {
         super.viewDidLoad()
+        if !snapshot, cachePressure == nil {
+            let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
+            pressure.setEventHandler { [weak self] in
+                self?.cache.removeAll(); self?.sourceCaches.removeAll(); self?.sourceCacheStores.removeAll()
+            }
+            cachePressure = pressure; pressure.resume()
+        }
         [searchField, filters, toolsBar, results, conversations, idle, empty, indexing, quickResults, footer, syntax, contextBar, actionPalette].forEach(view.addSubview)
         toolsBar.sortControl = filters.sortButton
         inlinePreview.isHidden = true; inlinePreview.allowsLoading = false
@@ -386,6 +394,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         localize()
     }
     deinit {
+        cachePressure?.cancel()
         _ = previewGeneration.next()
         timer?.invalidate()
         historyWork?.cancel()
@@ -643,12 +652,15 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 self.cache.insert(result); found = SearchPresentation(result)
             } else {
                 if previous?.single != nil { self.cache.removeAll() }
+                // Share the single-disk cache allowance across all attached catalogs.
+                if self.sourceCaches.count != sources.count { self.sourceCaches.removeAll(); self.sourceCacheStores.removeAll() }
                 self.sourceCaches = self.sourceCaches.filter { key, _ in sources.contains { $0.id == key } }
                 self.sourceCacheStores = self.sourceCacheStores.filter { key, _ in sources.contains { $0.id == key } }
                 for source in sources {
                     let identity = ObjectIdentifier(source.store)
                     if self.sourceCacheStores[source.id] != identity {
-                        self.sourceCaches[source.id] = SearchCache(); self.sourceCacheStores[source.id] = identity
+                        self.sourceCaches[source.id] = SearchCache(maxItems: SearchCache.defaultItemLimit / sources.count)
+                        self.sourceCacheStores[source.id] = identity
                     }
                 }
                 guard let result = MultiSearcher.search(query, options: options, in: sources, previous: previous?.multiple, caches: self.sourceCaches, isCancelled: { !self.generation.current(token) }), self.generation.current(token) else { return }

@@ -60,6 +60,33 @@ final class ContentIntegrationTests: XCTestCase {
         while hits("foreground-priority-739", source: source).isEmpty && Date() < until { pump(0.05) }
         XCTAssertEqual(hits("foreground-priority-739", source: source).count, 1, "Paused work must resume after interaction settles")
     }
+    func testUnchangedSourceNotificationsSkipWorkUntilVersionChanges() throws {
+        _ = try write("report.md", "预算")
+        let src = try source()
+        var now: TimeInterval = 0
+        let probes = NSCountedSet()
+        engine.stop()
+        engine = ContentEngine(database: db, settings: settings, clock: { now }, availableCapacity: { _ in
+            probes.add("capacity"); return nil
+        })
+        try index(src)
+        try index(src)
+        XCTAssertEqual(probes.count(for: "capacity"), 1)
+        src.store.write { src.store.version &+= 1 }
+        try index(src)
+        XCTAssertEqual(probes.count(for: "capacity"), 2)
+        engine.retryIncomplete(); pump(1)
+        XCTAssertEqual(probes.count(for: "capacity"), 3)
+        now += 901
+        try index(src)
+        XCTAssertEqual(probes.count(for: "capacity"), 4)
+        settings.labels.toggle(); try index(src)
+        XCTAssertEqual(probes.count(for: "capacity"), 5)
+        let offline = SearchSource(id: src.id, displayName: src.displayName, isOnline: false, store: src.store)
+        try index(offline); try index(src)
+        XCTAssertEqual(hits("预算", source: src).count, 1)
+        XCTAssertEqual(probes.count(for: "capacity"), 7)
+    }
     func testOneContentQueryFindsMatchesAcrossSourcesAndExcludesOtherVolumes() throws {
         _ = try write("one.txt", "蓝色"); _ = try write("two.txt", "蓝色")
         let first = try source(id: "first")
