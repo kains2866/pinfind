@@ -125,7 +125,10 @@ final class M18Tests: XCTestCase {
         let app = root.appendingPathComponent("Fox Find.app", isDirectory: true), files = SystemUpdateFiles()
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-        let info = ["CFBundleIdentifier": "app.localfind.desktop", "CFBundleShortVersionString": "1.2.0", "CFBundleVersion": "5"]
+        var info = ["CFBundleIdentifier": "app.localfind.desktop", "CFBundleShortVersionString": "1.2.0", "CFBundleVersion": "5"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        XCTAssertThrowsError(try files.version(of: app))
+        info["CFBundleIdentifier"] = "io.github.kains2866.fox-find"
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appendingPathComponent("Contents/Info.plist"))
         let workspace = try files.createWorkspace(beside: app), installation = UpdateInstallation(target: app, workspace: workspace)
         try files.writeReceipt(installation, manifest: manifest())

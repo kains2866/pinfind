@@ -13,8 +13,8 @@ See [NOTICE](../NOTICE.md) and [third-party notices](../THIRD-PARTY-NOTICES.md) 
 - `FoxFindSemanticCore`, `LlamaRuntime`, `SemanticWorker`: embedding contracts, local model runtime and isolated worker process.
 
 The inherited module names are source compatibility names. The distributed application
-is Fox Find, bundle identifier `app.localfind.desktop`. Data remains under the legacy
-`~/Library/Application Support/Local Find/` directory to preserve existing indexes.
+is Fox Find, bundle identifier `io.github.kains2866.fox-find`. The local fork stores data in
+`~/Library/Application Support/io.github.kains2866.fox-find/` and leaves existing profiles intact.
 
 ## Search and presentation
 

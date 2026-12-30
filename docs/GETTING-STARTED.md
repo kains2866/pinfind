@@ -89,7 +89,7 @@ separate a filename-index problem from a content-index problem.
 ## Remove Fox Find
 
 Quit Fox Find and move **Fox Find.app** from Applications to Trash. Search data is
-kept unless you separately remove `~/Library/Application Support/Local Find/`.
+kept unless you separately remove `~/Library/Application Support/io.github.kains2866.fox-find/`.
 That directory belongs to this fork, not Oil Find. Removing it deletes Fox Find
 indexes and catalogs, not your original documents. No upstream uninstall script
 is included in this repository.

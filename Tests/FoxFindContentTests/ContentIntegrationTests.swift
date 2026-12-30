@@ -394,7 +394,7 @@ final class ContentIntegrationTests: XCTestCase {
         try makeImage("LOCAL FIND\nInvoice AB739  Total 1280", at: imageURL)
         let pdf = PDFDocument(); pdf.insert(try XCTUnwrap(PDFPage(image: NSImage(contentsOf: imageURL)!)), at: 0)
         XCTAssertTrue(pdf.write(to: docs.appendingPathComponent("扫描凭证.pdf")))
-        let prefs = UserDefaults(suiteName: "app.localfind.demo")!
+        let prefs = UserDefaults(suiteName: FileSearchProfile.identifier + ".demo")!
         prefs.set([docs.path], forKey: "content.folders"); prefs.set(false, forKey: "content.labels")
         let demoSettings = ContentSettings(defaults: prefs)
         let demoDB = try ContentDatabase(url: destination.appendingPathComponent("content.sqlite"))

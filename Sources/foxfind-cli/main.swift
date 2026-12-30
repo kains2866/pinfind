@@ -4,7 +4,7 @@ import FoxFindCore
 import CFoxFind
 
 let args = Array(CommandLine.arguments.dropFirst())
-let dbDefault = NSHomeDirectory() + "/Library/Caches/Local Find/cli-index.oilfind"
+let dbDefault = FileSearchProfile.cliIndex.path
 func option(_ key: String, fallback: String = "") -> String {
     guard let i = args.firstIndex(of: key), i + 1 < args.count else { return fallback }
     return args[i+1]

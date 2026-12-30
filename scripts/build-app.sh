@@ -31,8 +31,9 @@ SIGN_ARGS=(--force --sign "${LOCALFIND_SIGN_IDENTITY:--}")
 if [[ "${LOCALFIND_SIGN_IDENTITY:--}" != - ]]; then
   SIGN_ARGS+=(--options runtime --timestamp)
 fi
-codesign "${SIGN_ARGS[@]}" --identifier app.localfind.desktop.semantic "$APP_PATH/Contents/Helpers/foxfind-semantic-worker"
-codesign "${SIGN_ARGS[@]}" --identifier app.localfind.desktop "$APP_PATH"
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Contents/Info.plist")"
+codesign "${SIGN_ARGS[@]}" --identifier "$BUNDLE_ID.semantic" "$APP_PATH/Contents/Helpers/foxfind-semantic-worker"
+codesign "${SIGN_ARGS[@]}" --identifier "$BUNDLE_ID" "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
 # Replace only the generated bundle after validation. Never merge old SwiftPM
 # resource bundles into a new build, or touch the installed application here.

@@ -5,7 +5,7 @@ import os
 import FoxFindCore
 
 enum AppLog {
-    static let logger = Logger(subsystem: "app.localfind.desktop", category: "app")
+    static let logger = Logger(subsystem: FileSearchProfile.identifier, category: "app")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -26,7 +26,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotKey: HotKey?
     private var manager: IndexManager?
     private var settingsController: SettingsWindowController?
-    private var updateItem: NSMenuItem?, checkUpdateItem: NSMenuItem?, quitItem: NSMenuItem?
     private var secondaryInstance = false
     private var openItem: NSMenuItem?, hotKeyFailureItem: NSMenuItem?
     private var permissionTimer: Timer?
@@ -36,8 +35,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var indexStateStartedAt = ProcessInfo.processInfo.systemUptime
     private var limited = false
     private var countItem: NSMenuItem?, limitedItem: NSMenuItem?, loginItem: NSMenuItem?, rescanItem: NSMenuItem?
-    static let dbURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Local Find/index.oilfind")
-    private static let showRequest = Notification.Name("app.localfind.desktop.show")
+    static let dbURL = FileSearchProfile.data.appendingPathComponent("index.oilfind")
+    private static let showRequest = Notification.Name(FileSearchProfile.identifier + ".show")
     func applicationDidFinishLaunching(_ notification: Notification) {
         DispatchQueue.global(qos: .utility).async { _ = Pinyin.shared }
         if let id = Bundle.main.bundleIdentifier, NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
@@ -46,7 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
             return
         }
-        UpdateManager.shared.onChange = { [weak self] in self?.refreshUpdateMenu() }
         NSApp.setActivationPolicy(.accessory)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(reopenRequested(_:)), name: Self.showRequest, object: nil)
         let defaults = UserDefaults.standard
@@ -54,14 +52,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let modifiers = (defaults.object(forKey: "hotKeyModifiers") as? NSNumber)?.uint32Value ?? Shortcut.defaultModifiers
         hotKey = HotKey(keyCode: key, modifiers: modifiers) { [weak self] in self?.handleHotKey() }
         buildMenu(keyCode: key, modifiers: modifiers)
-        let application = Bundle.main.bundleURL, current = UpdateManager.current
-        SystemUpdateFiles().registerLaunch(application: application, current: current)
-        DispatchQueue.global(qos: .utility).async {
-            if let failure = SystemUpdateFiles().cleanupAfterLaunch(application: application, current: current) {
-                DispatchQueue.main.async { UpdateManager.shared.reportLaunchFailure(failure) }
-            }
-        }
-        UpdateManager.shared.start()
         panel.searchController.supplementaryProvider = appExtension?.supplementarySearchProvider
         panel.searchController.additionalSources = { [weak self] in (self?.externalDrives.searchSources() ?? []) + (self?.appExtension?.searchSources() ?? []) }
         let sourcesChanged: () -> Void = { [weak self] in
@@ -164,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let value = NSMenuItem(title: L10n.text(key), action: action, keyEquivalent: equivalent)
             let symbols = ["menu.hotkeyFailed": "menu.shield", "menu.open": "search", "menu.indexing": "menu.index",
                            "menu.limited": "menu.shield", "menu.rescan": "menu.refresh", "menu.loginItem": "menu.login",
-                           "menu.settings": "settings", "guide.menu": "menu.guide", "update.check": "menu.update", "menu.quit": "menu.power"]
+                           "menu.settings": "settings", "guide.menu": "menu.guide", "menu.quit": "menu.power"]
             value.image = Self.menuIcon(symbols[key]?.replacingOccurrences(of: "menu.", with: "menu-") ?? "settings")
             value.target = self; value.isEnabled = action != nil; menu.addItem(value)
             localizedMenuItems.append((key, value)); return value
@@ -183,10 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsItem = item("menu.settings", #selector(showSettings), ",")
         refreshExtensionMenu()
         _ = item("guide.menu", #selector(replayGuide))
-        checkUpdateItem = item("update.check", #selector(checkUpdates))
-        updateItem = item("update.check", #selector(presentUpdate))
-        refreshUpdateMenu()
-        menu.addItem(.separator()); quitItem = item("menu.quit", #selector(quit), "q")
+        menu.addItem(.separator()); _ = item("menu.quit", #selector(quit), "q")
         appExtension?.onSettingsMenuItemChange = { [weak self] in self?.refreshExtensionMenu() }
         if languageObserver == nil {
             languageObserver = NotificationCenter.default.addObserver(forName: L10n.changed, object: nil, queue: .main) { [weak self] _ in
@@ -199,7 +186,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func localizeMenu() {
         for (key, item) in localizedMenuItems { item.title = L10n.text(key) }
         if let menu = statusMenu { menuWillOpen(menu) }
-        refreshUpdateMenu()
     }
     private func registerHotKey(keyCode: UInt32, modifiers: UInt32) -> Bool {
         hotKey?.unregister()
@@ -266,7 +252,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         defer { MenuIcons.decorate(menu) }
         refreshExtensionMenu()
-        refreshUpdateMenu()
         if let store = manager?.store { countItem?.title = L10n.text("menu.indexed", Presentation.countText(store.read { store.liveCount })) }
         else { countItem?.title = L10n.text("menu.indexing") }
         limitedItem?.isHidden = !limited
@@ -290,16 +275,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         extensionItem?.isHidden = !supplied.isVisible
     }
     @objc private func performExtensionMenuAction() { appExtension?.settingsMenuItem?.action() }
-    private func refreshUpdateMenu() {
-        let update = UpdateManager.shared
-        checkUpdateItem?.isEnabled = update.canCheck
-        updateItem?.isHidden = update.manifest == nil
-        updateItem?.title = update.menuTitle
-        updateItem?.isEnabled = !update.state.busy
-        quitItem?.isEnabled = !update.preventsTermination
-    }
-    @objc private func checkUpdates() { UpdateManager.shared.check() }
-    @objc private func presentUpdate() { UpdateManager.shared.present() }
     @objc private func showSearch() {
         if welcomeState?.isShowing == true { welcomeController?.present() }
         else { panel.show(source: .menu) }
@@ -326,12 +301,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         (loginItem?.view as? MenuSwitchRow)?.update(title: L10n.text("menu.loginItem"), enabled: SMAppService.mainApp.status == .enabled)
     }
     @objc private func quit() { Permissions.cancelRelaunch(); NSApp.terminate(nil) }
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        UpdateManager.shared.preventsTermination ? .terminateCancel : .terminateNow
-    }
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls { appExtension?.handle(url) }
     }
-    func applicationWillTerminate(_ notification: Notification) { if !secondaryInstance { appExtension?.stop(); aiTopics.stop(); externalDrives.stop(); UpdateManager.shared.stop() }; settingsController?.model.stopRefreshing(); permissionTimer?.invalidate(); hotKey?.unregister(); manager?.stop() }
+    func applicationWillTerminate(_ notification: Notification) { if !secondaryInstance { appExtension?.stop(); aiTopics.stop(); externalDrives.stop() }; settingsController?.model.stopRefreshing(); permissionTimer?.invalidate(); hotKey?.unregister(); manager?.stop() }
     deinit { if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) } }
 }

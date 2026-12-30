@@ -106,7 +106,7 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     var allowDiskImages = false
     #endif
 
-    init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Local Find/external-drives", isDirectory: true),
+    init(directory: URL = FileSearchProfile.data.appendingPathComponent("external-drives", isDirectory: true),
          monitor: ExternalDriveMonitoring = ExternalVolumeMonitor(),
          initialPreferences: ExternalDrivePreferences? = nil,
          discover: @escaping () -> [ExternalVolume] = ExternalVolumeMonitor.mounted,

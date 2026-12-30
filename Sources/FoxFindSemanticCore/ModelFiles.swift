@@ -35,8 +35,8 @@ public enum ModelFiles {
     public static let all = [text, media]
     public static let totalBytes = all.reduce(0) { $0 + $1.bytes }
 
-    /// Where the app keeps them (`AppPaths`).
-    public static let installed = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Local Find/SemanticModels")
+    /// The standalone worker does not link the filename engine. Checked by verify-isolation.py.
+    public static let installed = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/io.github.kains2866.fox-find/SemanticModels")
 
     /// The pinned revision's folder in the Hugging Face cache (`hf download` puts the files there): `$HF_HUB_CACHE`,
     /// `$HF_HOME/hub`, or `~/.cache/huggingface/hub`.

@@ -66,18 +66,16 @@ for the current local acceptance boundary.
 | `Sources/FoxFindContent` | Content extraction, SQLite indexes, semantic integration |
 | `Sources/FoxFindSemanticCore`, `Sources/LlamaRuntime`, `Sources/SemanticWorker` | Shared model contracts and isolated embedding helper |
 
-Some upstream update-library code remains for provenance/tests. From 0.8.6,
-UpdateManager uses Fox Find's own signed GitHub release feed. The upstream update
-client is not called by the product. `scripts/verify-isolation.py` checks this boundary,
-the pinned release key and independent app/data identity. See [updates](UPDATES.md)
-for release signing and hosting.
+The local fork keeps update code for provenance and tests. The shipping app disables
+the upstream updater and omits its public key. `scripts/verify-isolation.py` checks
+this boundary along with the app and data identity. [Updates](UPDATES.md) records
+the original release process.
 
 ## Naming and upgrade compatibility
 
-Engineering targets, imports and resource bundles use FoxFind names. The installed
-identity `app.localfind.desktop`, `localfind` URL scheme, preferences and existing
-`Local Find` data directories remain stable. `.oilfind` is the existing index format;
-changing its suffix or storage location would require a separate data migration.
+The local app uses `io.github.kains2866.fox-find` for the bundle, preferences,
+Application Support and CLI cache directories. Its URL scheme is `kains-fox-find`.
+It builds fresh `.oilfind` indexes and never migrates or removes older profiles.
 Upstream attribution remains in the licenses and notices.
 
 ## Repository contents

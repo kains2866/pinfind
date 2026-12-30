@@ -76,5 +76,5 @@ Fox Find 提供原生使用引导，可在菜单栏或设置中选择「使用�
 ## 卸载
 
 退出 Fox Find，将「应用程序」中的 **Fox Find.app** 移到废纸篓。索引默认保留；
-需要清理时，单独删除 `~/Library/Application Support/Local Find/`。这是本分支的数据目录，
+需要清理时，单独删除 `~/Library/Application Support/io.github.kains2866.fox-find/`。这是本分支的数据目录，
 删除的是索引、缓存和离线目录，不是原始文档。本仓库不提供会操作 Oil Find 的安装/卸载脚本。

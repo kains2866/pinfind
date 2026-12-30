@@ -9,7 +9,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>app.localfind.desktop</string>
+	<string>io.github.kains2866.fox-find</string>
 	<key>CFBundleName</key>
 	<string>Fox Find</string>
 	<key>CFBundlePackageType</key>
@@ -20,17 +20,15 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>app.localfind.desktop</string>
+			<string>io.github.kains2866.fox-find</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>localfind</string>
+				<string>kains-fox-find</string>
 			</array>
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>42</string>
-	<key>FoxUpdatePublicKey</key>
-	<string>9vvRgq5xJsVaGanud8VePZs+FOAT74H7Hj0XjrVhjlQ=</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>

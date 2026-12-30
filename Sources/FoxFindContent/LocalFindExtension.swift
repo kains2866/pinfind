@@ -22,12 +22,12 @@ public final class LocalFindExtension: ApplicationExtension {
     private var showSettings: (() -> Void)?
     public convenience init() {
         #if DEBUG
-        if let directory = ProcessInfo.processInfo.environment["LOCALFIND_TEST_PROFILE"] {
-            self.init(dataDirectory: URL(fileURLWithPath: directory), defaults: UserDefaults(suiteName: "app.localfind.demo")!)
+        if ProcessInfo.processInfo.environment["LOCALFIND_TEST_PROFILE"]?.hasPrefix("/") == true {
+            self.init(dataDirectory: FileSearchProfile.data, defaults: UserDefaults(suiteName: FileSearchProfile.identifier + ".demo")!)
             return
         }
         #endif
-        self.init(dataDirectory: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Local Find"), defaults: .standard)
+        self.init(dataDirectory: FileSearchProfile.data, defaults: .standard)
     }
     init(dataDirectory: URL, defaults: UserDefaults) {
         let settings = ContentSettings(defaults: defaults); self.settings = settings; previousFolders = settings.folders

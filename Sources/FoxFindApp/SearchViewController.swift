@@ -102,7 +102,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     let fileFavorites: FileFavorites
     let projects: ProjectFolders
     private let assetQueue = DispatchQueue(label: "app.localfind.desktop.metadata", qos: .utility)
-    private lazy var metadata = AssetMetadataReader(cacheURL: snapshot ? nil : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Local Find/metadata.sqlite"))
+    private lazy var metadata = AssetMetadataReader(cacheURL: snapshot ? nil : FileSearchProfile.data.appendingPathComponent("metadata.sqlite"))
     private let assetGeneration = SearchGeneration()
     private var historyWork: DispatchWorkItem?
     private var textPreview: ContentPreviewWindow?

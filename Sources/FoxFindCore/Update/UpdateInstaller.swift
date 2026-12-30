@@ -125,7 +125,7 @@ public struct SystemUpdateFiles: UpdateFileOperations {
     public func version(of app: URL) throws -> UpdateVersion {
         guard let data = try? Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
-              plist["CFBundleIdentifier"] as? String == "app.localfind.desktop",
+              plist["CFBundleIdentifier"] as? String == FileSearchProfile.identifier,
               let version = plist["CFBundleShortVersionString"] as? String,
               let buildText = plist["CFBundleVersion"] as? String, let build = Int(buildText),
               let release = UpdateVersion(version, build: build) else { throw UpdateFailure.signature }

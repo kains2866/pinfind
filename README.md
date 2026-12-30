@@ -110,7 +110,7 @@ is limited to folders you choose. No analytics SDK, account requirement or cloud
 is included. The local database holds **unencrypted extracted text** protected by user-only
 filesystem permissions. [Privacy details](PRIVACY.md).
 
-Optional model downloads use Hugging Face/CDN; update checks use GitHub and can be disabled.
+Optional model downloads use Hugging Face/CDN. Local builds of this fork disable upstream updates.
 Opening a web result or bookmark opens your browser. The update feed and installation behavior
 are described in [updates](docs/UPDATES.md).
 

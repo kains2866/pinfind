@@ -7,7 +7,6 @@ import FoxFindCore
 final class SettingsModel: ObservableObject {
     @Published private(set) var language: AppLanguage
     @Published var launchAtLogin: Bool
-    let update: UpdateManager
     private var languageObserver: NSObjectProtocol?
     private let languageDefaults: UserDefaults
     private var coverageExplanation: CoverageExplanation?
@@ -53,7 +52,6 @@ final class SettingsModel: ObservableObject {
         self.preferences = preferences
         self.languageDefaults = languageDefaults
         self.language = L10n.language
-        self.update = snapshot ? UpdateManager(snapshot: true) : .shared
         launchAtLogin = snapshot ? false : SMAppService.mainApp.status == .enabled
         if !snapshot { SettingsPreferences.register() }
         let defaults = UserDefaults.standard
@@ -233,24 +231,6 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-private struct UpdateSettingsRow: View {
-    @ObservedObject var update: UpdateManager
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(L10n.text("update.auto"), isOn: $update.automatic)
-                .accessibilityIdentifier("settings.automaticUpdates")
-            Text(L10n.text("update.autoHint")).font(.footnote).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button(L10n.text("update.check")) { update.check() }.disabled(!update.canCheck)
-                    .accessibilityIdentifier("settings.checkUpdates")
-                Spacer()
-                Text(UpdateManager.current.version.text).font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 private struct LanguagePicker: NSViewRepresentable {
     @ObservedObject var model: SettingsModel
     final class Coordinator: NSObject {
@@ -417,9 +397,6 @@ private struct SettingsForm: View {
                 Button(L10n.text("settings.addFolder")) { model.addFolders(in: window()) }
             } header: { Text(L10n.text("settings.excluded")) }
               footer: { hint(L10n.text("settings.excludedHint")) }
-            SettingsGroup {
-                UpdateSettingsRow(update: model.update)
-            }
             SettingsGroup {
                 ExcludedExtensionsInput(model: model).frame(height: 24)
             } header: { Text(L10n.text("settings.excludedTypes")) }

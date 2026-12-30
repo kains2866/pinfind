@@ -1,5 +1,8 @@
 # GitHub updates / GitHub 更新
 
+> 本地 Fork 已停用上游更新和安装清理流程。以下仅记录原版的发布机制。
+> This fork disables upstream updates and installer cleanup. The remaining text documents the original distribution.
+
 ## 用户体验
 
 0.8.6 起，Fox Find 默认每天检查一次 GitHub Releases。首次检查至少延迟启动后 90 秒，
