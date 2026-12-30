@@ -386,7 +386,16 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     private var selectionIdentity: (sourceID: String, store: IndexStore, id: UInt32, path: String)?
     private var scrolling: Bool { liveScrolling || wheelScrolling || momentumScrolling }
     let icons = IconProvider()
-    var result: SearchPresentation?
+    var result: SearchPresentation? { didSet { actionsSuspended = false } }
+    private(set) var actionsSuspended = false
+    func suspendFileActions() {
+        // Keep the old rows painted during typing, but never act on a prior query.
+        cancelPress()
+        actionsSuspended = result != nil
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        actionsSuspended ? nil : super.hitTest(point)
+    }
     var currentSource: ((String) -> SearchSource?)?
     var isFavorite: ((ResultItem) -> Bool)?
     var onToggleFavorite: ((ResultItem) -> Void)?
@@ -638,7 +647,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
                               size: store.size(id), modified: store.modified(id), flags: store.flags[Int(id)], kind: store.kind[Int(id)])
         }
     }
-    var selectedItem: ResultItem? { item(at: selectedRow) }
+    var selectedItem: ResultItem? { actionsSuspended ? nil : item(at: selectedRow) }
     func deselect() {
         let changed = selectedRow != -1
         selectedRow = -1; syncTableSelection(); grid.select(-1, reveal: false); updateSelection(animated: false)
@@ -778,7 +787,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     @objc private func doubleClicked() { if table.clickedRow >= 0 { onOpen?() } }
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        guard let item = item(at: row), item.source.isOnline else { return nil }
+        guard !actionsSuspended, let item = item(at: row), item.source.isOnline else { return nil }
         return NSURL(fileURLWithPath: item.path)
     }
     func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {

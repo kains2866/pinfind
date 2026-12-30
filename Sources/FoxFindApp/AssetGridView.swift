@@ -226,7 +226,9 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
     }
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) { if let row = indexPaths.first?.item { onSelect?(row) } }
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
-        guard let file = item?(indexPath.item), file.source.isOnline else { return nil }; return NSURL(fileURLWithPath: file.path)
+        guard (superview as? ResultsView)?.actionsSuspended != true,
+              let file = item?(indexPath.item), file.source.isOnline else { return nil }
+        return NSURL(fileURLWithPath: file.path)
     }
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forItemsAt indexPaths: Set<IndexPath>) { onDragging?(true) }
     func collectionView(_ collectionView: NSCollectionView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, dragOperation operation: NSDragOperation) { onDragging?(false) }

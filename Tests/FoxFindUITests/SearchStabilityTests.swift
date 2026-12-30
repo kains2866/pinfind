@@ -35,6 +35,12 @@ final class SearchStabilityTests: XCTestCase {
         let sources = [SearchSource(id: "startup", displayName: "", isOnline: true, store: local),
                        SearchSource(id: "archive", displayName: "Archive", isOnline: false, store: archive)]
         controller.additionalSources = { sources }
+        try controller.prepareSnapshot(state: "results", query: "item-119", options: .init(), store: local, selection: 0)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        controller.resultPasteboard = pasteboard
+        let oldCopy = try XCTUnwrap(controller.makeFileActions().first { $0.id == "copyFile" })
+        XCTAssertTrue(controller.makeFileActions().contains { $0.id == "trash" && $0.enabled })
         let rejected = expectation(description: "stale merge rejected")
         var first = true
         controller.searchCatalogs = { query, options, sources, previous, caches, cancelled in
@@ -51,10 +57,17 @@ final class SearchStabilityTests: XCTestCase {
             return result
         }
         controller.searchField.text = "item-120"; controller.startSearch()
+        XCTAssertNil(controller.results.selectedItem)
+        XCTAssertTrue(controller.makeFileActions().isEmpty)
+        oldCopy.run()
+        XCTAssertNil(pasteboard.string(forType: .fileURL))
         wait(for: [rejected], timeout: 2)
+        XCTAssertNil(controller.results.selectedItem)
         waitUntil { !controller.searchInFlight && controller.results.result?.count == 2 }
         XCTAssertTrue(controller.results.result?.isCurrent(sources) == true)
         XCTAssertEqual(controller.results.result?.query.raw, "item-120")
+        XCTAssertEqual(controller.results.selectedItem?.name, "item-120.pdf")
+        XCTAssertTrue(controller.makeFileActions().contains { $0.id == "open" && $0.enabled })
     }
 
     func testInterruptedMergeDoesNotRestartAfterClear() {

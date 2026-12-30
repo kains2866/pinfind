@@ -538,6 +538,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if let path = similarityPath, searchField.text != L10n.text("semantic.reference", URL(fileURLWithPath:path).lastPathComponent) { clearSimilarityMode() }
         if !actionPalette.isHidden { closeActions() }
         if !preserveSelection {
+            results.suspendFileActions()
             _ = previewGeneration.next()
             _ = conversationOpenGeneration.next(); openingConversation = nil
         }
@@ -1090,7 +1091,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         guard FileManager.default.fileExists(atPath: url.path) else { NSSound.beep(); return }
         library.record(currentSearch)
         results.pressOpen { [weak self] in
-            guard self?.allowOnlineAction() == true else { return }
+            guard self?.selectedURL == url, self?.allowOnlineAction() == true else { return }
             guard let self, self.openResource(url) else { NSSound.beep(); return }
             if let item = self.results.selectedItem { self.usage.record(query: self.searchField.text, target: "file:" + item.source.id + "|" + item.path) }
             self.guide?.send(.useResult)
@@ -1243,6 +1244,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         toggleFileFavorite(item)
     }
     private func toggleFileFavorite(_ item: ResultItem) {
+        guard !results.actionsSuspended else { return }
         fileFavorites.toggle(FileFavorite(sourceID: item.source.id, path: item.path, sourceName: item.source.displayName))
         if item.source.isOnline { fileFavorites.reconcile(force: true) { [weak self] changed in if changed { self?.results.localize() } } }
         results.localize(); searchField.focus()
@@ -1395,7 +1397,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private func exportResults() {
-        guard let result = results.result, result.count > 0, let window = view.window else { return }
+        guard !results.actionsSuspended, let result = results.result, result.count > 0, let window = view.window else { return }
         let panel = NSSavePanel(); panel.allowedContentTypes = [.commaSeparatedText]; panel.nameFieldStringValue = "Fox-Find-results.csv"
         let count = min(result.count, 10_000)
         panel.message = L10n.local("导出当前已列出的 \(count) 项（总命中 \(result.total) 项）。", "Export \(count) listed items (\(result.total) total matches).")
@@ -1837,7 +1839,7 @@ extension SearchViewController {
                  checked: Bool = false, reason: String = "", _ run: @escaping (SearchViewController) -> Void) {
             values.append(SearchAction(id: id, title: title, detail: enabled ? "" : (reason.isEmpty ? detail : reason), symbol: symbol, group: group,
                                        enabled: enabled, shortcut: shortcut, keyEquivalent: key, modifiers: modifiers, checked: checked) { [weak self] in
-                guard enabled, let self, let result = self.results.result,
+                guard enabled, let self, !self.results.actionsSuspended, let result = self.results.result,
                       let row = result.index(sourceID: file.source.id, store: file.source.store, id: file.id, path: file.path),
                       let current = self.results.item(at: row), current.path == file.path else { return }
                 // A disconnected/replaced source must not turn a retained menu action into a different file action.
