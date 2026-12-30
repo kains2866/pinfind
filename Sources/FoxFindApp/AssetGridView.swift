@@ -251,9 +251,8 @@ private final class AssetPreviewOperation: Operation, @unchecked Sendable {
     override func main() {
         autoreleasepool {
             guard !isCancelled else { return }
-            var info = stat()
             // No FileProvider/URL resource-value IPC or cloud download for previews.
-            guard lstat(file.path, &info) == 0, info.st_flags & UInt32(SF_DATALESS) == 0 else { return }
+            guard LocalFileAccess.metadata(file.path) != nil else { return }
             let url = URL(fileURLWithPath: file.path)
             if directImage {
                 let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)

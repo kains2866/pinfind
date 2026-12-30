@@ -1,6 +1,6 @@
 import AppKit
 import PDFKit
-import Darwin
+import FoxFindCore
 
 private final class PreviewSurface: NSView {
     override func draw(_ dirtyRect: NSRect) { NSColor.windowBackgroundColor.setFill(); bounds.fill() }
@@ -32,9 +32,7 @@ struct ContentMatchIndex {
         return text.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: min(text.length - start, range.length + 500)))
     }
     static func currentStamp(_ url: URL) -> String? {
-        var s = stat()
-        guard lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_flags & UInt32(SF_DATALESS) == 0,
-              s.st_size <= 64 * 1024 * 1024 else { return nil }
+        guard let s = LocalFileAccess.metadata(url.path), s.st_size <= Int64(ContentFileFormats.maximumBytes) else { return nil }
         return "\(s.st_dev):\(s.st_ino):\(s.st_size):\(s.st_mtimespec.tv_sec):\(s.st_mtimespec.tv_nsec)"
     }
 }

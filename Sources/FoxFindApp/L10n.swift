@@ -385,7 +385,7 @@ enum L10n {
         "settings.rebuild": ("重建索引", "Rebuild Index"),
         "settings.rebuilding": ("正在重建…", "Rebuilding…"),
         "settings.scope": ("索引范围", "Index Scope"),
-        "settings.scopeHint": ("默认只索引你自己的文件。下面几类数量庞大、很少按名称查找，需要时再打开。改动之后会自动重建索引。", "Fox Find indexes your own files by default. The categories below are large and rarely searched by name; turn them on when you need them. The index rebuilds after changes."),
+        "settings.scopeHint": ("默认按文件名索引以上位置。关闭不需要的类别可节省内存。更改范围会重建索引。", "These locations are indexed by name by default. Turn off categories to save memory. Changing the scope rebuilds the index."),
         "settings.scope.dependency": ("开发依赖目录", "Dependency Folders"),
         "settings.scope.dependencyHint": ("node_modules、site-packages、.venv、Pods、DerivedData、.git 等", "node_modules, site-packages, .venv, Pods, DerivedData, .git and similar"),
         "settings.scope.packages": ("应用与包的内部文件", "Inside Apps and Packages"),

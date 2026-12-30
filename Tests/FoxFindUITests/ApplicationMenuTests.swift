@@ -4,6 +4,17 @@ import XCTest
 @testable import FoxFindApp
 
 final class ApplicationMenuTests: XCTestCase {
+    func testDefaultFilterCycleShowsFilesOnly() {
+        _ = NSApplication.shared
+        let bar = FilterBar(frame: NSRect(x: 0, y: 0, width: 1200, height: 50))
+        bar.layout()
+        XCTAssertTrue(bar.conversationsButton.isHidden)
+        bar.cycle(-1)
+        XCTAssertEqual(bar.options.kind, 8)
+        XCTAssertFalse(bar.aiSelected)
+        bar.cycle(1)
+        XCTAssertNil(bar.options.kind)
+    }
     private final class Extension: ApplicationExtension {
         var chinese = true
         var visible = true

@@ -5,6 +5,7 @@ import PDFKit
 import ImageIO
 import Darwin
 import FoxFindApp
+import FoxFindCore
 
 struct ExtractedContent { var text: String; var category: String; var note = ""; var segments: [ContentTextSegment] = [] }
 enum ExtractionFailure: String, Error { case unsupported, tooLarge, unavailable, encrypted, cancelled, malformed, timeout, noText }
@@ -19,9 +20,7 @@ struct ContentExtractor {
         (options.documents && documentTypes.contains(ext)) || ((options.images || options.labels) && imageTypes.contains(ext))
     }
     static func stamp(_ url: URL) throws -> String {
-        var s = stat()
-        guard lstat(url.path, &s) == 0, s.st_mode & S_IFMT == S_IFREG,
-              s.st_flags & UInt32(SF_DATALESS) == 0 else { throw ExtractionFailure.unavailable }
+        guard let s = LocalFileAccess.metadata(url.path) else { throw ExtractionFailure.unavailable }
         guard s.st_size <= maxBytes else { throw ExtractionFailure.tooLarge }
         return "\(s.st_dev):\(s.st_ino):\(s.st_size):\(s.st_mtimespec.tv_sec):\(s.st_mtimespec.tv_nsec)"
     }

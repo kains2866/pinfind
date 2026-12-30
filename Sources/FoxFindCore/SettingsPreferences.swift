@@ -15,7 +15,7 @@ public enum SettingsPreferences {
         defaults.register(defaults: [
             "hotKeyCode": Int(Shortcut.defaultKeyCode), "hotKeyModifiers": Int(Shortcut.defaultModifiers),
             "previewWithSpace": true, "excludedExtensions": [String](), "pinyinEnabled": true, "userExcludedPaths": [String](), "skippedFullDiskAccess": false, "didFinishOnboarding": false,
-            "indexDependencyDirs": false, "indexPackageContents": false, "indexUserLibrary": false, "indexSystemDirs": false,
+            "indexDependencyDirs": true, "indexPackageContents": true, "indexUserLibrary": true, "indexSystemDirs": true,
             "sortKey": "relevance", "sortAscending": false
         ])
     }

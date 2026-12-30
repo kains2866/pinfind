@@ -6,6 +6,20 @@ import FoxFindCore
 @testable import FoxFindApp
 
 final class GridIconTests: XCTestCase {
+    func testThumbnailDoesNotFollowLinkToImage() throws {
+        try fixture { root, _ in
+            let file = root.appendingPathComponent("file.png"), link = root.appendingPathComponent("link.png")
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: file)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: file)
+            let provider = IconProvider()
+            var loaded = Set<String>()
+            for url in [file, link] { provider.thumbnail(path: url.path, modified: Date()) { _ in loaded.insert(url.lastPathComponent) } }
+            XCTAssertTrue(wait { provider.isIdle })
+            XCTAssertEqual(loaded, ["file.png"])
+        }
+    }
     private func fixture(_ body: (URL, IndexStore) throws -> Void) throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("FoxGridIcons-" + UUID().uuidString)

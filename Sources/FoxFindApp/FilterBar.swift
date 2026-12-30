@@ -11,6 +11,12 @@ final class FilterBar: FlippedView, NSMenuDelegate {
     private var laidOut = false
     let conversationsButton = ChromeButton("", style: .filter, size: 13.5, weight: .medium)
     private(set) var aiSelected = false
+    var showsConversations = false {
+        didSet {
+            needsLayout = true
+            if !showsConversations && aiSelected { select(0) }
+        }
+    }
     let moreButton = ToolbarButton(symbol: "ellipsis")
     let sortButton = ChromeButton("", style: .plain, size: 13, weight: .medium)
     var onChange: (() -> Void)?
@@ -75,12 +81,12 @@ final class FilterBar: FlippedView, NSMenuDelegate {
         var x: CGFloat = 22
         for (i, button) in buttons.enumerated() {
             let width = Theme.textWidth(button.title, font: button.font!) + 55
-            button.isHidden = i >= 5 || x + width > available
+            button.isHidden = (showsConversations && i >= 5) || x + width > available
             guard !button.isHidden else { continue }
             button.frame = NSRect(x: x, y: 6, width: width, height: 34); x += width + 3
         }
         let topicWidth = Theme.textWidth(conversationsButton.title, font: conversationsButton.font!) + 55
-        conversationsButton.isHidden = x + topicWidth > bounds.width - 60 - sortWidth
+        conversationsButton.isHidden = !showsConversations || x + topicWidth > available
         if !conversationsButton.isHidden {
             conversationsButton.frame = NSRect(x: x, y: 6, width: topicWidth, height: 34); x += topicWidth + 3
         }
@@ -105,8 +111,9 @@ final class FilterBar: FlippedView, NSMenuDelegate {
         onKindChange?(); onChange?()
     }
     func cycle(_ delta: Int) {
-        let index = ((aiSelected ? 9 : Int(options.kind ?? interpretedKind ?? 0)) + delta + 10) % 10
-        if index == 9 { selectConversations() } else { select(index) }
+        let count = Self.names.count + (showsConversations ? 1 : 0)
+        let index = ((aiSelected ? Self.names.count : Int(options.kind ?? interpretedKind ?? 0)) + delta + count) % count
+        if index == Self.names.count { selectConversations() } else { select(index) }
     }
     func showSortMenu() {
         guard isEnabled else { return }
@@ -126,9 +133,11 @@ final class FilterBar: FlippedView, NSMenuDelegate {
             item.target = self; item.tag = index; item.state = !aiSelected && Int(options.kind ?? interpretedKind ?? 0) == index ? .on : .off
             item.image = buttons[index].leadingSymbol; menu.addItem(item)
         }
-        menu.addItem(.separator())
-        let topics = NSMenuItem(title: L10n.text("topicsTitle"), action: #selector(topicsSelected), keyEquivalent: "")
-        topics.target = self; topics.state = aiSelected ? .on : .off; topics.image = conversationsButton.leadingSymbol; menu.addItem(topics)
+        if showsConversations {
+            menu.addItem(.separator())
+            let topics = NSMenuItem(title: L10n.text("topicsTitle"), action: #selector(topicsSelected), keyEquivalent: "")
+            topics.target = self; topics.state = aiSelected ? .on : .off; topics.image = conversationsButton.leadingSymbol; menu.addItem(topics)
+        }
         moreButton.present(menu)
     }
     @objc private func topicsSelected() { selectConversations() }

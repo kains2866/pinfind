@@ -83,6 +83,7 @@ final class IconProvider {
         if let cached = paths.object(forKey: key as NSString) { completion(cached); return }
         guard !paused else { return }
         request(key, relevant: isRelevant, completion: completion) {
+            guard LocalFileAccess.metadata(path) != nil else { return nil }
             let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
             guard let cg = source.flatMap({ CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 64, kCGImageSourceShouldCacheImmediately: true] as CFDictionary) }) else { return nil }
             return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
@@ -111,7 +112,7 @@ final class IconProvider {
             request(fileKey, relevant: isRelevant, completion: completion) {
                 // Missing/unmounted paths keep their known type icon instead of
                 // Launch Services replacing a folder/app with a blank document.
-                guard FileManager.default.fileExists(atPath: path) else { return nil }
+                guard LocalFileAccess.metadata(path, allowDirectory: true) != nil else { return nil }
                 return NSWorkspace.shared.icon(forFile: path)
             }
         }

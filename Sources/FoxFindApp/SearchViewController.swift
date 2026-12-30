@@ -30,13 +30,16 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var openingConversation: String?
     var aiTopics: AITopicManager? {
         didSet {
+            filters.showsConversations = aiTopics?.enabled == true
             workCollection.retainProviders(aiTopics?.enabled == true ? Set(aiTopics!.enabledProviders.map(\.rawValue)) : [])
             aiTopics?.onChange = { [weak self] in
                 guard let self, self.filters.aiSelected, self.view.window?.isVisible == true || self.snapshot else { return }
                 self.refreshSearch()
             }
             aiTopics?.onAvailabilityChange = { [weak self] in
-                guard let self, self.isViewLoaded else { return }
+                guard let self else { return }
+                self.filters.showsConversations = self.aiTopics?.enabled == true
+                guard self.isViewLoaded else { return }
                 self.conversationWindow?.close()
                 self.workCollection.retainProviders(self.aiTopics?.enabled == true ? Set(self.aiTopics!.enabledProviders.map(\.rawValue)) : [])
                 _ = self.conversationOpenGeneration.next(); self.openingConversation = nil
@@ -1856,7 +1859,7 @@ extension SearchViewController {
         footer.text = L10n.text("workspace.pdfLoading")
         previewQueue.async { [weak self] in
             let url = URL(fileURLWithPath: path), stamp = ContentMatchIndex.currentStamp(URL(fileURLWithPath: path))
-            let document = PDFDocument(url: url)
+            let document = stamp != nil && stamp == expectedStamp ? PDFDocument(url: url) : nil
             let current = stamp != nil && stamp == expectedStamp && stamp == ContentMatchIndex.currentStamp(url)
             DispatchQueue.main.async {
                 guard let self, generation.current(request), self.results.selectedItem?.path == path else { return }

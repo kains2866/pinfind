@@ -6,6 +6,18 @@ import CFoxFind
 @testable import FoxFindCore
 
 final class M6Tests: XCTestCase {
+    func testAutomaticReadersSkipEvictedFilesAndDirectories() {
+        var info = stat(); info.st_mode = S_IFREG
+        XCTAssertTrue(LocalFileAccess.available(info, allowDirectory: false))
+        info.st_flags = UInt32(SF_DATALESS)
+        XCTAssertFalse(LocalFileAccess.available(info, allowDirectory: false))
+        info.st_mode = S_IFDIR
+        XCTAssertFalse(LocalFileAccess.available(info, allowDirectory: true))
+        info.st_flags = 0
+        XCTAssertTrue(LocalFileAccess.available(info, allowDirectory: true))
+        info.st_mode = S_IFLNK
+        XCTAssertFalse(LocalFileAccess.available(info, allowDirectory: true))
+    }
     private func excluded(_ path: String, _ config: IndexConfig) -> Bool {
         Array(path.utf8).withUnsafeBufferPointer { config.isExcluded(path: $0) }
     }
@@ -49,10 +61,35 @@ final class M6Tests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         SettingsPreferences.register(in: defaults)
         for name in ["indexDependencyDirs", "indexPackageContents", "indexUserLibrary", "indexSystemDirs"] {
-            XCTAssertFalse(defaults.bool(forKey: name)); defaults.set(true, forKey: name)
+            XCTAssertTrue(defaults.bool(forKey: name), name)
         }
         let loaded = SettingsPreferences.indexConfig(limited: false, in: defaults)
         XCTAssertTrue(switches.allSatisfy { loaded[keyPath: $0] })
+        XCTAssertTrue(excluded(FileSearchProfile.data.appendingPathComponent("content.sqlite").path, loaded))
+        defaults.set(false, forKey: "indexDependencyDirs")
+        SettingsPreferences.register(in: defaults)
+        XCTAssertFalse(SettingsPreferences.indexConfig(limited: false, in: defaults).indexDependencyDirs)
+    }
+    func testDefaultProfileFindsHiddenUnknownAndNestedFiles() throws {
+        let suite = "FileCoverage-" + UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        SettingsPreferences.register(in: defaults)
+        try withTree { root in
+            let files = [".env", "Makefile", "node_modules/a/预算.opaque", ".git/config", "Sample.app/Contents/Info.plist", "DerivedData/other.unknown"]
+            for path in files {
+                let file = root.appendingPathComponent(path)
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data().write(to: file)
+            }
+            var config = SettingsPreferences.indexConfig(limited: false, in: defaults)
+            config.rootPath = root.path
+            let store = try scan(config)
+            for path in files {
+                let filename = (path as NSString).lastPathComponent
+                let result = try XCTUnwrap(Searcher.search(Query.parse(filename), in: store))
+                XCTAssertTrue(result.items.contains { store.path($0) == root.appendingPathComponent(path).path }, path)
+            }
+        }
     }
     func testT53DependencyAndPackageScansAndEvents() throws {
         try withTree { root in

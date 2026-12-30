@@ -53,12 +53,12 @@ final class SettingsModel: ObservableObject {
         self.languageDefaults = languageDefaults
         self.language = L10n.language
         launchAtLogin = snapshot ? false : SMAppService.mainApp.status == .enabled
-        if !snapshot { SettingsPreferences.register() }
-        let defaults = UserDefaults.standard
-        indexDependencyDirs = !snapshot && defaults.bool(forKey: "indexDependencyDirs")
-        indexPackageContents = !snapshot && defaults.bool(forKey: "indexPackageContents")
-        indexUserLibrary = !snapshot && defaults.bool(forKey: "indexUserLibrary")
-        indexSystemDirs = !snapshot && defaults.bool(forKey: "indexSystemDirs")
+        let defaults = preferences
+        if !snapshot { SettingsPreferences.register(in: defaults) }
+        indexDependencyDirs = snapshot || defaults.bool(forKey: "indexDependencyDirs")
+        indexPackageContents = snapshot || defaults.bool(forKey: "indexPackageContents")
+        indexUserLibrary = snapshot || defaults.bool(forKey: "indexUserLibrary")
+        indexSystemDirs = snapshot || defaults.bool(forKey: "indexSystemDirs")
         previewWithSpace = snapshot ? true : (preferences.object(forKey: "previewWithSpace") as? Bool ?? true)
         excludedExtensionsText = snapshot ? "" : (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
         pinyinEnabled = snapshot ? true : defaults.bool(forKey: "pinyinEnabled")
@@ -168,7 +168,7 @@ final class SettingsModel: ObservableObject {
         case "indexSystemDirs": indexSystemDirs = enabled
         default: preconditionFailure("Unknown scope key")
         }
-        UserDefaults.standard.set(enabled, forKey: key)
+        preferences.set(enabled, forKey: key)
         onConfigChange?(); refresh()
     }
     func addFolders(in window: NSWindow?) {

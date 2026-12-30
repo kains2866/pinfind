@@ -2,6 +2,7 @@ import AppKit
 import Quartz
 import PDFKit
 import ImageIO
+import FoxFindCore
 
 /// A single on-demand native preview. Selection changes coalesce before Quick Look loads.
 final class InlinePreview: FlippedView {
@@ -79,15 +80,25 @@ final class InlinePreview: FlippedView {
             if URL(fileURLWithPath: item.path).pathExtension.lowercased() == "pdf" {
                 self.loadPDF(item.path, page: pageNumber, token: token); return
             }
-            if self.preview == nil {
-                let view = QLPreviewView(frame: self.previewFrame, style: .normal)!
-                // This view owns teardown. Auto-close plus deinit.close() asserts in Quick Look.
-                view.shouldCloseWithWindow = false
-                self.preview = view; self.addSubview(view, positioned: .below, relativeTo: self.name)
+            let path = item.path
+            self.documentQueue.addOperation { [weak self] in
+                let local = LocalFileAccess.metadata(path, allowDirectory: true) != nil
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.generation == token, !self.isHidden else { return }
+                    guard local else {
+                        self.unavailable.stringValue = L10n.local("文件在本机不可用", "File unavailable locally")
+                        self.unavailable.isHidden = false; return
+                    }
+                    if self.preview == nil {
+                        let view = QLPreviewView(frame: self.previewFrame, style: .normal)!
+                        // This view owns teardown. Auto-close plus deinit.close() asserts in Quick Look.
+                        view.shouldCloseWithWindow = false
+                        self.preview = view; self.addSubview(view, positioned: .below, relativeTo: self.name)
+                    }
+                    self.preview?.previewItem = URL(fileURLWithPath: path) as NSURL
+                    self.preview?.isHidden = false; self.needsLayout = true
+                }
             }
-            self.preview?.previewItem = URL(fileURLWithPath: item.path) as NSURL
-            self.preview?.isHidden = false
-            self.needsLayout = true
         }
         pending = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
     }
@@ -100,7 +111,8 @@ final class InlinePreview: FlippedView {
         operation.addExecutionBlock { [weak self, weak operation] in
             guard operation?.isCancelled == false else { return }
             let image: NSImage? = autoreleasepool {
-                guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                guard LocalFileAccess.metadata(file) != nil,
+                      let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
                       let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                         kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1280,
                         kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
@@ -129,7 +141,7 @@ final class InlinePreview: FlippedView {
         let operation = BlockOperation()
         operation.addExecutionBlock { [weak self, weak operation] in
             guard operation?.isCancelled == false else { return }
-            let document = PDFDocument(url: URL(fileURLWithPath: file))
+            let document = LocalFileAccess.metadata(file) == nil ? nil : PDFDocument(url: URL(fileURLWithPath: file))
             guard operation?.isCancelled == false else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == token, !self.isHidden else { return }

@@ -52,6 +52,8 @@ public struct IndexConfig {
     public static func standard(limited: Bool = false) -> IndexConfig {
         let home = NSHomeDirectory()
         var paths = ["/System/Volumes", "/Volumes", "/dev", "/cores", "/.vol", "/private/var/folders", "/private/var/db", "/private/var/vm", "/private/var/run", "/Library/Caches", "\(home)/Library/Caches", "\(home)/.Trash"]
+        // Never index our own frequently changing database, WAL or index snapshots.
+        paths.append(FileSearchProfile.data.path)
         if limited { paths += ["Library/Containers", "Library/Group Containers", "Library/Daemon Containers", "Library/Mobile Documents", "Library/CloudStorage"].map { "\(home)/\($0)" } }
         return IndexConfig(excludedPaths: paths, excludedNames: Set(".Spotlight-V100 .fseventsd .DocumentRevisions-V100 .TemporaryItems .Trashes .MobileBackups".split(separator: " ").map(String.init)), limitedMode: limited)
     }

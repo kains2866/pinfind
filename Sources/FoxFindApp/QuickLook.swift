@@ -1,5 +1,6 @@
 import AppKit
 import Quartz
+import FoxFindCore
 
 final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     struct Revision: Equatable { let size: UInt64; let modified: Date }
@@ -15,7 +16,7 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
     var isVisible: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
     func toggle() {
         if isVisible { close(returnToOwner: true) }
-        else if let url = selectedURL?() {
+        else if let url = selectedURL?(), LocalFileAccess.metadata(url.path, allowDirectory: true) != nil {
             pending?.cancel(); displayedURL = url; displayedRevision = selectedRevision?()
             let panel = QLPreviewPanel.shared()!
             panel.makeKeyAndOrderFront(nil)
@@ -37,7 +38,8 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
         if hadPreview { DispatchQueue.main.async { [weak self] in self?.onDismiss?() } }
     }
     func begin(_ panel: QLPreviewPanel) {
-        displayedURL = selectedURL?(); displayedRevision = selectedRevision?()
+        displayedURL = selectedURL?().flatMap { LocalFileAccess.metadata($0.path, allowDirectory: true) != nil ? $0 : nil }
+        displayedRevision = selectedRevision?()
         panel.dataSource = self; panel.delegate = self
         keys = PreviewKeys(window: panel) { [weak self] in self?.close(returnToOwner: true) }
     }
@@ -54,8 +56,15 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
         // provider for that file, and coalesce rapid arrow-key navigation.
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isVisible, self.selectedURL?() == url, self.selectedRevision?() == revision else { return }
-            self.pending = nil; self.displayedURL = url; self.displayedRevision = revision
-            QLPreviewPanel.shared().reloadData(); self.reloadCount += 1
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let local = LocalFileAccess.metadata(url.path, allowDirectory: true) != nil
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isVisible, self.selectedURL?() == url, self.selectedRevision?() == revision else { return }
+                    guard local else { self.close(returnToOwner: true); return }
+                    self.pending = nil; self.displayedURL = url; self.displayedRevision = revision
+                    QLPreviewPanel.shared().reloadData(); self.reloadCount += 1
+                }
+            }
         }
         pending = work; DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
     }
