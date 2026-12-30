@@ -184,6 +184,50 @@ final class AssetWorkspaceTests: XCTestCase {
             XCTAssertEqual((0..<result.count).compactMap { result.row($0)?.id }, (0..<11).compactMap { base.row($0)?.id }, "Keep the requested sort order")
         }
     }
+    func testContinuousMetadataSearchKeepsReadsAcrossBudgetBoundaries() throws {
+        let store = index(URL(fileURLWithPath: "/synthetic"), names: ["slow.jpg"])
+        let base = SearchPresentation(try XCTUnwrap(Searcher.search(.parse("jpg"), in: store)))
+        let gate = DispatchGroup(), lock = NSLock()
+        gate.enter()
+        var reads = 0, updates = 0
+        defer { if updates < 2 { gate.leave() } }
+        let result = try XCTUnwrap(base.refineContinuously(.init(media: .landscape), reader: AssetMetadataReader(), cancelled: { false }, progress: {
+            XCTAssertTrue($0.refinementRunning)
+            updates += 1
+            // Hold the first read until the first time slice has ended.
+            if updates == 2 { gate.leave() }
+        }, budget: 0.15, inspect: { _, _ in
+            lock.lock(); reads += 1; lock.unlock()
+            guard gate.wait(timeout: .now() + 2) == .success else { return nil }
+            return .init(width: 20, height: 10)
+        }))
+        XCTAssertGreaterThanOrEqual(updates, 2)
+        XCTAssertEqual(result.count, 1)
+        XCTAssertFalse(result.refinementPaused)
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(reads, 1, "Crossing a time slice must not restart an in-flight read")
+    }
+    func testContinuousMetadataSearchPausesAfterThreeStalledSlices() throws {
+        let store = index(URL(fileURLWithPath: "/synthetic"), names: ["blocked.jpg"])
+        let base = SearchPresentation(try XCTUnwrap(Searcher.search(.parse("jpg"), in: store)))
+        let gate = DispatchGroup(), filter = AssetRefinement(media: .landscape), reader = AssetMetadataReader()
+        gate.enter()
+        var counts = [Int]()
+        let partial = base.refineContinuously(filter, reader: reader, cancelled: { false }, progress: {
+            counts.append($0.refinementChecked ?? -1)
+        }, budget: 0.06, inspect: { _, _ in
+            _ = gate.wait(timeout: .now() + 2)
+            return .init(width: 20, height: 10)
+        })
+        gate.leave()
+        let paused = try XCTUnwrap(partial)
+        XCTAssertTrue(paused.refinementPaused); XCTAssertFalse(paused.refinementRunning)
+        XCTAssertEqual(counts, [0, 0, 0])
+        let resumed = try XCTUnwrap(base.refineContinuously(filter, reader: reader, cancelled: { false }, resume: paused,
+                                                           inspect: { _, _ in .init(width: 20, height: 10) }))
+        XCTAssertEqual(resumed.count, 1); XCTAssertFalse(resumed.refinementPaused)
+        XCTAssertEqual(paused.count, 0, "Late reads must not change an already published snapshot")
+    }
     func testContinuousMetadataSearchCompletesAcrossBudgetsWithoutManualResume() throws {
         let store = index(URL(fileURLWithPath: "/synthetic"), names: (0..<96).map { "photo-\($0).jpg" })
         let base = SearchPresentation(try XCTUnwrap(Searcher.search(.parse("jpg"), in: store)))

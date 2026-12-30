@@ -92,13 +92,13 @@ final class SearchPresentation {
     /// Slow ImageIO calls stay on a shared four-worker pool, never the UI/search queue.
     func refined(_ filter: AssetRefinement, reader: AssetMetadataReader, cancelled: () -> Bool,
                  progress: ((SearchPresentation) -> Void)? = nil, budget: TimeInterval = .infinity,
-                 resume: SearchPresentation? = nil,
+                 resume: SearchPresentation? = nil, continuous: Bool = false,
                  inspect: ((String, Date) -> AssetMetadata?)? = nil) -> SearchPresentation? {
         guard filter.active else { return self }
         let previous = resume?.refinementOrigin === self && resume?.refinementFilter == filter ? resume : nil
         var accepted = previous?.refinementAccepted ?? [], checked = previous?.refinementChecked ?? 0
-        var unknown = previous?.refinementUnknown ?? 0, lastUpdate = Date()
-        let deadline = budget.isFinite ? Date().addingTimeInterval(max(0, budget)) : Date.distantFuture
+        var unknown = previous?.refinementUnknown ?? 0, lastUpdate = ProcessInfo.processInfo.systemUptime
+        var deadline = lastUpdate + max(0, budget), completed = checked, stalls = 0
         let order: [Int]?
         if let previous { order = previous.refinementOrder }
         else if filter.hasCaptureFilter {
@@ -131,10 +131,23 @@ final class SearchPresentation {
             result.refinementOrigin = self; result.refinementFilter = filter
             return result
         }
+        // A slice boundary publishes progress without discarding work. Out-of-order
+        // completions count toward liveness, but only a contiguous prefix is shown.
+        func extendBudget(finished: Int) -> Bool {
+            guard continuous, budget > 0, !cancelled() else { return false }
+            stalls = completed == finished ? stalls + 1 : 0
+            guard stalls < 3 else { return false }
+            completed = finished
+            progress?(snapshot(running: true))
+            lastUpdate = ProcessInfo.processInfo.systemUptime
+            deadline = lastUpdate + budget
+            return !cancelled()
+        }
         guard !cancelled() else { return nil }
-        progress?(snapshot(running: true))
-        while checked < count && Date() < deadline {
+        if checked < count { progress?(snapshot(running: true)) }
+        scan: while checked < count {
             guard !cancelled() else { return nil }
+            if ProcessInfo.processInfo.systemUptime >= deadline && !extendBudget(finished: checked) { break }
             let end = min(count, checked + 32), start = checked
             let batch = MetadataRefinementBatch()
             for i in start..<end {
@@ -154,19 +167,22 @@ final class SearchPresentation {
                     return filter.matches(info) ? .matched : .skipped
                 }
             }
-            while !batch.finished && Date() < deadline && !cancelled() { batch.wait() }
-            batch.cancelPending()
-            guard !cancelled() else { return nil }
-            // Commit only a contiguous prefix. A late worker may warm the cache, but
-            // cannot lose a match or mutate an already delivered result snapshot.
-            for i in start..<end {
-                guard let outcome = batch.get(i) else { break }
-                if outcome == .matched { accepted.append(order?[i] ?? i) }
-                if outcome == .unknown { unknown += 1 }
-                checked += 1
+            while checked < end {
+                while !batch.finished && ProcessInfo.processInfo.systemUptime < deadline && !cancelled() { batch.wait() }
+                guard !cancelled() else { batch.cancelPending(); return nil }
+                while checked < end, let outcome = batch.get(checked) {
+                    if outcome == .matched { accepted.append(order?[checked] ?? checked) }
+                    if outcome == .unknown { unknown += 1 }
+                    checked += 1
+                }
+                if checked < end && !extendBudget(finished: start + batch.completedCount) {
+                    batch.cancelPending(); break scan
+                }
             }
-            if checked < end { break }
-            if Date().timeIntervalSince(lastUpdate) > 0.35 { progress?(snapshot(running: true)); lastUpdate = Date() }
+            let now = ProcessInfo.processInfo.systemUptime
+            if checked < count && now < deadline && now - lastUpdate > 0.35 {
+                progress?(snapshot(running: true)); lastUpdate = now
+            }
         }
         guard !cancelled() else { return nil }; return snapshot(running: false)
     }
@@ -176,18 +192,8 @@ final class SearchPresentation {
                             progress: ((SearchPresentation) -> Void)? = nil, budget: TimeInterval = 4,
                             resume: SearchPresentation? = nil,
                             inspect: ((String, Date) -> AssetMetadata?)? = nil) -> SearchPresentation? {
-        var previous = resume, stalls = 0
-        while !cancelled() {
-            guard let next = refined(filter, reader: reader, cancelled: cancelled, progress: progress,
-                                     budget: budget, resume: previous, inspect: inspect) else { return nil }
-            guard next.refinementPaused else { return next }
-            stalls = next.refinementChecked == (previous?.refinementChecked ?? 0) ? stalls + 1 : 0
-            if stalls >= 3 { return next }
-            next.refinementPaused = false; next.refinementRunning = true
-            progress?(next)
-            previous = next
-        }
-        return nil
+        refined(filter, reader: reader, cancelled: cancelled, progress: progress,
+                budget: budget, resume: resume, continuous: true, inspect: inspect)
     }
     func ranked(_ scores: [String: Int], options: SearchOptions) -> SearchPresentation {
         guard options.sort == .relevance, !scores.isEmpty else { return self }
@@ -279,6 +285,7 @@ private final class MetadataRefinementBatch {
     private var operations: [Operation] = []
     func set(_ index: Int, _ outcome: Outcome) { lock.lock(); outcomes[index] = outcome; lock.unlock() }
     func get(_ index: Int) -> Outcome? { lock.lock(); defer { lock.unlock() }; return outcomes[index] }
+    var completedCount: Int { lock.lock(); defer { lock.unlock() }; return outcomes.count }
     func add(_ index: Int, read: @escaping () -> Outcome) {
         group.enter()
         let operation = BlockOperation { [weak self] in
