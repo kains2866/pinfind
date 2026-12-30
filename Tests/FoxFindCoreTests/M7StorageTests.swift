@@ -74,6 +74,23 @@ final class M7StorageTests: XCTestCase {
         }
     }
 
+    func testConcurrentSnapshotWritersPublishOnlyCompleteIndexes() throws {
+        try withTempDirectory { directory in
+            let target = directory.appendingPathComponent("shared.oilfind")
+            let stores = [persistenceStore(), persistenceStore()]
+            stores[0].lastEventId = 11; stores[1].lastEventId = 22; stores[1].names[0] = 122
+            DispatchQueue.concurrentPerform(iterations: 2) { writer in
+                for _ in 0..<8 {
+                    do { try stores[writer].save(to: target.path) }
+                    catch { return XCTFail("Save failed: \(error)") }
+                    guard let saved = IndexStore.load(from: target.path) else { return XCTFail("Partial snapshot") }
+                    XCTAssertTrue(["11-x", "22-z"].contains("\(saved.lastEventId)-\(saved.name(1))"))
+                }
+            }
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [target.lastPathComponent])
+        }
+    }
+
     func testFailedIndexRenameCleansUpOnlyItsOwnFile() throws {
         try withTempDirectory { directory in
             let fm = FileManager.default, target = directory.appendingPathComponent("occupied")
