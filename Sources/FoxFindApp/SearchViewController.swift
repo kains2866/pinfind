@@ -687,9 +687,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             let row = anchoredRow ?? 0
             let base = contentOnly ? found.supplement([], options: options, only: true) : found
             let hasProviders = supplementary != nil || semantic != nil
-            func combined(_ hits: [SupplementaryHit]) -> SearchPresentation {
+            func combined(_ hits: [SupplementaryHit]) -> SearchPresentation? {
                 // Keep the compact filename arrays when providers add nothing.
-                hits.isEmpty && !contentOnly ? found : found.supplement(hits, options: options, only: contentOnly)
+                hits.isEmpty && !contentOnly ? found : found.supplement(hits, options: options, only: contentOnly, cancelled: cancelled)
             }
             func publish(_ value: SearchPresentation, final: Bool, update: Bool = false) {
                 DispatchQueue.main.async { [weak self] in
@@ -713,7 +713,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if !atomicRefresh { publish(base, final: false) }
             group.notify(queue: self.queue) { [weak self] in
                 guard let self, self.generation.current(token) else { return }
-                let lexical = combined(box.hits)
+                guard let lexical = combined(box.hits) else { return }
                 guard semantic != nil else { publish(lexical, final: true); return }
                 // Keep the last complete presentation throughout a passive refresh.
                 if !atomicRefresh && !box.hits.isEmpty { publish(lexical, final: false, update: true) }
@@ -721,7 +721,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                     guard let self, self.generation.current(token) else { return }
                     let identities = Set(box.hits.map { $0.sourceID + ":" + String($0.entryID) })
                     let extra = semanticBox.hits.filter { !identities.contains($0.sourceID + ":" + String($0.entryID)) }
-                    publish(combined(box.hits + extra), final: true)
+                    guard let final = combined(box.hits + extra) else { return }
+                    publish(final, final: true)
                 }
             }
         }

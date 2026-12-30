@@ -57,41 +57,48 @@ final class SearchPresentation {
         guard let row = row(index) else { return nil }; return details[row.source.id]?[row.id]
     }
     func supplement(_ hits: [SupplementaryHit], options: SearchOptions, only: Bool = false) -> SearchPresentation {
+        supplement(hits, options: options, only: only, cancelled: { false })!
+    }
+    func supplement(_ hits: [SupplementaryHit], options: SearchOptions, only: Bool = false,
+                    cancelled: () -> Bool) -> SearchPresentation? {
         let captured = sources
-        func mergeLocked(_ position: Int) -> SearchPresentation {
+        // The filename buffers belong to this immutable query. Scan them before
+        // taking store locks so writers can keep applying filesystem events.
+        var pending = [Int: Set<UInt32>]()
+        for hit in hits {
+            guard let i = captured.firstIndex(where: { $0.id == hit.sourceID }) else { continue }
+            pending[i, default: []].insert(hit.entryID)
+        }
+        if !only {
+            if filenameCount > 0, query.isEmpty, let multiple {
+                // Only the global top 200 recent rows are actually displayed.
+                for hit in multiple.items { pending[hit.sourceIndex]?.remove(hit.entryID) }
+            } else if filenameCount > 0 {
+                for i in Array(pending.keys) {
+                    let ids = single?.items ?? multiple!.results[i].items
+                    var candidates = pending.removeValue(forKey: i)!
+                    guard Self.removeMatches(in: ids, from: &candidates, cancelled: cancelled) else { return nil }
+                    pending[i] = candidates
+                }
+            }
+            if let supplementedRows {
+                for (i, ref) in supplementedRows.enumerated() {
+                    if i & 4095 == 0 && cancelled() { return nil }
+                    pending[ref.sourceIndex]?.remove(ref.id)
+                }
+            }
+        }
+        func mergeLocked(_ position: Int) -> SearchPresentation? {
+            if cancelled() { return nil }
             if position < captured.count { return captured[position].store.read { mergeLocked(position + 1) } }
             let result = single.map(SearchPresentation.init) ?? SearchPresentation(multiple!)
-            var pending = [Int: Set<UInt32>]()
             for hit in hits {
                 guard let i = captured.firstIndex(where: { $0.id == hit.sourceID }) else { continue }
                 let store = captured[i].store
-                guard Int(hit.entryID) < store.count, store.isLive(hit.entryID) else { continue }
+                guard Int(hit.entryID) < store.count, store.isLive(hit.entryID) else {
+                    pending[i]?.remove(hit.entryID); continue
+                }
                 result.details[hit.sourceID, default: [:]][hit.entryID] = hit
-                pending[i, default: []].insert(hit.entryID)
-            }
-            // Deduplicate against raw UInt32 buffers, without expanding the merged
-            // rows. Recent searches only expose the global top 200, so a local
-            // recent hit outside that window must still be eligible for append.
-            if !only {
-                if filenameCount > 0, query.isEmpty, let multiple {
-                    for hit in multiple.items { pending[hit.sourceIndex]?.remove(hit.entryID) }
-                } else if filenameCount > 0 {
-                    for i in Array(pending.keys) {
-                        let ids = single?.items ?? multiple!.results[i].items
-                        var candidates = pending.removeValue(forKey: i)!
-                        if candidates.count <= 8 {
-                            candidates = candidates.filter { !ids.contains($0) }
-                        } else {
-                            for id in ids {
-                                if candidates.remove(id) != nil && candidates.isEmpty { break }
-                            }
-                        }
-                        pending[i] = candidates
-                    }
-                }
-                if let supplementedRows {
-                    for ref in supplementedRows { pending[ref.sourceIndex]?.remove(ref.id) }
-                }
             }
             var extra = [SearchReference]()
             for (i, ids) in pending {
@@ -123,7 +130,7 @@ final class SearchPresentation {
                     let x = lhs.store.mtime[Int(a.id)], y = rhs.store.mtime[Int(b.id)]
                     if x != y { return options.sort != .relevance && options.ascending ? x < y : x > y }
                 }
-                return lhs.id == rhs.id ? a.id < b.id : lhs.id < rhs.id
+                return a.sourceIndex == b.sourceIndex ? a.id < b.id : a.sourceIndex < b.sourceIndex
             }
             if !only && options.sort == .relevance {
                 extra.sort(by: better)
@@ -134,14 +141,42 @@ final class SearchPresentation {
                 result.filenameCount = 0
                 if !only {
                     extra.reserveCapacity(count + extra.count)
-                    for i in 0..<count { extra.append(reference(at: i)) }
+                    for i in 0..<count {
+                        if i & 4095 == 0 && cancelled() { return nil }
+                        extra.append(reference(at: i))
+                    }
                 }
-                extra.sort(by: better)
+                var comparisons = 0
+                do {
+                    try extra.sort { a, b in
+                        comparisons += 1
+                        if comparisons & 4095 == 0 && cancelled() { throw CancellationError() }
+                        return better(a, b)
+                    }
+                } catch { return nil }
                 result.supplementedRows = extra; result.sortedCount = extra.count
             }
             return result
         }
         return mergeLocked(0)
+    }
+    private static func removeMatches(in ids: [UInt32], from candidates: inout Set<UInt32>, cancelled: () -> Bool) -> Bool {
+        // Screen out most IDs with a small fixed table. Collisions still require
+        // exact set membership. Tiny batches use contiguous comparisons directly.
+        let small = candidates.count <= 8
+        var buckets = [UInt8](repeating: 0, count: small ? 0 : 8192)
+        if !small { for id in candidates { buckets[Int(id & 8191)] = 1 } }
+        for start in stride(from: 0, to: ids.count, by: 4096) {
+            if cancelled() { return false }
+            let chunk = ids[start..<min(start + 4096, ids.count)]
+            if small {
+                for id in candidates where chunk.contains(id) { candidates.remove(id) }
+            } else {
+                for id in chunk where buckets[Int(id & 8191)] != 0 { candidates.remove(id) }
+            }
+            if candidates.isEmpty { break }
+        }
+        return true
     }
     /// Bounded work per interaction; resume holds the exact original result snapshot.
     /// Slow ImageIO calls stay on a shared four-worker pool, never the UI/search queue.

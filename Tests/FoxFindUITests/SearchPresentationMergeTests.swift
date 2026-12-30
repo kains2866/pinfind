@@ -78,6 +78,33 @@ final class SearchPresentationMergeTests: XCTestCase {
         XCTAssertNil(filtered.index(sourceID: a.id, store: a.store, id: 3, path: ""))
     }
 
+    func testLargeContentDedupCanCancelAndChecksExactIDsDespiteBucketCollisions() throws {
+        let count = 16_384
+        let store = source("startup", names: Array(repeating: "item.png", count: count) + ["extra.png"]).store
+        let base = SearchPresentation(try XCTUnwrap(Searcher.search(.parse("item"), in: store)))
+        let hits = ([count + 1] + Array(1...63)).map { SupplementaryHit(sourceID: "startup", entryID: UInt32($0), detail: "text") }
+        var checks = 0
+        let cancelled = base.supplement(hits, options: .init(), cancelled: { checks += 1; return checks == 3 })
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(checks, 3)
+        let combined = base.supplement(hits, options: .init())
+        XCTAssertEqual(combined.count, count + 1)
+        XCTAssertEqual(combined.row(count)?.id, UInt32(count + 1))
+        XCTAssertEqual(combined.detail(at: count)?.detail, "text")
+    }
+
+    func testAddingDetailsPreservesTiesInExplicitCatalogOrder() throws {
+        let sources = [source("startup"), source("archive")]
+        for sort in [SortKey.name, .size, .modified] {
+            let options = SearchOptions(sort: sort)
+            let found = try XCTUnwrap(MultiSearcher.search(.parse("item"), options: options, in: sources))
+            let base = SearchPresentation(found)
+            let combined = base.supplement([.init(sourceID: "archive", entryID: 1, detail: "hit")], options: options)
+            XCTAssertTrue(base.sameRows(as: combined), "\(sort) reordered equal rows")
+            XCTAssertTrue(combined.hasContentHits)
+        }
+    }
+
     func testRecentDedupOnlyUsesVisibleTwoHundredAcrossSources() throws {
         let names = (1...200).map { "image\($0).png" }
         let sources = [source("startup", names: names), source("archive", names: names)]

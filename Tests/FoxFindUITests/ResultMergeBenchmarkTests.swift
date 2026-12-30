@@ -56,4 +56,26 @@ final class ResultMergeBenchmarkTests: XCTestCase {
             print("FOX_MERGE stage=\(name) runs=20 median_ms=\((times[9] + times[10]) / 2) p95_ms=\(times[18]) median_heap_delta=\((memory[9] + memory[10]) / 2)")
         }
     }
+
+    func testSingleDiskMixedContentBatches() throws {
+        guard ProcessInfo.processInfo.environment["FOX_MERGE_BENCHMARK"] == "1" else { throw XCTSkip("Opt-in merge benchmark") }
+        let source = catalog("startup")
+        let base = SearchPresentation(try XCTUnwrap(Searcher.search(.parse("report"), in: source.store)))
+        for size in [8, 9, 64] {
+            let hits = (0..<size).map { i in
+                SupplementaryHit(sourceID: source.id, entryID: UInt32(100_001 - i * 1201), detail: "report")
+            }
+            var samples = [Double]()
+            for i in 0...20 {
+                let start = DispatchTime.now().uptimeNanoseconds
+                let result = base.supplement(hits, options: .init())
+                let elapsed = DispatchTime.now().uptimeNanoseconds - start
+                XCTAssertEqual(result.count, 100_001)
+                XCTAssertEqual(result.row(100_000)?.id, 100_001)
+                if i > 0 { samples.append(Double(elapsed) / 1e6) }
+            }
+            samples.sort()
+            print("FOX_MERGE single_hits=\(size) runs=20 median_ms=\((samples[9] + samples[10]) / 2) p95_ms=\(samples[18])")
+        }
+    }
 }
