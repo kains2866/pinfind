@@ -11,14 +11,17 @@ table, other application allocations and files on disk. It does not measure resi
 
 | Query | Matches | Median (ms) | P95 (ms) |
 | --- | ---: | ---: | ---: |
-| `Product` | 50,000 | 1.59 | 2.01 |
-| `产品` | 50,000 | 1.55 | 1.71 |
-| `chanpinguihua` | 50,000 | 9.70 | 10.54 |
-| `cpgh` | 50,000 | 9.79 | 10.27 |
-| `ext:pdf` | 50,000 | 3.35 | 3.60 |
-| `kind:image` | 50,000 | 1.36 | 1.45 |
-| `README-000003` | 1 | 0.28 | 0.31 |
-| `not-a-real-file` | 0 | 0.27 | 0.30 |
+| `Product` | 50,000 | 1.67 | 1.99 |
+| `产品` | 50,000 | 1.59 | 1.69 |
+| `chanpinguihua` | 50,000 | 8.09 | 8.67 |
+| `cpgh` | 50,000 | 8.19 | 8.63 |
+| `ext:pdf` | 50,000 | 3.37 | 4.28 |
+| `kind:image` | 50,000 | 1.34 | 1.49 |
+| `README-000003` | 1 | 0.29 | 0.39 |
+| `not-a-real-file` | 0 | 0.27 | 0.38 |
+
+The candidate scan and final scoring both read the saved full spelling and initials.
+Every sample checks its expected result count. The median averages the two middle samples.
 
 Set `FOX_SPOTLIGHT_FIXTURES` to an absolute path on an indexed volume to opt into a
 second benchmark. It creates 3,000 disposable files in a unique subdirectory, waits for
@@ -29,11 +32,11 @@ the term and searches its in-process index. Spotlight uses a new synchronous, di
 
 | Query | Hits | Fox first / median / P95 (ms) | Spotlight first / median / P95 (ms) |
 | --- | ---: | ---: | ---: |
-| `预算-1428` | 1 | 0.444 / 0.058 / 0.104 | 189.705 / 182.685 / 210.474 |
-| `invoice-2719` | 1 | 0.068 / 0.076 / 0.092 | 189.044 / 186.651 / 198.872 |
-| `预算` | 1,500 | 0.190 / 0.190 / 0.371 | 181.450 / 191.322 / 206.416 |
-| `invoice` | 1,500 | 0.178 / 0.183 / 0.237 | 185.941 / 187.465 / 204.815 |
-| `missing739` | 0 | 0.075 / 0.053 / 0.080 | 179.627 / 183.088 / 193.579 |
+| `预算-1428` | 1 | 0.238 / 0.060 / 0.107 | 187.435 / 183.913 / 188.599 |
+| `invoice-2719` | 1 | 0.076 / 0.053 / 0.092 | 192.261 / 189.745 / 200.113 |
+| `预算` | 1,500 | 0.180 / 0.165 / 0.219 | 182.208 / 182.325 / 193.610 |
+| `invoice` | 1,500 | 0.174 / 0.165 / 0.224 | 186.292 / 188.654 / 202.654 |
+| `missing739` | 0 | 0.061 / 0.045 / 0.087 | 182.943 / 181.227 / 188.229 |
 
 两组测试均为合成数据。3000 个文件的对照测量同步查询接口，含 Spotlight 服务调用成本。
 未测系统聚焦窗口的增量结果、键入至首屏显示、用户整盘索引、冷启动或正文查询。

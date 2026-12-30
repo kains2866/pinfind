@@ -74,7 +74,8 @@ final class PublicSearchBenchmarkTests: XCTestCase {
         _ = Pinyin.shared
         let queue = DispatchQueue(label: "foxfind.public-benchmark", qos: .userInteractive)
         var rows: [[String: Any]] = []
-        for text in ["Product", "产品", "chanpinguihua", "cpgh", "ext:pdf", "kind:image", "README-000003", "not-a-real-file"] {
+        for (text, expected) in [("Product", 50_000), ("产品", 50_000), ("chanpinguihua", 50_000), ("cpgh", 50_000),
+                                 ("ext:pdf", 50_000), ("kind:image", 50_000), ("README-000003", 1), ("not-a-real-file", 0)] {
             let query = Query.parse(text, home: "/Demo", store: store)
             _ = queue.sync { Searcher.search(query, in: store) }
             var samples: [Double] = [], matches = 0
@@ -82,10 +83,10 @@ final class PublicSearchBenchmarkTests: XCTestCase {
                 let start = CFAbsoluteTimeGetCurrent()
                 let result = try XCTUnwrap(queue.sync { Searcher.search(query, in: store) })
                 samples.append((CFAbsoluteTimeGetCurrent() - start) * 1000); matches = result.total
+                XCTAssertEqual(matches, expected, text)
             }
             samples.sort()
-            if ["产品", "chanpinguihua", "cpgh"].contains(text) { XCTAssertEqual(matches, 50_000) }
-            rows.append(["query": text, "matches": matches, "p50_ms": samples[29], "p95_ms": samples[56]])
+            rows.append(["query": text, "matches": matches, "p50_ms": (samples[29] + samples[30]) / 2, "p95_ms": samples[56]])
         }
         #if DEBUG
         let configuration = "debug"
