@@ -20,6 +20,8 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
             pending?.cancel(); displayedURL = url; displayedRevision = selectedRevision?()
             let panel = QLPreviewPanel.shared()!
             panel.makeKeyAndOrderFront(nil)
+            // Quick Look can still think the inactive panel is open after an explicit order-out.
+            if !panel.isVisible { panel.order(.above, relativeTo: 0) }
             keys = PreviewKeys(window: panel) { [weak self] in self?.close(returnToOwner: true) }
             panel.reloadData(); reloadCount += 1
         }
@@ -28,8 +30,14 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
     func close(returnToOwner: Bool = false) {
         let wasVisible = isVisible
         pending?.cancel(); pending = nil
-        if QLPreviewPanel.sharedPreviewPanelExists() { QLPreviewPanel.shared().orderOut(nil) }
         keys = nil; displayedURL = nil; displayedRevision = nil
+        if wasVisible, let panel = QLPreviewPanel.shared() {
+            let wasKey = panel.isKeyWindow
+            panel.orderOut(nil)
+            // An inactive preview can remain ordered in when the display sleeps.
+            // Dismiss it explicitly so it cannot reappear with a stale selection.
+            if !wasKey && panel.isVisible { panel.order(.out, relativeTo: 0) }
+        }
         if wasVisible && returnToOwner { onDismiss?() }
     }
     func windowWillClose(_ notification: Notification) {

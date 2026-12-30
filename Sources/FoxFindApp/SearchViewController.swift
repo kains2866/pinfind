@@ -648,7 +648,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         queue.async { [weak self] in
             guard let self, self.generation.current(token) else { return }
             let found: SearchPresentation
-            if sources.count == 1 && sources[0].id == "startup" {
+            // The single-store presentation synthesizes a nameless, online startup
+            // source. Preserve custom labels and availability through the catalog path.
+            if sources.count == 1, sources[0].id == "startup", sources[0].displayName.isEmpty, sources[0].isOnline {
                 if !self.sourceCaches.isEmpty { self.sourceCaches.removeAll(); self.sourceCacheStores.removeAll() }
                 if previous?.single?.store !== store { self.cache.removeAll() }
                 guard let result = self.cache.lookup(query: query, options: options, store: store)
