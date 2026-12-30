@@ -1,8 +1,60 @@
 # Fox Find
 
-Read README.md, NOTICE.md and docs/DEVELOPMENT.md. This is an independent MIT
-derivative of Oil Find; preserve upstream and dependency notices. App code uses
-Swift 5 language mode, AppKit/SwiftUI and an optional local llama.cpp helper.
+Read [README.md](README.md), [NOTICE.md](NOTICE.md) and the [development guide](docs/DEVELOPMENT.md).
+If this checkout is inside `fox-find-workspace`, also read `../AGENTS.md` and
+the handoff it links. Standalone checkouts need only the repository documents.
+Fox Find derives from the MIT-licensed public Oil Find core. Preserve the
+upstream and third-party notices when modifying or distributing it.
+
+## Working on this fork
+
+- Check `git status --short --branch`, `git remote -v` and `gh repo set-default --view`
+  before starting work. Preserve existing changes. Use focused development branches
+  and target `main` on `kains2866/fox-find` for this fork's pull requests.
+- `origin` is `kains2866/fox-find`. Use `upstream` (`Livindesign/fox-find`) for
+  reading and fetching changes. Keep issues and pull requests on the fork unless
+  the maintainer explicitly requests an upstream contribution.
+- Git remotes do not control app updates. The inherited app uses `app.localfind.desktop`,
+  the `localfind` URL scheme, `Local Find` storage and Livindesign's signed release
+  feed. Before distributing a separate app, review [updates](docs/UPDATES.md),
+  `Resources/Info.plist`, signing, data migration and the isolation tests together.
+
+## Where to work
+
+The SwiftPM package targets macOS 14+ on Apple silicon and uses Swift 5 language mode.
+`Sources/FoxFind/main.swift` connects the AppKit/SwiftUI app to `LocalFindExtension`.
+
+| Area | Location under `Sources/` | Tests under `Tests/` |
+| --- | --- | --- |
+| File matching, pinyin, indexing and events | `CFoxFind/`, `FoxFindCore/` | `FoxFindCoreTests/` |
+| Search panel, settings and local conversations | `FoxFindApp/`, `FoxFindApp/AITopics/` | `FoxFindUITests/` and the relevant provider tests |
+| OCR, document extraction and content index | `FoxFindContent/` | `FoxFindContentTests/` |
+| Optional local inference | `FoxFindSemanticCore/`, `LlamaRuntime/`, `SemanticWorker/` | `FoxFindContentTests/` for integration |
+
+## Validation
+
+Run commands from the repository root. For documentation changes, check links,
+`git diff --check` and both Python checks below. For code changes, prepare the
+pinned runtime before running Swift tests. The model weights are optional.
+
+```sh
+python3 scripts/verify-isolation.py
+python3 scripts/check-distribution.py
+```
+
+```sh
+source scripts/swift-environment.sh
+bash scripts/build-llama.sh
+nice -n 15 env CI=true swift test --jobs 1 --filter M7SearchTests
+```
+
+`M7SearchTests` is an example for filename queries. Substitute the affected suite.
+Report failures and skips separately. Reserve `CI=true swift test --jobs 1` for
+broader validation. Run benchmarks separately. Use `bash scripts/build-app.sh --debug`
+for `build/debug/Fox Find.app`. Omit `--debug` for the release build. Use
+`bash scripts/package.sh` for a local arm64 archive and checksums in `dist/`.
+
+## Project safeguards
 
 - Keep Chinese/English UI copy in sync. Avoid per-entry heap work in search loops.
 - Do not commit models, indexes, credentials, build output or personal file fixtures.
