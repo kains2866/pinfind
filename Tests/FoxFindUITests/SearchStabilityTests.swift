@@ -29,6 +29,49 @@ private final class StabilityProvider: SupplementarySearchProvider {
 }
 
 final class SearchStabilityTests: XCTestCase {
+    func testCatalogChangeDuringMergeRetriesTheCurrentQuery() throws {
+        let local = fixture(), archive = fixture(), controller = SearchViewController(snapshot: true)
+        _ = controller.view
+        let sources = [SearchSource(id: "startup", displayName: "", isOnline: true, store: local),
+                       SearchSource(id: "archive", displayName: "Archive", isOnline: false, store: archive)]
+        controller.additionalSources = { sources }
+        let rejected = expectation(description: "stale merge rejected")
+        var first = true
+        controller.searchCatalogs = { query, options, sources, previous, caches, cancelled in
+            if !first { return MultiSearcher.search(query, options: options, in: sources, previous: previous, caches: caches, isCancelled: cancelled) }
+            first = false
+            // The second lookup happens after the first catalog has finished searching.
+            var invalidated = false
+            let cache = SearchCache(clock: {
+                if !invalidated { local.write { local.version += 1 }; invalidated = true }
+                return Date()
+            })
+            let result = MultiSearcher.search(query, options: options, in: sources, caches: ["archive": cache], isCancelled: cancelled)
+            XCTAssertNil(result); rejected.fulfill()
+            return result
+        }
+        controller.searchField.text = "item-120"; controller.startSearch()
+        wait(for: [rejected], timeout: 2)
+        waitUntil { !controller.searchInFlight && controller.results.result?.count == 2 }
+        XCTAssertTrue(controller.results.result?.isCurrent(sources) == true)
+        XCTAssertEqual(controller.results.result?.query.raw, "item-120")
+    }
+
+    func testInterruptedMergeDoesNotRestartAfterClear() {
+        let store = fixture(), controller = SearchViewController(snapshot: true)
+        _ = controller.view
+        controller.additionalSources = { [SearchSource(id: "archive", displayName: "Archive", isOnline: false, store: store)] }
+        let attempted = expectation(description: "single search attempt")
+        attempted.assertForOverFulfill = true
+        controller.searchCatalogs = { _, _, _, _, _, _ in attempted.fulfill(); return nil }
+        controller.searchField.text = "item"; controller.startSearch()
+        wait(for: [attempted], timeout: 2)
+        waitUntil { !controller.searchInFlight }
+        controller.searchField.text = ""; controller.startSearch()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        XCTAssertFalse(controller.searchInFlight); XCTAssertNil(controller.results.result)
+    }
+
     func testFastTypingStartsOnlyTheLastContentQueryAndHideCancelsPendingWork() {
         let store = fixture(), provider = StabilityProvider(), controller = SearchViewController(snapshot: true)
         _ = controller.view

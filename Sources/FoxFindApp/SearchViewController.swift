@@ -142,6 +142,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private let semanticQueue = DispatchQueue(label: "app.localfind.semantic.query", qos: .userInitiated)
     private let supplementQueue = DispatchQueue(label: "app.localfind.desktop.supplement", qos: .userInitiated)
     var additionalSources: (() -> [SearchSource])?
+    var searchCatalogs = MultiSearcher.search
     private var sourceCaches: [String: SearchCache] = [:]
     private var sourceCacheStores: [String: ObjectIdentifier] = [:]
     private var searchSources: [SearchSource] {
@@ -549,11 +550,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         search(refresh: false, preserveSelection: preserveSelection)
     }
     private func refreshSearch() {
-        if !searchInFlight, !menuTracking, actionPalette.isHidden, results.result?.refinementRunning == true {
+        if pendingNewSearch == nil, !searchInFlight, !menuTracking, actionPalette.isHidden, results.result?.refinementRunning == true {
             continueRefinement(); return
         }
         // A paused scan is explicitly resumed by the user; filesystem churn must not restart it.
-        guard results.result?.refinementPaused != true else { return }
+        guard pendingNewSearch != nil || results.result?.refinementPaused != true else { return }
         refreshRequested = true
         guard !searchInFlight, refreshWork == nil, !menuTracking, actionPalette.isHidden else { return }
         // One trailing refresh per burst. Never cancel model work because the index changed.
@@ -561,7 +562,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             guard let self else { return }
             self.refreshWork = nil
             guard !self.searchInFlight, !self.menuTracking, self.actionPalette.isHidden,
-                  self.results.result?.refinementPaused != true else { return }
+                  self.pendingNewSearch != nil || self.results.result?.refinementPaused != true else { return }
             self.refreshRequested = false
             if let preserve = self.pendingNewSearch {
                 self.search(refresh: false, preserveSelection: preserve)
@@ -642,6 +643,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             }
         }
         let anchor = refresh || preserveSelection ? selectionAnchor : nil
+        let searchCatalogs = self.searchCatalogs
         queue.async { [weak self] in
             guard let self, self.generation.current(token) else { return }
             let found: SearchPresentation
@@ -664,7 +666,18 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                         self.sourceCacheStores[source.id] = identity
                     }
                 }
-                guard let result = MultiSearcher.search(query, options: options, in: sources, previous: previous?.multiple, caches: self.sourceCaches, isCancelled: { !self.generation.current(token) }), self.generation.current(token) else { return }
+                guard let result = searchCatalogs(query, options, sources, previous?.multiple, self.sourceCaches, cancelled) else {
+                    // A store can change between the per-disk searches and the merge.
+                    // Retire its providers and retry through the coalesced refresh queue.
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation.current(token) else { return }
+                        _ = self.generation.next()
+                        self.searchInFlight = false; self.semanticPending = false
+                        self.refreshSearch()
+                    }
+                    return
+                }
+                guard !cancelled() else { return }
                 found = SearchPresentation(result)
             }
             let anchoredRow = anchor.flatMap { found.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) }
