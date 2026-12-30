@@ -38,7 +38,7 @@ enum AssetFilter: String, CaseIterable, Codable {
 // Only requested/visible files are inspected, off the search and main queues.
 // Short-lived caching also picks up Finder tag edits that do not change mtime.
 final class AssetMetadataReader {
-    private struct Cached { let stamp: Date, info: AssetMetadata }
+    private struct Cached { let stamp: Date, identity: String, info: AssetMetadata }
     private let lock = NSLock()
     private var cache: [String: Cached] = [:]
     private let cacheURL: URL?
@@ -55,10 +55,10 @@ final class AssetMetadataReader {
     }
     private static func finderTags(path: String) -> [String]? {
         let attribute = "com.apple.metadata:_kMDItemUserTags"
-        let size = path.withCString { getxattr($0, attribute, nil, 0, 0, 0) }
+        let size = path.withCString { getxattr($0, attribute, nil, 0, 0, XATTR_NOFOLLOW) }
         guard size > 0 && size <= 65536 else { return nil }
         var data = Data(count: size)
-        let read = data.withUnsafeMutableBytes { bytes in path.withCString { getxattr($0, attribute, bytes.baseAddress, size, 0, 0) } }
+        let read = data.withUnsafeMutableBytes { bytes in path.withCString { getxattr($0, attribute, bytes.baseAddress, size, 0, XATTR_NOFOLLOW) } }
         guard read == size, let values = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String] else { return nil }
         return values.map { value in
             // Finder stores an optional color index after the final newline.
@@ -68,14 +68,16 @@ final class AssetMetadataReader {
     }
     func read(path: String, modified: Date, media: Bool = true) -> AssetMetadata {
         let key = path + ":" + String(modified.timeIntervalSince1970) + ":" + String(media)
-        lock.lock(); let cached = cache[key]; lock.unlock()
-        if let cached, Date().timeIntervalSince(cached.stamp) < 20 { return cached.info }
+        // An indexed path can be replaced before the next filesystem event.
+        // Verify the entry before returning even a recent memory-cache hit.
         var statInfo = stat()
-        guard lstat(path, &statInfo) == 0 else { return AssetMetadata(readable: false) }
-        let stamp = String(modified.timeIntervalSince1970) + "|\(statInfo.st_dev):\(statInfo.st_ino):\(statInfo.st_size):\(statInfo.st_mtimespec.tv_sec):\(statInfo.st_mtimespec.tv_nsec):\(statInfo.st_ctimespec.tv_sec):\(statInfo.st_ctimespec.tv_nsec)#capture-v1:" + TimeZone.current.identifier
+        guard lstat(path, &statInfo) == 0, statInfo.st_mode & S_IFMT != S_IFLNK else { return AssetMetadata(readable: false) }
+        let stamp = String(modified.timeIntervalSince1970) + "|\(statInfo.st_dev):\(statInfo.st_ino):\(statInfo.st_size):\(statInfo.st_mtimespec.tv_sec):\(statInfo.st_mtimespec.tv_nsec):\(statInfo.st_ctimespec.tv_sec):\(statInfo.st_ctimespec.tv_nsec):\(statInfo.st_flags)#capture-v1:" + TimeZone.current.identifier
+        lock.lock(); let cached = cache[key]; lock.unlock()
+        if let cached, cached.identity == stamp, Date().timeIntervalSince(cached.stamp) < 20 { return cached.info }
         let diskKey = path + (media ? "#media" : "#tags")
         lock.lock(); let persisted = disk?.read(path: diskKey, stamp: stamp); lock.unlock()
-        if let persisted { lock.lock(); if cache.count >= 3000 { cache.removeAll(keepingCapacity: true) }; cache[key] = Cached(stamp: Date(), info: persisted); lock.unlock(); return persisted }
+        if let persisted { lock.lock(); if cache.count >= 3000 { cache.removeAll(keepingCapacity: true) }; cache[key] = Cached(stamp: Date(), identity: stamp, info: persisted); lock.unlock(); return persisted }
         let url = URL(fileURLWithPath: path)
         // URL tag/cloud resource values synchronously contact DesktopServices/FileProvider.
         // lstat and the Finder tag xattr avoid that unbounded IPC in the filtering queue.
@@ -116,7 +118,7 @@ final class AssetMetadataReader {
         }
         lock.lock()
         if cache.count >= 3000 { cache.removeAll(keepingCapacity: true) }
-        cache[key] = Cached(stamp: Date(), info: info)
+        cache[key] = Cached(stamp: Date(), identity: stamp, info: info)
         if info.readable { disk?.put(path: diskKey, stamp: stamp, info: info) }
         lock.unlock()
         return info

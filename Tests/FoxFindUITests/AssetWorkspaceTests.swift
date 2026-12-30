@@ -31,6 +31,26 @@ final class AssetWorkspaceTests: XCTestCase {
         CGImageDestinationAddImage(destination, try XCTUnwrap(ctx.makeImage()), [kCGImagePropertyOrientation: orientation] as CFDictionary)
         XCTAssertTrue(CGImageDestinationFinalize(destination))
     }
+    func testTagLookupDoesNotFollowSymlinksOrReuseReplacedFileTags() throws {
+        try fixture { root in
+            let target = root.appendingPathComponent("tagged.txt"), link = root.appendingPathComponent("link.txt")
+            try Data().write(to: target)
+            let data = try PropertyListSerialization.data(fromPropertyList: ["Blue\n4"], format: .binary, options: 0)
+            let rc = data.withUnsafeBytes { setxattr(target.path, "com.apple.metadata:_kMDItemUserTags", $0.baseAddress, $0.count, 0, 0) }
+            XCTAssertEqual(rc, 0)
+            let stamp = Date(), reader = AssetMetadataReader()
+            XCTAssertEqual(reader.read(path: target.path, modified: stamp, media: false).tags, ["Blue"])
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+            XCTAssertTrue(reader.read(path: link.path, modified: stamp, media: false).tags.isEmpty)
+            try FileManager.default.removeItem(at: target)
+            try Data("new file".utf8).write(to: target)
+            XCTAssertTrue(reader.read(path: target.path, modified: stamp, media: false).tags.isEmpty)
+            try FileManager.default.removeItem(at: target)
+            try FileManager.default.createSymbolicLink(at: target, withDestinationURL: root)
+            XCTAssertFalse(reader.read(path: target.path, modified: stamp, media: false).readable)
+        }
+    }
+
     func testCaptureDateUsesRealEXIFAndUnknownMetadataStaysUnknown() throws {
         let now = ISO8601DateFormatter().date(from: "2026-10-14T12:00:00Z")!
         let range = DateInterval(start: now.addingTimeInterval(-7 * 86400), end: now)
