@@ -1,8 +1,60 @@
 import Foundation
+import CoreServices
 import XCTest
 @testable import FoxFindCore
 
 final class PublicSearchBenchmarkTests: XCTestCase {
+    /// Opt-in only. Compare warm, synchronous query APIs with identical filename coverage.
+    func testScopedSpotlightComparison() throws {
+        guard let parent = ProcessInfo.processInfo.environment["FOX_SPOTLIGHT_FIXTURES"], parent.hasPrefix("/") else {
+            throw XCTSkip("Requires a disposable fixture location on an indexed volume")
+        }
+        let tag = "ff" + UUID().uuidString.prefix(8).lowercased()
+        let root = URL(fileURLWithPath: parent, isDirectory: true).appendingPathComponent(tag)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let count = 3000
+        for i in 0..<count {
+            let name = "\(tag)-\(i % 2 == 0 ? "预算" : "invoice")-\(i).txt"
+            try Data("fixture".utf8).write(to: root.appendingPathComponent(name))
+        }
+        let config = IndexConfig(rootPath: root.path, indexSystemDirs: true)
+        let store = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
+        store.write { store.buildHash() }
+        XCTAssertEqual(store.liveCount, count + 1)
+        func spotlight(_ term: String) throws -> Int {
+            let expression = "kMDItemFSName == '*\(term)*'cd"
+            let query = try XCTUnwrap(MDQueryCreate(nil, expression as CFString, nil, nil))
+            MDQuerySetSearchScope(query, [root.path] as CFArray, 0)
+            guard MDQueryExecute(query, UInt(kMDQuerySynchronous.rawValue)) else { throw XCTSkip("Metadata server unavailable") }
+            defer { MDQueryStop(query) }
+            return MDQueryGetResultCount(query)
+        }
+        let end = Date().addingTimeInterval(90)
+        var indexed = try spotlight(tag)
+        while indexed < count && Date() < end {
+            Thread.sleep(forTimeInterval: 1); indexed = try spotlight(tag)
+        }
+        guard indexed == count else { throw XCTSkip("Spotlight indexed \(indexed)/\(count) test files. No comparable timing.") }
+        _ = Pinyin.shared
+        for (term, expected) in [("预算-1428", 1), ("invoice-2719", 1), ("预算", 1500), ("invoice", 1500), ("missing739", 0)] {
+            var fox = [Double](), system = [Double]()
+            for i in 0...30 {
+                for measureFox in [i.isMultiple(of: 2), !i.isMultiple(of: 2)] {
+                    let start = CFAbsoluteTimeGetCurrent()
+                    let matches = measureFox ? Searcher.search(Query.parse(term), in: store)?.total : try spotlight(term)
+                    let ms = (CFAbsoluteTimeGetCurrent() - start) * 1000
+                    guard matches == expected else { return XCTFail("Different coverage for \(term) in \(measureFox ? "Fox" : "Spotlight"): \(String(describing: matches))") }
+                    if measureFox { fox.append(ms) } else { system.append(ms) }
+                }
+            }
+            func summary(_ times: [Double]) -> String {
+                let warm = times.dropFirst().sorted()
+                return String(format: "first=%.3f median=%.3f p95=%.3f", times[0], (warm[14] + warm[15]) / 2, warm[28])
+            }
+            print("FOX_SPOTLIGHT count=\(count) matches=\(expected) query=\(term) ms Fox(\(summary(fox))) Spotlight(\(summary(system)))")
+        }
+    }
     func testSyntheticFilenameSearch() throws {
         guard ProcessInfo.processInfo.environment["FOX_SEARCH_BENCHMARK"] == "1" else { throw XCTSkip("Opt-in public synthetic search benchmark") }
         let count = 300_001
@@ -22,7 +74,7 @@ final class PublicSearchBenchmarkTests: XCTestCase {
         _ = Pinyin.shared
         let queue = DispatchQueue(label: "foxfind.public-benchmark", qos: .userInteractive)
         var rows: [[String: Any]] = []
-        for text in ["Product", "产品", "ext:pdf", "kind:image", "README-000003", "not-a-real-file"] {
+        for text in ["Product", "产品", "chanpinguihua", "cpgh", "ext:pdf", "kind:image", "README-000003", "not-a-real-file"] {
             let query = Query.parse(text, home: "/Demo", store: store)
             _ = queue.sync { Searcher.search(query, in: store) }
             var samples: [Double] = [], matches = 0
@@ -32,9 +84,15 @@ final class PublicSearchBenchmarkTests: XCTestCase {
                 samples.append((CFAbsoluteTimeGetCurrent() - start) * 1000); matches = result.total
             }
             samples.sort()
+            if ["产品", "chanpinguihua", "cpgh"].contains(text) { XCTAssertEqual(matches, 50_000) }
             rows.append(["query": text, "matches": matches, "p50_ms": samples[29], "p95_ms": samples[56]])
         }
-        let report: [String: Any] = ["entries": count - 1, "runs_per_query": 60, "configuration": "debug", "index": "memory-resident synthetic filenames", "queries": rows]
+        #if DEBUG
+        let configuration = "debug"
+        #else
+        let configuration = "release"
+        #endif
+        let report: [String: Any] = ["entries": count - 1, "runs_per_query": 60, "configuration": configuration, "allocated_index_bytes": store.allocatedBytes, "index": "memory-resident synthetic filenames", "queries": rows]
         print("FOX_SEARCH_BENCHMARK " + String(decoding: try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]), as: UTF8.self))
     }
 }
