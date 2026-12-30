@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 import Combine
+import SwiftUI
 import FoxFindCore
 @testable import FoxFindApp
 
@@ -12,6 +13,29 @@ final class GuideTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         try body(defaults)
     }
+    func testGuideMaterialTracksCompactAndDetachedTransitions() throws {
+        try isolated { defaults in
+            let model = GuideModel(defaults: defaults, returningUser: false)
+            model.send(.start)
+            let host = NSHostingView(rootView: GuideCard(model: model, compact: true))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 610), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.contentView = host
+            defer { window.close() }
+            func surface(in node: NSView) -> PanelSurface? {
+                if let panel = node as? PanelSurface { return panel }
+                for child in node.subviews { if let panel = surface(in: child) { return panel } }
+                return nil
+            }
+            for compact in [true, false, true] {
+                host.rootView = GuideCard(model: model, compact: compact)
+                host.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                let panel = try XCTUnwrap(surface(in: host))
+                XCTAssertEqual(panel.subviews.filter { !($0 is TintPlate) }.count, compact ? 0 : 1)
+            }
+        }
+    }
+
     private func fixture() -> IndexStore {
         _ = NSApplication.shared
         let names = [""] + (1...100).map { "Guide-\($0).txt" }

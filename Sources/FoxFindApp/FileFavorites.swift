@@ -133,7 +133,7 @@ final class FavoriteStarButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func refresh() {
         symbol.image = Theme.symbol(isFavorite ? "star.fill" : "star", size: 13, weight: .medium)
-        symbol.contentTintColor = isFavorite ? Theme.accentText(self) : .tertiaryLabelColor
+        symbol.contentTintColor = isFavorite ? Theme.accentText(self) : Theme.Ink.glassDetail
         title = L10n.text(isFavorite ? "file.unfavorite" : "file.favorite")
         state = isFavorite ? .on : .off; setAccessibilityLabel(title); needsDisplay = true
     }

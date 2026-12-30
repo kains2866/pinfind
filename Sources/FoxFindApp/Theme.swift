@@ -175,10 +175,10 @@ final class TintPlate: FlippedView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
-        guard bounds.width > 1, bounds.height > 1 else { return }
+        guard !bounds.isEmpty else { return }
         let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
         color(self).setFill(); path.fill()
-        guard finish != .flat else { return }
+        guard finish != .flat, bounds.width > 1, bounds.height > 1 else { return }
         // Keep highlights on the shared backing plates. Scrolling never creates a blur per cell.
         let dark = Theme.dark(self), contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         if !contrast {
@@ -209,7 +209,7 @@ final class SeparatorView: NSView {
 final class FilterTitleView: NSView {
     var stringValue = "" { didSet { if stringValue != oldValue { rebuild() } } }
     var font: NSFont? { didSet { rebuild() } }
-    var textColor: NSColor = .secondaryLabelColor { didSet { needsDisplay = true } }
+    var textColor: NSColor = Theme.Ink.glassDetail { didSet { needsDisplay = true } }
     private var line: CTLine?
     private var ink = CGRect.zero
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -236,7 +236,7 @@ class ChromeButton: NSButton {
     enum Style { case filter, plain, primary, tonal }
     let chromeStyle: Style
     var active = false { didSet { if active != oldValue { updateFilterText(); needsDisplay = true } } }
-    var hovered = false { didSet { normalLabel.textColor = hovered ? .labelColor : .secondaryLabelColor; needsDisplay = true } }
+    var hovered = false { didSet { normalLabel.textColor = hovered ? .labelColor : Theme.Ink.glassDetail; needsDisplay = true } }
     var onPress: (() -> Void)?
     var trailingSymbol: NSImage?
     var leadingSymbol: NSImage? { didSet { filterIcon.image = leadingSymbol; needsLayout = true; needsDisplay = true } }
@@ -295,7 +295,7 @@ class ChromeButton: NSButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         let pressed = cell?.isHighlighted == true
-        var color: NSColor = hovered ? .labelColor : .secondaryLabelColor
+        var color: NSColor = hovered ? .labelColor : Theme.Ink.glassDetail
         switch chromeStyle {
         case .filter:
             activeLabel.textColor = Theme.accentText(self)
@@ -303,7 +303,7 @@ class ChromeButton: NSButton {
                 NSColor.labelColor.withAlphaComponent(0.06).setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
             }
-            filterIcon.contentTintColor = active ? Theme.accentText(self) : (hovered ? .labelColor : .secondaryLabelColor)
+            filterIcon.contentTintColor = active ? Theme.accentText(self) : (hovered ? .labelColor : Theme.Ink.glassDetail)
             return
         case .primary:
             let accent = Theme.accent

@@ -5,6 +5,25 @@ import FoxFindCore
 
 final class FoxPolishTests: XCTestCase {
     override func setUp() { super.setUp(); _ = NSApplication.shared }
+    func testNarrowFooterKeepsRankingAndRefreshesAccessibilityHelp() throws {
+        defer { L10n.snapshotChinese = nil }
+        for chinese in [false, true] {
+            L10n.snapshotChinese = chinese
+            let bar = FooterBar(frame: NSRect(x: 0, y: 0, width: 720, height: Theme.footerHeight))
+            bar.collectionCount = 100; bar.text = "Old"; bar.statusHelp = "Folder"
+            bar.text = L10n.text("footer.partialContent", "300,003", "5,000")
+            bar.prioritizeRanking(total: 300003, sorted: 5000)
+            bar.layoutSubtreeIfNeeded()
+            let status = try XCTUnwrap(bar.subviews.compactMap { $0 as? NSTextField }.first { $0.toolTip?.contains("Folder") == true })
+            XCTAssertEqual(status.accessibilityHelp(), bar.text + "\nFolder")
+            XCTAssertGreaterThanOrEqual(status.frame.width, status.cell!.cellSize.width)
+            XCTAssertTrue(status.stringValue.contains("5,000"))
+            XCTAssertTrue(status.stringValue.contains("300,003"))
+            bar.frame.size.width = 1200; bar.layoutSubtreeIfNeeded()
+            XCTAssertEqual(status.stringValue, bar.text)
+        }
+    }
+
     func testFooterActionsNativeLabelFitsBothLanguages() throws {
         defer { L10n.snapshotChinese = nil }
         for chinese in [true, false] {

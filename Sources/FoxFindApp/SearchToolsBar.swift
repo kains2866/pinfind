@@ -102,7 +102,7 @@ final class ToolbarButton: ChromeButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         let selectedInk = Theme.accentText(self)
-        let ink: NSColor = active ? selectedInk : (hovered ? .labelColor : (quietHint ? Theme.Ink.glassDetail : .secondaryLabelColor))
+        let ink: NSColor = active ? selectedInk : (hovered ? .labelColor : Theme.Ink.glassDetail)
         if active && selection == .tint || hovered || menuExpanded || cell?.isHighlighted == true {
             (active ? selectedInk.withAlphaComponent(0.14) : NSColor.labelColor.withAlphaComponent(0.055)).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 16, yRadius: 16).fill()
@@ -119,8 +119,7 @@ final class ToolbarButton: ChromeButton {
             NSColor.labelColor.withAlphaComponent(0.09).setFill(); NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
             let font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
             let size = (shortcutHint as NSString).size(withAttributes: [.font: font])
-            let keyInk: NSColor = quietHint && !hovered && !active ? .secondaryLabelColor : color
-            (shortcutHint as NSString).draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: [.font: font, .foregroundColor: keyInk])
+            (shortcutHint as NSString).draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: [.font: font, .foregroundColor: color])
         }
         if !iconOnly && !quietHint {
             let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingMiddle

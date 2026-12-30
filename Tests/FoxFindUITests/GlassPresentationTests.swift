@@ -60,6 +60,7 @@ final class GlassPresentationTests: XCTestCase {
             let plate = try XCTUnwrap(content.subviews.first { ($0 as? TintPlate)?.finish == .window })
             plate.isHidden = true
             let backing = PanelSurface(snapshot: false)
+            for case let blur as NSVisualEffectView in backing.subviews { blur.blendingMode = .withinWindow }
             content.addSubview(backing, positioned: .below, relativeTo: plate)
             content.frame = frame.insetBy(dx: 60, dy: 60); backing.frame = content.bounds
             scene.addSubview(content)

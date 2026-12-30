@@ -18,7 +18,7 @@ private final class KeyHint: FlippedView {
         NSColor.labelColor.withAlphaComponent(0.09).setFill()
         NSBezierPath(roundedRect: NSRect(x: 0, y: (bounds.height - 25) / 2, width: capWidth, height: 25), xRadius: 5, yRadius: 5).fill()
         let size = (key as NSString).size(withAttributes: [.font: keyFont])
-        (key as NSString).draw(at: NSPoint(x: (capWidth - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: [.font: keyFont, .foregroundColor: NSColor.secondaryLabelColor])
+        (key as NSString).draw(at: NSPoint(x: (capWidth - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: [.font: keyFont, .foregroundColor: Theme.Ink.glassDetail])
     }
 }
 
@@ -47,8 +47,22 @@ final class FooterBar: FlippedView {
     var previewKey: String { spacePreview ? L10n.text("hint.space") : "⌘Y" }
     private func updatePreviewKey() { hints[1].key = previewKey; needsLayout = true }
     var warning = false { didSet { status.textColor = warning ? .systemOrange : Theme.Ink.glassDetail; needsLayout = true } }
-    var statusHelp = "" { didSet { guard oldValue != statusHelp else { return }; status.toolTip = text + (statusHelp.isEmpty ? "" : "\n" + statusHelp); status.setAccessibilityHelp(status.toolTip) } }
-    var text: String { get { status.stringValue } set { guard status.stringValue != newValue else { return }; status.stringValue = newValue; status.toolTip = newValue + (statusHelp.isEmpty ? "" : "\n" + statusHelp) } }
+    var statusHelp = "" { didSet { if oldValue != statusHelp { updateHelp() } } }
+    var text = "" {
+        didSet {
+            compactRanking = nil
+            if text != oldValue { status.stringValue = text; updateHelp(); needsLayout = true }
+        }
+    }
+    private var compactRanking: String? { didSet { if oldValue != compactRanking { needsLayout = true } } }
+    func prioritizeRanking(total: Int, sorted: Int) {
+        let count = Presentation.countText(total), prefix = Presentation.countText(sorted)
+        compactRanking = L10n.local("\(count) 项 · 前 \(prefix) 已排序", "\(count) · first \(prefix) sorted")
+    }
+    private func updateHelp() {
+        status.toolTip = text + (statusHelp.isEmpty ? "" : "\n" + statusHelp)
+        status.setAccessibilityHelp(status.toolTip)
+    }
     // Hints explain the keyboard controls even when there is no selected result.
     // Action availability remains controlled by the search controller.
     var actionable = false
@@ -103,11 +117,19 @@ final class FooterBar: FlippedView {
         let actionWidth = Theme.textWidth(actions.title, font: actions.font!) + actions.shortcutWidth + 24
         let center = bounds.height > 40 ? bounds.height - 32 - 12.5 : bounds.midY
         actions.frame = NSRect(x: bounds.width - 24 - actionWidth, y: center - 15, width: actionWidth, height: 30)
-        var x = actions.frame.minX - 20 - visibleHints.reduce(0) { $0 + $1.desiredWidth } - CGFloat(visibleHints.count - 1) * 20
         let collectionWidth: CGFloat = collectionCount == 0 ? 0 : max(112, Theme.textWidth(collectionButton.title, font: collectionButton.font!) + 42)
+        let available = actions.frame.minX - visibleHints.reduce(0) { $0 + $1.desiredWidth } - 38 - collectionWidth
+        var gap: CGFloat = 20
+        var label = text
+        if let compactRanking, Theme.textWidth(text, font: status.font!) + 6 > available - gap * CGFloat(visibleHints.count) {
+            label = compactRanking
+            gap = min(gap, max(8, floor((available - Theme.textWidth(label, font: status.font!) - 6) / CGFloat(visibleHints.count))))
+        }
+        if status.stringValue != label { status.stringValue = label }
+        var x = available + 38 + collectionWidth - gap * CGFloat(visibleHints.count)
         collectionButton.frame = NSRect(x: 20, y: center - 15, width: collectionWidth, height: 30)
         status.frame = NSRect(x: 24 + collectionWidth, y: center - 8, width: max(0, x - 38 - collectionWidth), height: 16)
         toast.frame = status.frame
-        for hint in visibleHints { hint.frame = NSRect(x: x, y: center - 12.5, width: hint.desiredWidth, height: 25); x += hint.desiredWidth + 20 }
+        for hint in visibleHints { hint.frame = NSRect(x: x, y: center - 12.5, width: hint.desiredWidth, height: 25); x += hint.desiredWidth + gap }
     }
 }

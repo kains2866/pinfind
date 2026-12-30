@@ -948,6 +948,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 footer.text += " · " + status.summary
             }
             footer.statusHelp = supplementaryProvider?.contentStatus(in: effectiveFolder).map { $0.message + "\n" + $0.folders.joined(separator: "\n") } ?? ""
+            if diagnostics.isEmpty, toolsBar.mode != .contents, !result.query.isEmpty, result.sortedCount < result.total {
+                footer.prioritizeRanking(total: result.total, sorted: result.sortedCount)
+            }
         }
         footer.warning = !diagnostics.isEmpty
         if let diagnostic = diagnostics.first { footer.text = L10n.diagnostic(diagnostic); return }
