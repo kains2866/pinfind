@@ -939,6 +939,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         } else if result.query.isEmpty {
             let count = Presentation.countText(result.sources.reduce(0) { count, source in count + source.store.read { source.store.liveCount } })
             footer.text = L10n.text("footer.recent", count)
+        } else if result.hasContentHits && result.sortedCount < result.total {
+            footer.text = L10n.text("footer.partialContent", Presentation.countText(result.total), Presentation.countText(result.sortedCount))
         } else if result.hasContentHits {
             footer.text = result.total == 1 ? L10n.text("footer.contentResult") : L10n.text("footer.contentResults", Presentation.countText(result.total))
         } else if result.total == 1 {

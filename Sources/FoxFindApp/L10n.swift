@@ -252,6 +252,7 @@ enum L10n {
         "file.unavailable": ("收藏文件当前不可用", "Favorite File Unavailable"),
         "file.unavailable.help": ("请连接文件所在磁盘，或检查文件是否被移动、改名或删除。收藏会继续保留。", "Reconnect its drive or check whether the file was moved, renamed or deleted. The favorite is retained."),
         "footer.contentResults": ("共 %@ 项 · 含内容匹配", "%@ items · Includes content matches"),
+        "footer.partialContent": ("共 %@ 项 · 前 %@ 项已排序 · 含内容匹配", "%@ items · first %@ sorted · Includes content matches"),
         "footer.contentResult": ("共 1 项 · 含内容匹配", "1 item · Includes content matches"),
         "action.cancel": ("取消", "Cancel"),
         "drivesTitle": ("外置磁盘", "External Drives"),

@@ -4,6 +4,26 @@ import XCTest
 @testable import FoxFindCore
 
 final class SearchWorkspaceTests: XCTestCase {
+    func testCombinedFooterKeepsPartialSortInformationInBothLanguages() throws {
+        _ = NSApplication.shared
+        defer { L10n.snapshotChinese = nil }
+        let names = ["", "report-a.pdf", "report-b.pdf", "notes.txt"]
+        var b = ScanBuffer()
+        b.ids = [0,1,2,3]; b.parents = [0,0,0,0]; b.sizes = [0,20,10,30]; b.mtimes = [0,20,10,30]
+        b.flags = [1,128,128,128]; b.depths = [0,1,1,1]; b.kinds = [1,3,3,3]
+        b.nameLens = names.map { UInt32($0.utf8.count) }; b.nameBytes = Array(names.joined().utf8)
+        let store = IndexStore(scan: ScanOutput(buffers: [b], count: 4, homeIndex: .max, elapsed: 0, finishedAt: 0), config: IndexConfig(rootPath: "/FoxFindDemo"))
+        let result = SearchResult(store: store, query: .parse("report"), options: .init(), items: [1, 2], total: 2, sortedCount: 1, elapsedMs: 1, scores: [500])
+        let hits = [SupplementaryHit(sourceID: "startup", entryID: 3, detail: "report")]
+        for chinese in [true, false] {
+            L10n.snapshotChinese = chinese
+            let c = SearchViewController(snapshot: true)
+            try c.prepareSnapshot(state: "results", query: "report", options: .init(), store: store, selection: 0)
+            c.present(SearchPresentation(result).supplement(hits, options: .init()))
+            XCTAssertTrue(c.footer.text.contains(chinese ? "含内容匹配" : "content matches"))
+            XCTAssertTrue(c.footer.text.contains(chinese ? "前 1 项已排序" : "first 1 sorted"))
+        }
+    }
     func testSavedSearchRestoresScopeTypeModeSortAndBoundsHistory() throws {
         let suite = "LocalFindLibraryTest-" + UUID().uuidString, defaults: UserDefaults
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
