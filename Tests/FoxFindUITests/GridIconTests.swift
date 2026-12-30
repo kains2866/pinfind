@@ -31,8 +31,8 @@ final class GridIconTests: XCTestCase {
         let store = IndexStore(scan: ScanOutput(buffers: [buffer], count: 1, homeIndex: .max, elapsed: 0, finishedAt: 0), config: IndexConfig(rootPath: root.path))
         try body(root, store)
     }
-    private func file(_ name: String, root: URL, store: IndexStore, online: Bool = true, folder: Bool = false) -> ResultItem {
-        ResultItem(detail: nil, id: 0, source: SearchSource(id: "fixture", displayName: "Fixture", isOnline: online, store: store), name: name, parentPath: root.path, path: root.appendingPathComponent(name).path, size: 100, modified: Date(timeIntervalSince1970: 1), flags: folder ? SiftFlag.dir : 0, kind: folder ? 1 : ["png", "jpg"].contains(root.appendingPathComponent(name).pathExtension) ? 4 : 3)
+    private func file(_ name: String, root: URL, store: IndexStore, online: Bool = true, folder: Bool = false, detail: SupplementaryHit? = nil) -> ResultItem {
+        ResultItem(detail: detail, id: 0, source: SearchSource(id: "fixture", displayName: "Fixture", isOnline: online, store: store), name: name, parentPath: root.path, path: root.appendingPathComponent(name).path, size: 100, modified: Date(timeIntervalSince1970: 1), flags: folder ? SiftFlag.dir : 0, kind: folder ? 1 : ["png", "jpg"].contains(root.appendingPathComponent(name).pathExtension) ? 4 : 3)
     }
     private func pixels(_ image: NSImage?) -> Data? {
         guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
@@ -42,6 +42,23 @@ final class GridIconTests: XCTestCase {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         return condition()
+    }
+    func testGridKeepsPDFPageAfterMetadataAndMarksDisconnectedVolumes() throws {
+        try fixture { root, store in
+            for online in [true, false] {
+                let hit = SupplementaryHit(sourceID: "fixture", entryID: 0, detail: "合同", matchedPage: 201, matchedText: "合同")
+                let item = file("Report.pdf", root: root, store: store, online: online, detail: hit)
+                let grid = AssetGridView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+                grid.item = { _ in item }; grid.reload(count: 1, selection: 0); grid.layoutSubtreeIfNeeded()
+                let cell = grid.collectionView(grid.collection, itemForRepresentedObjectAt: IndexPath(item: 0, section: 0))
+                let label = try XCTUnwrap(cell.view.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue != item.name })
+                if online {
+                    label.toolTip = "waiting"
+                    XCTAssertTrue(wait { label.toolTip != "waiting" })
+                } else { XCTAssertTrue(label.stringValue.contains(L10n.text("source.offline"))) }
+                XCTAssertTrue(label.stringValue.contains(L10n.text("workspace.page", "201")), label.stringValue)
+            }
+        }
     }
     func testMissingPreviewsAndOfflineFilesKeepTheSameTypeIconsAsLists() throws {
         try fixture { root, store in

@@ -157,12 +157,14 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         if !keepImage { cell.hasThumbnail = false }
         cell.displayedItem = file; cell.displayedFavorite = favorite
         let token = UUID(); cell.token = token; let currentGeneration = generation
-        let semanticCaption = file.detail?.semanticScore == nil ? "" : L10n.text("semantic.match") + (file.detail?.matchedPage.map { " · " + L10n.text("workspace.page", String($0)) } ?? "")
         let directory = file.flags & SiftFlag.dir != 0 && file.flags & SiftFlag.package == 0
         let caption = file.kind == 2 ? L10n.text("meta.app") : directory ? L10n.text("meta.folder") : Presentation.sizeText(file.size)
-        cell.tile.name.stringValue = file.name; cell.tile.detail.stringValue = file.source.isOnline ? caption : L10n.text("source.offline")
-        if !semanticCaption.isEmpty { cell.tile.detail.stringValue = semanticCaption }
-        else if let page = file.detail?.matchedPage { cell.tile.detail.stringValue += " · " + L10n.text("workspace.page", String(page)) }
+        let page = file.detail?.matchedPage.map { L10n.text("workspace.page", String($0)) }
+        let semantic = file.detail?.semanticScore == nil ? nil : L10n.text("semantic.match")
+        let primary = file.source.isOnline ? (semantic ?? caption) : L10n.text("source.offline")
+        let displayCaption = primary + (page.map { " · " + $0 } ?? "")
+        cell.tile.name.stringValue = file.name; cell.tile.detail.stringValue = displayCaption
+        cell.tile.detail.toolTip = nil
         cell.tile.toolTip = (file.detail?.detail).map { $0 + "\n" + file.path } ?? file.path; cell.tile.setAccessibilityLabel(file.name)
         cell.tile.star.isFavorite = favorite
         cell.tile.star.onPress = { [weak self] in self?.onSelect?(indexPath.item); self?.onFavorite?(file) }
@@ -195,7 +197,7 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
             let info = reader.read(path: file.path, modified: file.modified)
             DispatchQueue.main.async {
                 guard let self, self.generation == currentGeneration, let cell, cell.token == token else { return }
-                cell.tile.detail.stringValue = semanticCaption.isEmpty ? (info.caption.isEmpty ? caption : info.caption) : semanticCaption
+                if page == nil && semantic == nil && !info.caption.isEmpty { cell.tile.detail.stringValue = info.caption }
                 cell.tile.detail.toolTip = info.caption
             }
         }
