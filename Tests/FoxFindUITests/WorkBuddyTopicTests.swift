@@ -181,7 +181,10 @@ final class WorkBuddyTopicTests: XCTestCase {
         try session(source); let file = try fixture(home)
         let suite = "oilfind-workbuddy-watch-" + UUID().uuidString, defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
-        let manager = AITopicManager(defaults:defaults,url:root.appendingPathComponent("index/index.sqlite"),locations:.init(home:home), detectProviders: { Set(AITopicProvider.allCases) })
+        // Exercise file delivery without the eight-second startup delay tested by AITopicImportGateTests.
+        let manager = AITopicManager(defaults: defaults, url: root.appendingPathComponent("index/index.sqlite"),
+                                     locations: .init(home: home), importGate: AITopicImportGate(quietInterval: 0),
+                                     detectProviders: { Set(AITopicProvider.allCases) })
         for provider in AITopicProvider.allCases where provider != .workbuddy { manager.setProviderEnabled(provider,enabled:false) }
         func eventually(_ body: () -> Bool) -> Bool {
             let deadline = Date().addingTimeInterval(5)
