@@ -174,11 +174,18 @@ extension M26UITests {
         let controller = SettingsWindowController(model: model)
         let window = try XCTUnwrap(controller.window)
         defer { window.close() }
-        // A native field uses the same editor and delegate as the grouped settings form.
-        let field = ExcludedExtensionsField(model: model)
-        window.contentView?.addSubview(field); field.frame = NSRect(x: 0, y: 0, width: 200, height: 24)
+        // Exercise the hosted form itself. SwiftUI owns the hosting view's children.
+        let content = try XCTUnwrap(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        func excludedField(in node: NSView) -> ExcludedExtensionsField? {
+            if let field = node as? ExcludedExtensionsField { return field }
+            for child in node.subviews { if let field = excludedField(in: child) { return field } }
+            return nil
+        }
+        let field = try XCTUnwrap(excludedField(in: content))
         XCTAssertTrue(window.makeFirstResponder(field))
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertTrue(editor === field.editor)
         editor.insertText(" .LOG, js , .css log  ", replacementRange: NSRange(location: 0, length: 0))
         XCTAssertNil(defaults.stringArray(forKey: "excludedExtensions"))
         editor.breakUndoCoalescing()
