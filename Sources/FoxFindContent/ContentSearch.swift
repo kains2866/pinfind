@@ -54,7 +54,7 @@ final class ContentSearch: SupplementarySearchProvider {
             let root = source.store.rootPath == "/" ? "" : source.store.rootPath
             guard let row = try? db.record(source: source.id, path: String(path.dropFirst(root.count))),
                   row.mtime == mtime, row.size == size, row.fingerprint.hasSuffix("#" + extraction.fingerprint) else { return nil }
-            return ExtractedTextPreview(path: path, text: row.text, note: row.note, isOnline: source.isOnline, segments: row.segments, sourceStamp: row.fingerprint.components(separatedBy: "#").first)
+            return ExtractedTextPreview(path: path, text: row.text, note: row.note, isOnline: source.isOnline, segments: row.segments, sourceStamp: row.sourceStamp)
         }
     }
     func preparePreview(source: SearchSource, entryID: UInt32, isCancelled: @escaping () -> Bool) -> () -> TextPreviewOutcome {
@@ -119,23 +119,30 @@ final class ContentSearch: SupplementarySearchProvider {
     static func search(_ query: Query, options: SearchOptions, sources: [SearchSource], database: ContentDatabase,
                        folders: [String], extraction: ExtractionOptions, contentOnly: Bool = false, cancelled: @escaping () -> Bool) -> [SupplementaryHit] {
         let atoms = query.clauses.flatMap(\.alternatives)
-        let needles = atoms.compactMap { atom -> String? in
-            guard !atom.negated, case .name(let bytes, _) = atom.matcher, !bytes.isEmpty else { return nil }
-            return String(decoding: bytes, as: UTF8.self)
+        let terms = atoms.map { atom -> ContentNeedle? in
+            guard case .name(let bytes, let sensitive) = atom.matcher, !bytes.isEmpty else { return nil }
+            return ContentNeedle(String(decoding: bytes, as: UTF8.self), sensitive: sensitive)
         }
+        let needles = atoms.indices.compactMap { atoms[$0].negated ? nil : terms[$0]?.text }
         guard !needles.isEmpty || contentOnly else { return [] }
         var hits = [SupplementaryHit]()
         let byID = Dictionary(sources.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        // One corpus query for all volumes. Short substrings cannot use trigram
-        // MATCH, so querying separately per disk repeated the same body scan.
-        // Keep streaming and only take the filename index lock for one candidate.
+        let scope = ExcludedFolders.Matcher(folders)
+        // One streaming query for all volumes. Never scan a document under the filename index lock.
         try? database.visitCandidates(needles: needles, sources: sources.map(\.id), cancelled: cancelled) { row in
             if cancelled() || hits.count >= 1000 { return false }
             guard let source = byID[row.source] else { return true }
             let store = source.store
-            let path = (store.rootPath == "/" ? "" : store.rootPath) + row.path
-            guard folders.contains(where: { ExcludedFolders.contains($0, path: path) }),
+            let root = store.read { store.rootPath }
+            let path = (root == "/" ? "" : root) + row.path
+            guard scope.containsIndexedPath(path),
                   row.fingerprint.hasSuffix("#" + extraction.fingerprint) else { return true }
+            var positions = [NSRange?]()
+            for term in terms {
+                if cancelled() { return false }
+                positions.append(term?.ranges(in: row.text).first)
+            }
+            var first: Int?, bodyOnly: Int?
             let id: UInt32? = Searcher.withEntryPredicates(atoms, options: options, in: store, isCancelled: cancelled) { matches in
                 guard store.hashReady, let id = store.resolve(path: path), store.isLive(id),
                       store.mtime[Int(id)] == row.mtime, store.size(id) == row.size,
@@ -144,13 +151,17 @@ final class ContentSearch: SupplementarySearchProvider {
                 for clause in query.clauses {
                     var matched = false
                     for atom in clause.alternatives {
-                        let fileMatches = matches(ordinal, id); ordinal += 1
-                        if case .name(let bytes, let sensitive) = atom.matcher {
-                            let needle = String(decoding: bytes, as: UTF8.self)
-                            let inContent = row.text.range(of: needle, options: sensitive ? [] : [.caseInsensitive, .diacriticInsensitive]) != nil
+                        let fileMatches = matches(ordinal, id)
+                        if case .name = atom.matcher {
+                            let inContent = positions[ordinal] != nil
+                            if inContent && !atom.negated {
+                                if first == nil { first = ordinal }
+                                if bodyOnly == nil && !fileMatches { bodyOnly = ordinal }
+                            }
                             let positive = contentOnly ? inContent : (fileMatches || inContent)
                             matched = matched || (atom.negated ? !positive : positive)
                         } else { matched = matched || (atom.negated ? !fileMatches : fileMatches) }
+                        ordinal += 1
                     }
                     if !matched { return nil }
                 }
@@ -158,21 +169,28 @@ final class ContentSearch: SupplementarySearchProvider {
             }
             if let id {
                 // Keep only a small snippet in displayed hits, not each document's full text.
-                let presentation = Self.snippet(row.text, needles: needles)
+                let selected = bodyOnly ?? first
+                let position = selected.flatMap { positions[$0] }
+                let term = selected.flatMap { terms[$0]?.text }
+                let page = position.flatMap { match in row.segments.first {
+                    $0.page > 0 && $0.offset >= 0 && match.location >= $0.offset && NSMaxRange(match) - $0.offset <= $0.length
+                }?.page }
+                let presentation = Self.snippet(row.text, needles: needles, position: position)
                 hits.append(SupplementaryHit(sourceID: source.id, entryID: id, detail: presentation.text,
-                                            highlights: presentation.highlights, thumbnail: row.category == "image", lexicalScore: row.lexicalScore))
+                                            highlights: presentation.highlights, thumbnail: row.category == "image", matchedPage: page,
+                                            matchedStamp: row.sourceStamp, matchedText: term, lexicalScore: row.lexicalScore))
             }
             return hits.count < 1000
         }
         return cancelled() ? [] : hits
     }
-    static func snippet(_ text: String, needles: [String]) -> (text: String, highlights: [NSRange]) {
+    static func snippet(_ text: String, needles: [String], position: NSRange? = nil) -> (text: String, highlights: [NSRange]) {
         // Locate the literal first; normalize only the visible window, not a multi-MB document.
         let ns = text as NSString
-        let hit = needles.lazy.map { ns.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) }.first { $0.location != NSNotFound }
+        let hit = position ?? needles.lazy.compactMap { ContentNeedle($0).ranges(in: text).first }.first
         let start = max(0, (hit?.location ?? 0) - 45)
         let range = ns.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: min(220, ns.length - start)))
-        let visible = ns.substring(with: range).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        let visible = ContentNeedle.joined(ns.substring(with: range)).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         let piece = (start > 0 ? "…" : "") + visible + (NSMaxRange(range) < ns.length ? "…" : "")
         let result = piece as NSString
         let highlights = needles.compactMap { needle -> NSRange? in

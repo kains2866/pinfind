@@ -283,6 +283,14 @@ final class SearchExperienceTests: XCTestCase {
         XCTAssertEqual(index.line(at: matches[0].location), 3)
         XCTAssertTrue(NSLocationInRange(matches[1].location, index.context(around: matches[1])))
     }
+    func testWrappedHanPreviewKeepsOriginalOffsets() {
+        XCTAssertEqual(ContentNeedle.pdfText("📚第\u{2F00}章 ①"), "📚第一章 ①")
+        let text = "📚 合\r\n  同编号\n甲方\n合\n\n同\n合同"
+        let preview = ExtractedTextPreview(path: "/demo.md", text: text, note: "", isOnline: false)
+        let index = ContentMatchIndex(preview: preview), matches = index.matches("合同")
+        XCTAssertEqual(matches.map { (text as NSString).substring(with: $0) }, ["合\r\n  同", "合同"])
+        XCTAssertEqual(index.line(at: matches.last?.location ?? 0), 7)
+    }
     func testMetadataChecksPastThousandAndPersistsOfflineCache() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("FoxMetadata-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -169,7 +169,7 @@ private struct ContentSettingsView: View {
             Text(model.text("场景标签以英文为主，常见类别附中文词。", "Scene labels are mainly English, with Chinese aliases for common categories."))
                 .font(.footnote).foregroundStyle(.secondary)
             Toggle(model.text("搜索文档内容", "Search document contents"), isOn: $model.documents)
-            Text("PDF · DOCX · XLSX · PPTX · ODT/ODS/ODP · RTF/DOC · TXT/Markdown/Code")
+            Text("PDF · Office · Pages/Numbers/Keynote · ODT/ODS/ODP · RTF · TXT/Markdown/Code")
                 .font(.footnote).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -229,7 +229,7 @@ private struct ContentSettingsView: View {
                 .confirmationDialog(model.text("清空后，已启用的文件夹会重新建立索引。原文件不受影响。", "Enabled folders will be reindexed. Original files are unaffected."), isPresented: $confirmClear) {
                     Button(model.text("清空缓存", "Clear Cache"), role: .destructive, action: rebuild)
                 }
-            Text(model.text("上限：64 MB/文件、20 万字、PDF 前 200 页（扫描页最多 20 页）。未下载的云端文件跳过；沿用文件名索引的排除规则。", "Limits: 64 MB/file, 200k characters, first 200 PDF pages (up to 20 scanned pages). Undownloaded cloud files and filename-index exclusions are skipped."))
+            Text(model.text("每个文件最多 64 MB、200 万字。PDF 最多 5000 页，其中最多 20 页使用 OCR。跳过未下载的云端文件和已排除的位置。", "Up to 64 MB and 2 million characters per file. PDFs allow 5,000 pages, including up to 20 OCR pages. Undownloaded cloud files and excluded locations are skipped."))
                 .font(.caption).foregroundStyle(.secondary)
             SemanticSettingsSection(model: model, models: semanticModels, rebuild: rebuildSemantic, chooseFolder: chooseFolder)
             Toggle(model.text("拔出磁盘后保留目录搜索", "Search saved catalogs after disconnecting drives"), isOn: $model.offline)

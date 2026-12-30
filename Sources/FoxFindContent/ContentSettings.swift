@@ -3,7 +3,7 @@ import Combine
 
 struct ExtractionOptions: Equatable {
     var images = true, labels = true, documents = true
-    var fingerprint: String { "extract-v1-\(images)-\(labels)-\(documents)" }
+    var fingerprint: String { "extract-v2-\(images)-\(labels)-\(documents)" }
 }
 
 struct ContentIssue: Identifiable {
@@ -21,8 +21,8 @@ struct ContentIssue: Identifiable {
             "ocr-failed": ("文字识别失败，保留已识别标签", "OCR failed; available labels retained"),
             "labels-failed": ("场景识别失败，保留已识别文字", "Classification failed; available text retained"),
             "pdf-limit": ("已索引部分内容，达到 PDF 页数或文字上限", "Partial contents; PDF page or text limit reached"),
-            "text-limit": ("已索引前 20 万字", "First 200k characters indexed"),
-            "text-byte-limit": ("已索引前 4 MB 文字", "First 4 MB of text indexed"),
+            "text-limit": ("已索引前 200 万字", "First 2 million characters indexed"),
+            "text-byte-limit": ("已索引前 8 MB 文字", "First 8 MB of text indexed"),
             "office-limit": ("已索引部分内容，达到 Office 处理上限", "Partial contents; Office extraction limit reached")]
         return note.split(separator: ",").map { part in
             guard let pair = reasons[String(part)] else { return String(part) }

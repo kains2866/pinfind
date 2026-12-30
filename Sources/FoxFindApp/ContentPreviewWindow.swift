@@ -10,22 +10,14 @@ private final class PreviewSurface: NSView {
 struct ContentMatchIndex {
     let preview: ExtractedTextPreview
     func matches(_ needle: String) -> [NSRange] {
-        let text = preview.text as NSString
-        guard !needle.isEmpty else { return [] }
-        var found = [NSRange](), range = NSRange(location: 0, length: text.length)
-        while range.length > 0 && found.count < 1000 {
-            let match = text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], range: range)
-            guard match.location != NSNotFound, match.length > 0 else { break }
-            found.append(match); range = NSRange(location: NSMaxRange(match), length: text.length - NSMaxRange(match))
-        }
-        return found
+        ContentNeedle(needle).ranges(in: preview.text, limit: 1000)
     }
     func page(at offset: Int) -> Int? {
         preview.segments.first { offset >= $0.offset && offset < $0.offset + $0.length }?.page
     }
     func line(at offset: Int) -> Int {
         let prefix = (preview.text as NSString).substring(to: min(max(0, offset), (preview.text as NSString).length))
-        return prefix.reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+        return prefix.reduce(1) { $1.isNewline ? $0 + 1 : $0 }
     }
     func context(around range: NSRange) -> NSRange {
         let text = preview.text as NSString, start = max(0, range.location - 250)
@@ -34,6 +26,13 @@ struct ContentMatchIndex {
     static func currentStamp(_ url: URL) -> String? {
         guard let s = LocalFileAccess.metadata(url.path), s.st_size <= Int64(ContentFileFormats.maximumBytes) else { return nil }
         return "\(s.st_dev):\(s.st_ino):\(s.st_size):\(s.st_mtimespec.tv_sec):\(s.st_mtimespec.tv_nsec)"
+    }
+    static func reveal(_ page: PDFPage, in view: PDFView, needle: String?) {
+        view.clearSelection(); view.go(to: page)
+        guard let needle, let text = page.string, let match = ContentNeedle(needle).ranges(in: ContentNeedle.pdfText(text)).first,
+              let selection = page.selection(for: match) else { return }
+        view.setCurrentSelection(selection, animate: false)
+        view.scrollSelectionToVisible(nil)
     }
 }
 
@@ -137,12 +136,13 @@ final class ContentPreviewWindow: NSWindowController, NSSearchFieldDelegate, NSW
             DispatchQueue.main.async {
                 guard let self, self.request == token else { return }
                 guard current, let document, let target = document.page(at: page - 1) else { self.status.stringValue = L10n.text("workspace.stalePreview"); return }
-                let view = PDFView(); view.document = document; view.autoScales = true; view.go(to: target)
+                let view = PDFView(); view.document = document; view.autoScales = true
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 700), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
                 window.title = url.lastPathComponent + " · " + L10n.text("workspace.page", String(page)); window.contentView = view; window.isReleasedWhenClosed = false; window.center()
                 self.pdfWindow?.close(); self.pdfWindow = NSWindowController(window: window)
                 self.pdfKeys = PreviewKeys(window: window) { [weak window] in window?.close() }
                 self.pdfWindow?.showWindow(nil)
+                ContentMatchIndex.reveal(target, in: view, needle: self.find.stringValue)
                 self.renderMatch()
             }
         }

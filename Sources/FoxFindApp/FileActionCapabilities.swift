@@ -5,7 +5,8 @@ import FoxFindCore
 public enum ContentFileFormats {
     public static let images = Set("png jpg jpeg heic heif tif tiff bmp gif webp avif".split(separator: " ").map(String.init))
     public static let text = Set("txt md markdown csv tsv log swift c h m mm cpp hpp cc js jsx ts tsx py rb go rs java kt php css scss vue svelte sh zsh bash json yaml yml toml xml sql lua dart cs r tex html htm".split(separator: " ").map(String.init))
-    public static let documents = text.union(["pdf", "docx", "pptx", "xlsx", "odt", "ods", "odp", "rtf", "doc"])
+    public static let imported: Set<String> = ["pages", "numbers", "key", "xls", "ppt"]
+    public static let documents = text.union(imported).union(["pdf", "docx", "pptx", "xlsx", "odt", "ods", "odp", "rtf", "doc"])
     public static let maximumBytes: UInt64 = 64 * 1024 * 1024
 }
 

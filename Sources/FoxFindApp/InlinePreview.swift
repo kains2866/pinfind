@@ -50,8 +50,9 @@ final class InlinePreview: FlippedView {
     func show(_ item: ResultItem?) {
         guard let item else { clear(); return }
         guard displayedItem?.sameDisplay(as: item) != true || displayedLanguage != L10n.chinese else { return }
+        let changed = representedPath != item.path || stamp != item.modified || displayedItem?.source.isOnline != item.source.isOnline
+            || displayedItem?.detail?.matchedStamp != item.detail?.matchedStamp
         displayedItem = item; displayedLanguage = L10n.chinese
-        let changed = representedPath != item.path || stamp != item.modified
         representedPath = item.path; stamp = item.modified
         name.stringValue = item.name; path.stringValue = item.parentPath; path.toolTip = item.path
         let pageNumber = item.detail?.matchedPage
@@ -59,7 +60,9 @@ final class InlinePreview: FlippedView {
         page.isHidden = pageNumber == nil; openPage.isHidden = pageNumber == nil
         openPage.title = L10n.local("查看这一页 ↗", "View this page ↗")
         guard changed else {
-            if let document = pdf?.document, let pageNumber, let target = document.page(at: pageNumber - 1), pdf?.currentPage !== target { pdf?.go(to: target) }
+            if let pdf, let document = pdf.document, let target = document.page(at: (pageNumber ?? 1) - 1) {
+                ContentMatchIndex.reveal(target, in: pdf, needle: item.detail?.matchedText)
+            }
             return
         }
         generation += 1; let token = generation
@@ -78,7 +81,7 @@ final class InlinePreview: FlippedView {
             guard let self, self.generation == token, !self.isHidden else { return }
             if item.kind == 4 { self.loadImage(item.path, modified: item.modified, token: token); return }
             if URL(fileURLWithPath: item.path).pathExtension.lowercased() == "pdf" {
-                self.loadPDF(item.path, page: pageNumber, token: token); return
+                self.loadPDF(item.path, expected: item.detail?.matchedStamp, token: token); return
             }
             let path = item.path
             self.documentQueue.addOperation { [weak self] in
@@ -136,15 +139,19 @@ final class InlinePreview: FlippedView {
         let foot: CGFloat = openPage.isHidden ? 8 : 36
         return NSRect(x: 8, y: 54, width: max(1, bounds.width - 16), height: max(1, bounds.height - 54 - foot))
     }
-    private func loadPDF(_ file: String, page: Int?, token: Int) {
+    private func loadPDF(_ file: String, expected: String?, token: Int) {
         unavailable.stringValue = L10n.local("正在准备预览…", "Preparing preview…"); unavailable.isHidden = false
         let operation = BlockOperation()
         operation.addExecutionBlock { [weak self, weak operation] in
             guard operation?.isCancelled == false else { return }
-            let document = LocalFileAccess.metadata(file) == nil ? nil : PDFDocument(url: URL(fileURLWithPath: file))
+            let url = URL(fileURLWithPath: file)
+            let local = expected == nil ? LocalFileAccess.metadata(file) != nil : ContentMatchIndex.currentStamp(url) == expected
+            let document = local ? PDFDocument(url: url) : nil
+            let current = expected == nil || (local && ContentMatchIndex.currentStamp(url) == expected)
             guard operation?.isCancelled == false else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == token, !self.isHidden else { return }
+                guard current else { self.unavailable.stringValue = L10n.text("workspace.stalePreview"); return }
                 guard let document, !document.isLocked, document.pageCount > 0 else {
                     self.unavailable.stringValue = L10n.local("无法预览此 PDF，可按回车打开", "Cannot preview this PDF. Press Return to open."); return
                 }
@@ -155,7 +162,10 @@ final class InlinePreview: FlippedView {
                     self.pdf = view; self.addSubview(view, positioned: .below, relativeTo: self.name)
                 }
                 self.pdf?.document = document; self.pdf?.isHidden = false
-                if let target = document.page(at: max(0, min(document.pageCount - 1, (page ?? 1) - 1))) { self.pdf?.go(to: target) }
+                let detail = self.displayedItem?.detail
+                if let pdf = self.pdf, let target = document.page(at: (detail?.matchedPage ?? 1) - 1) {
+                    ContentMatchIndex.reveal(target, in: pdf, needle: detail?.matchedText)
+                }
                 self.loadedPDFPath = file; self.unavailable.isHidden = true; self.needsLayout = true
             }
         }

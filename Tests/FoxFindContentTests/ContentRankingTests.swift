@@ -53,6 +53,20 @@ final class ContentRankingTests: XCTestCase {
         try db.remove(source: "demo", paths: ["/two.txt"])
         XCTAssertTrue(try db.candidates(needles: ["lighting"], sources: ["demo"], cancelled: { false }).isEmpty)
     }
+    func testShortHanIndexPreservesLiteralAndMixedMatches() throws {
+        let db = try database()
+        try put(db, "/one.md", "📎合\r\n  同编号")
+        try put(db, "/two.md", "合作，同意")
+        try put(db, "/three.md", "合\n\n同 Project")
+        for query in ["合同", "合同编号"] {
+            XCTAssertEqual(try db.candidates(needles: [query], sources: ["demo"], cancelled: { false }).map(\.path), ["/one.md"])
+        }
+        XCTAssertEqual(Set(try db.candidates(needles: ["合同", "project"], sources: ["demo"], cancelled: { false }).map(\.path)), ["/one.md", "/three.md"])
+        try put(db, "/one.md", "更新")
+        XCTAssertEqual(try db.candidates(needles: ["新"], sources: ["demo"], cancelled: { false }).count, 1)
+        try db.remove(source: "demo", paths: ["/one.md"])
+        XCTAssertTrue(try db.candidates(needles: ["新"], sources: ["demo"], cancelled: { false }).isEmpty)
+    }
     func testSnippetBoundsLargeDocumentAndKeepsUnicodeHighlight() {
         let text = String(repeating: "background\n\n", count: 90_000) + "蓝色水晶光线 👨‍👩‍👧 end"
         let start = DispatchTime.now().uptimeNanoseconds

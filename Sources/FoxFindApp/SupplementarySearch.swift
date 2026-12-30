@@ -39,21 +39,22 @@ public struct SupplementaryHit {
     public let lexicalScore: Double?
     public let matchedPage: Int?
     public let matchedStamp: String?
+    public let matchedText: String?
     public let thumbnail: Bool
     func samePresentation(as other: SupplementaryHit) -> Bool {
         guard sourceID == other.sourceID, entryID == other.entryID,
               thumbnail == other.thumbnail, semanticScore == other.semanticScore, lexicalScore == other.lexicalScore,
-              matchedPage == other.matchedPage, matchedStamp == other.matchedStamp else { return false }
+              matchedPage == other.matchedPage, matchedStamp == other.matchedStamp, matchedText == other.matchedText else { return false }
         let a = presentation, b = other.presentation
         return a.text == b.text && a.highlights == b.highlights
     }
-    public init(sourceID: String, entryID: UInt32, detail: String, highlights: [NSRange] = [], thumbnail: Bool = false, semanticScore: Float? = nil, matchedPage: Int? = nil, matchedStamp: String? = nil, lexicalScore: Double? = nil) {
-        self.matchedStamp = matchedStamp
+    public init(sourceID: String, entryID: UInt32, detail: String, highlights: [NSRange] = [], thumbnail: Bool = false, semanticScore: Float? = nil, matchedPage: Int? = nil, matchedStamp: String? = nil, matchedText: String? = nil, lexicalScore: Double? = nil) {
+        self.matchedStamp = matchedStamp; self.matchedText = matchedText
         self.semanticScore = semanticScore; self.matchedPage = matchedPage; self.lexicalScore = lexicalScore
         self.sourceID = sourceID; self.entryID = entryID; self.decoration = { (detail, highlights) }; self.thumbnail = thumbnail
     }
     public init(sourceID: String, entryID: UInt32, thumbnail: Bool = false, presentation: @escaping () -> (text: String, highlights: [NSRange])) {
-        semanticScore = nil; matchedPage = nil; matchedStamp = nil; lexicalScore = nil
+        semanticScore = nil; matchedPage = nil; matchedStamp = nil; matchedText = nil; lexicalScore = nil
         self.sourceID = sourceID; self.entryID = entryID; self.thumbnail = thumbnail; decoration = presentation
     }
 }

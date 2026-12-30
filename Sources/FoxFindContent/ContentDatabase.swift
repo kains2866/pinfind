@@ -6,6 +6,10 @@ struct ContentRecord {
     var source: String, path: String, fingerprint: String, text: String, category: String, note: String
     var mtime: UInt32, size: UInt64
     var segments: [ContentTextSegment] = []
+    var sourceStamp: String? {
+        let stamp = fingerprint.prefix { $0 != "#" }
+        return String(stamp.hasPrefix("retry:") ? stamp.dropFirst(6) : stamp)
+    }
     /// Query-local BM25 evidence; larger is better. Never persisted with the document.
     var lexicalScore: Double? = nil
 }
@@ -38,15 +42,21 @@ final class ContentDatabase {
           text TEXT NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL,
           mtime INTEGER NOT NULL, size INTEGER NOT NULL, UNIQUE(source,path));
         CREATE VIRTUAL TABLE IF NOT EXISTS text_search USING fts5(fold, tokenize='trigram');
+        CREATE VIRTUAL TABLE IF NOT EXISTS han_search USING fts5(terms, detail=none, columnsize=0);
+        CREATE TRIGGER IF NOT EXISTS han_delete AFTER DELETE ON documents BEGIN
+          DELETE FROM han_search WHERE rowid=old.rowid;
+        END;
         CREATE TRIGGER IF NOT EXISTS documents_delete AFTER DELETE ON documents BEGIN
           DELETE FROM text_search WHERE rowid=old.rowid;
         END;
         """)
         let columns = try statement("PRAGMA table_info(documents)")
-        var hasSegments = false
-        while sqlite3_step(columns) == SQLITE_ROW { if string(columns, 1) == "segments" { hasSegments = true } }
+        var names = Set<String>()
+        while sqlite3_step(columns) == SQLITE_ROW { names.insert(string(columns, 1)) }
         sqlite3_finalize(columns)
-        if !hasSegments { try exec("ALTER TABLE documents ADD COLUMN segments TEXT NOT NULL DEFAULT '[]'") }
+        if !names.contains("segments") { try exec("ALTER TABLE documents ADD COLUMN segments TEXT NOT NULL DEFAULT '[]'") }
+        if !names.contains("han_ready") { try exec("ALTER TABLE documents ADD COLUMN han_ready INTEGER NOT NULL DEFAULT 0") }
+        try exec("CREATE INDEX IF NOT EXISTS legacy_han ON documents(han_ready) WHERE han_ready=0")
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
     deinit { sqlite3_close(db) }
@@ -66,7 +76,7 @@ final class ContentDatabase {
         sqlite3_column_text(stmt, column).map { String(cString: $0) } ?? ""
     }
     static func folded(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")).precomposedStringWithCanonicalMapping
+        ContentNeedle.joined(text).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")).precomposedStringWithCanonicalMapping
     }
     /// The single writer also handles explicit retries, cache clears and migrations.
     var changeCount: Int64 {
@@ -86,20 +96,28 @@ final class ContentDatabase {
         return result
     }
     func put(_ record: ContentRecord) throws {
+        // Only one posting per distinct Han scalar per document. Confirm adjacency against the folded body.
+        let folded = Self.folded(record.text)
+        var han = Set<UInt32>()
+        for scalar in folded.unicodeScalars where ContentNeedle.isHan(scalar) { han.insert(scalar.value) }
+        let terms = han.sorted().map { "u\($0)" }.joined(separator: " ")
         lock.lock(); defer { lock.unlock() }
         try exec("BEGIN IMMEDIATE")
         do {
             let s = try statement("""
-            INSERT INTO documents(source,path,fingerprint,text,category,note,mtime,size,segments) VALUES(?,?,?,?,?,?,?,?,?)
+            INSERT INTO documents(source,path,fingerprint,text,category,note,mtime,size,segments,han_ready) VALUES(?,?,?,?,?,?,?,?,?,1)
             ON CONFLICT(source,path) DO UPDATE SET fingerprint=excluded.fingerprint,text=excluded.text,
-              category=excluded.category,note=excluded.note,mtime=excluded.mtime,size=excluded.size,segments=excluded.segments
+              category=excluded.category,note=excluded.note,mtime=excluded.mtime,size=excluded.size,segments=excluded.segments,han_ready=1
             """, [record.source, record.path, record.fingerprint, record.text, record.category, record.note,
                   String(record.mtime), String(record.size), String(data: try JSONEncoder().encode(record.segments), encoding: .utf8) ?? "[]"])
             defer { sqlite3_finalize(s) }
             guard sqlite3_step(s) == SQLITE_DONE else { throw failure() }
             let f = try statement("INSERT OR REPLACE INTO text_search(rowid,fold) SELECT rowid,? FROM documents WHERE source=? AND path=?",
-                                  [Self.folded(record.text), record.source, record.path]); defer { sqlite3_finalize(f) }
+                                  [folded, record.source, record.path]); defer { sqlite3_finalize(f) }
             guard sqlite3_step(f) == SQLITE_DONE else { throw failure() }
+            let h = try statement("INSERT OR REPLACE INTO han_search(rowid,terms) SELECT rowid,? FROM documents WHERE source=? AND path=?",
+                                  [terms, record.source, record.path]); defer { sqlite3_finalize(h) }
+            guard sqlite3_step(h) == SQLITE_DONE else { throw failure() }
             try exec("COMMIT")
         } catch { try? exec("ROLLBACK"); throw error }
     }
@@ -134,30 +152,47 @@ final class ContentDatabase {
             return Unmanaged<SQLCancellation>.fromOpaque(context).takeUnretainedValue().check() ? 1 : 0
         }, Unmanaged.passUnretained(cancellation).toOpaque())
         defer { sqlite3_progress_handler(db, 0, nil, nil); withExtendedLifetime(cancellation) {} }
-        // LIKE on FTS5's trigram table accelerates substrings of three or more characters.
-        // instr handles literal % and _ without turning user input into wildcard syntax.
         let folded = Array(Set(needles.map(Self.folded))).sorted()
-        // Trigram MATCH cannot represent one- or two-character terms. Keep literal
-        // substring retrieval for the entire OR query in that case, so mixed Chinese
-        // short terms never disappear. All MATCH terms are quoted data, not FTS syntax.
-        let ranked = !folded.isEmpty && folded.allSatisfy { $0.unicodeScalars.count >= 3 && $0.utf8.count < 32_000 && !$0.contains("\0") }
-        let clauses = folded.map { $0.contains("%") || $0.contains("_") ? "instr(f.fold,?)>0" : "f.fold LIKE ?" }
-        let values = ranked ? [folded.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: " OR ")]
-            : zip(folded, clauses).map { $1.hasPrefix("instr") ? $0 : "%" + $0 + "%" }
-        let predicate = ranked ? "text_search MATCH ?" : (clauses.isEmpty ? "d.text<>''" : clauses.joined(separator: " OR "))
+        let long = folded.filter { $0.unicodeScalars.count >= 3 && $0.utf8.count < 32_000 && !$0.contains("\0") }
+        let short = folded.filter { !long.contains($0) }
+        let quoted = long.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: " OR ")
+        let ranked = !long.isEmpty && short.isEmpty
+        var values = [String](), predicate = "d.text<>''"
+        if ranked {
+            predicate = "text_search MATCH ?"; values = [quoted]
+        } else if !short.isEmpty {
+            predicate = "(" + folded.map { _ in "instr(f.fold,?)>0" }.joined(separator: " OR ") + ")"
+            values = folded
+            if short.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.count <= 2 && $0.unicodeScalars.allSatisfy(ContentNeedle.isHan) }) {
+                let terms = short.map { term in
+                    "(" + term.unicodeScalars.map { "u\($0.value)" }.joined(separator: " AND ") + ")"
+                }.joined(separator: " OR ")
+                var ids = "SELECT rowid FROM han_search WHERE han_search MATCH ? UNION SELECT rowid FROM documents WHERE han_ready=0"
+                var arguments = [terms]
+                if !long.isEmpty { ids += " UNION SELECT rowid FROM text_search WHERE text_search MATCH ?"; arguments.append(quoted) }
+                predicate = "f.rowid IN (\(ids)) AND " + predicate
+                values = arguments + values
+            }
+        }
         let placeholders = sources.map { _ in "?" }.joined(separator: ",")
         let s = try statement("""
-        SELECT d.source,d.path,d.fingerprint,d.text,d.category,d.note,d.mtime,d.size,\(ranked ? "f.rank" : "NULL")
+        SELECT d.source,d.path,d.fingerprint,d.text,d.category,d.note,d.mtime,d.size,\(ranked ? "f.rank" : "NULL"),d.segments
         FROM text_search f JOIN documents d ON d.rowid=f.rowid
         WHERE d.source IN (\(placeholders)) AND (\(predicate))
         \(ranked ? "ORDER BY f.rank" : "")
         """, sources + values)
         defer { sqlite3_finalize(s) }
-        while !cancelled(), sqlite3_step(s) == SQLITE_ROW {
+        while !cancelled() {
+            let status = sqlite3_step(s)
+            if status == SQLITE_DONE || cancelled() { break }
+            guard status == SQLITE_ROW else { throw failure() }
             var row = ContentRecord(source: string(s, 0), path: string(s, 1), fingerprint: string(s, 2),
                                     text: string(s, 3), category: string(s, 4), note: string(s, 5),
                                     mtime: UInt32(clamping: sqlite3_column_int64(s, 6)), size: UInt64(clamping: sqlite3_column_int64(s, 7)))
             if ranked { row.lexicalScore = -sqlite3_column_double(s, 8) }
+            if sqlite3_column_bytes(s, 9) > 2 {
+                row.segments = (try? JSONDecoder().decode([ContentTextSegment].self, from: Data(string(s, 9).utf8))) ?? []
+            }
             if !visit(row) { break }
         }
     }
@@ -191,7 +226,7 @@ final class ContentDatabase {
     }
     func clear() throws {
         lock.lock(); defer { lock.unlock() }
-        try exec("DELETE FROM documents; DELETE FROM text_search; PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")
+        try exec("DELETE FROM documents; DELETE FROM text_search; DELETE FROM han_search; PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")
     }
 }
 

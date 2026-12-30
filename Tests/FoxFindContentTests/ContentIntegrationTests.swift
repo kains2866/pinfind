@@ -87,6 +87,71 @@ final class ContentIntegrationTests: XCTestCase {
         XCTAssertEqual(hits("预算", source: src).count, 1)
         XCTAssertEqual(probes.count(for: "capacity"), 7)
     }
+    func testLongMarkdownAndShortChineseQuery() throws {
+        _ = try write("长篇.md", String(repeating: "章节正文内容\n", count: 36_000) + "尾部📖讲义摘录")
+        let src = try source(); try index(src)
+        let hit = try XCTUnwrap(hits("长篇 讲义", source: src).first)
+        XCTAssertEqual(hit.matchedText, "讲义")
+        let range = try XCTUnwrap(hit.highlights.first)
+        XCTAssertEqual((hit.detail as NSString).substring(with: range), "讲义")
+        XCTAssertEqual(hits("讲", source: src).count, 1)
+        XCTAssertEqual(hits("章节 !讲义", source: src).count, 0)
+    }
+    func testLatePDFMatchCarriesPhysicalPageAndStamp() throws {
+        let document = PDFDocument(), file = root.appendingPathComponent("long.pdf")
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 150))
+        view.font = .systemFont(ofSize: 22)
+        view.string = "第一章 示例"
+        let page = view.dataWithPDF(inside: view.bounds)
+        for i in 0..<200 { document.insert(try XCTUnwrap(PDFDocument(data: page)?.page(at: 0)), at: i) }
+        view.string = "预算合\n同编号 12345"
+        document.insert(try XCTUnwrap(PDFDocument(data: view.dataWithPDF(inside: view.bounds))?.page(at: 0)), at: 200)
+        XCTAssertTrue(document.write(to: file))
+        let src = try source(); try index(src)
+        let hit = try XCTUnwrap(hits("long 合同", source: src).first)
+        XCTAssertEqual(hit.matchedText, "合同")
+        XCTAssertEqual(hit.matchedPage, 201)
+        XCTAssertEqual(hit.matchedStamp, try ContentExtractor.stamp(file))
+        XCTAssertEqual(hits("合同编号", source: src).first?.matchedPage, 201)
+        let row = try XCTUnwrap(db.record(source: src.id, path: "/long.pdf"))
+        XCTAssertTrue(row.text.hasPrefix("第一章"))
+        let pdf = PDFView(frame: view.bounds); pdf.document = try XCTUnwrap(PDFDocument(url: file))
+        ContentMatchIndex.reveal(try XCTUnwrap(pdf.document?.page(at: 200)), in: pdf, needle: hit.matchedText)
+        XCTAssertEqual(ContentNeedle.joined(pdf.currentSelection?.string ?? ""), "合同")
+        XCTAssertEqual(hits("第一章", source: src).first?.matchedPage, 1)
+        XCTAssertTrue(hits("例预算", source: src).isEmpty)
+    }
+    func testLongUTF8AndMidReadCancellation() throws {
+        let file = try write("中文.md", String(repeating: "票", count: 1_440_000) + "🐈尾部编号")
+        var checks = 0
+        XCTAssertThrowsError(try ContentExtractor().extract(file, options: .init(), cancelled: { checks += 1; return checks >= 5 })) {
+            XCTAssertEqual($0 as? ExtractionFailure, .cancelled)
+        }
+        let output = try ContentExtractor().extract(file, options: .init())
+        XCTAssertTrue(output.text.hasSuffix("🐈尾部编号")); XCTAssertTrue(output.note.isEmpty)
+    }
+    func testLocalImporterReadsOnlyTheSyntheticDocument() throws {
+        let url = try write("import.txt", "季度预算 1654")
+        let result = try ContentExtractor.importDocument(url, cancelled: { false })
+        XCTAssertTrue(result.text.contains("季度预算 1654"))
+        XCTAssertTrue(ContentExtractor.supports("pages", options: .init()))
+        XCTAssertFalse(ContentExtractor.supports("pages", options: .init(documents: false)))
+    }
+    func testInterruptedPDFResumesWithoutDuplicatingPages() throws {
+        let document = PDFDocument(), url = root.appendingPathComponent("resume.pdf")
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 250, height: 150))
+        for i in 0..<5 {
+            view.string = "PAGE-\(i)"
+            document.insert(try XCTUnwrap(PDFDocument(data: view.dataWithPDF(inside: view.bounds))?.page(at: 0)), at: i)
+        }
+        XCTAssertTrue(document.write(to: url))
+        let progress = ContentExtractor.PDFProgress(), reader = ContentExtractor(progress: progress)
+        XCTAssertThrowsError(try reader.extract(url, options: .init(), cancelled: { progress.parts.count >= 2 }))
+        XCTAssertEqual(progress.parts.count, 2)
+        let output = try reader.extract(url, options: .init())
+        XCTAssertEqual(output.segments.map(\.page), [1, 2, 3, 4, 5]); XCTAssertTrue(progress.parts.isEmpty)
+        XCTAssertEqual(output.text.components(separatedBy: "PAGE-0").count, 2)
+    }
     func testOneContentQueryFindsMatchesAcrossSourcesAndExcludesOtherVolumes() throws {
         _ = try write("one.txt", "蓝色"); _ = try write("two.txt", "蓝色")
         let first = try source(id: "first")
@@ -250,7 +315,7 @@ final class ContentIntegrationTests: XCTestCase {
     }
     func testOfficeXMLAndTextPDF() throws {
         let fixtures: [(String, String, String)] = [
-            ("report.docx", "word/document.xml", "<w:document xmlns:w='urn:w'><w:body><w:p><w:r><w:t>客户编号 DOCX739</w:t></w:r></w:p></w:body></w:document>"),
+            ("report.docx", "word/document.xml", "<w:document xmlns:w='urn:w'><w:body>" + String(repeating: "<w:p><w:r><w:t>文档正文内容</w:t></w:r></w:p>", count: 32_000) + "<w:p><w:r><w:t>客户编号 DOCX739</w:t></w:r></w:p></w:body></w:document>"),
             ("slides.pptx", "ppt/slides/slide1.xml", "<p:sld xmlns:p='urn:p' xmlns:a='urn:a'><a:p><a:r><a:t>PPTX182 presentation</a:t></a:r></a:p></p:sld>"),
             ("sheet.xlsx", "xl/sharedStrings.xml", "<sst xmlns='urn:s'><si><t>XLSX456 金额</t></si></sst>"),
             ("writer.odt", "content.xml", "<o:document xmlns:o='urn:o' xmlns:t='urn:t'><t:p>ODT321 hello</t:p></o:document>")]

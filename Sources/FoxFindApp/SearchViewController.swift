@@ -1341,8 +1341,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         guard let item = results.selectedItem else { return }
         let capabilities = FileActionCapabilities(item)
         guard capabilities.supportsText else { footer.text = capabilities.textUnavailableReason; return }
-        if let page = results.result?.detail(at: results.selectedRow)?.matchedPage, let item = results.selectedItem, item.source.isOnline {
-            openSemanticPage(path: item.path, page: page, expectedStamp: results.result?.detail(at: results.selectedRow)?.matchedStamp); return
+        let detail = results.result?.detail(at: results.selectedRow)
+        if let page = detail?.matchedPage, item.source.isOnline {
+            openMatchedPage(path: item.path, page: page, expectedStamp: detail?.matchedStamp, needle: detail?.matchedText); return
         }
         guard !capabilities.exceedsTextLimit else { footer.text = capabilities.textUnavailableReason; return }
         guard let provider = supplementaryProvider else { return }
@@ -1354,6 +1355,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         previewQueue.async { [weak self] in
             let outcome = prepare()
+            var highlight = detail?.matchedText ?? ""
+            if case .ready(let value) = outcome, highlight.isEmpty || value.sourceStamp != detail?.matchedStamp {
+                highlight = needles.first { !ContentNeedle($0).ranges(in: value.text).isEmpty } ?? ""
+            }
             DispatchQueue.main.async {
                 guard let self, generation.current(request) else { return }
                 guard self.results.selectedItem?.path == item.path else { return }
@@ -1365,7 +1370,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 }
                 self.library.record(self.currentSearch)
                 self.auxiliaryWindows.suspend()
-                self.textPreview?.close(); self.textPreview = ContentPreviewWindow(preview: preview, query: needles.first ?? "")
+                self.textPreview?.close(); self.textPreview = ContentPreviewWindow(preview: preview, query: highlight)
                 self.presentAuxiliary(self.textPreview?.window)
             }
         }
@@ -1866,7 +1871,7 @@ extension SearchViewController {
         }
         return values
     }
-    private func openSemanticPage(path: String, page: Int, expectedStamp: String?) {
+    private func openMatchedPage(path: String, page: Int, expectedStamp: String?, needle: String?) {
         let generation = previewGeneration, request = previewGeneration.next()
         footer.text = L10n.text("workspace.pdfLoading")
         previewQueue.async { [weak self] in
@@ -1876,13 +1881,14 @@ extension SearchViewController {
             DispatchQueue.main.async {
                 guard let self, generation.current(request), self.results.selectedItem?.path == path else { return }
                 guard current, let document, let target = document.page(at: page - 1) else { self.footer.text = L10n.text("workspace.stalePreview"); return }
-                let view = PDFView(); view.document = document; view.autoScales = true; view.go(to: target)
+                let view = PDFView(); view.document = document; view.autoScales = true
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 700), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
                 window.title = url.lastPathComponent + " · " + L10n.text("workspace.page", String(page)); window.contentView = view; window.isReleasedWhenClosed = false; window.center()
                 self.auxiliaryWindows.suspend()
                 self.semanticPDF?.close(); self.semanticPDF = NSWindowController(window: window)
                 self.semanticPreviewKeys = PreviewKeys(window: window) { [weak window] in window?.close() }
                 self.presentAuxiliary(window)
+                ContentMatchIndex.reveal(target, in: view, needle: needle)
                 self.footer.text = window.title
             }
         }

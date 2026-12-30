@@ -21,6 +21,7 @@ final class ContentEngine {
         let finished: TimeInterval
     }
     private var completed = [String: Pass]()
+    private let pdfProgress = ContentExtractor.PDFProgress()
     private var lastWrite: Int64 = -1
     private let clock: () -> TimeInterval
     private var observers = [NSObjectProtocol]()
@@ -56,8 +57,8 @@ final class ContentEngine {
         self.sources = sources
         if pending == nil { request() }
     }
-    func settingsChanged() { token?.cancel(); request() }
-    func stop() { stopped = true; pending?.cancel(); token?.cancel() }
+    func settingsChanged() { token?.cancel(); queue.async { [pdfProgress] in pdfProgress.reset() }; request() }
+    func stop() { stopped = true; pending?.cancel(); token?.cancel(); queue.async { [pdfProgress] in pdfProgress.reset() } }
     func userActivity(typing: Bool) {
         guard typing else { return }
         budget.userActivity()
@@ -74,7 +75,7 @@ final class ContentEngine {
         token?.cancel(); pending?.cancel(); pending = nil
         queue.async { [weak self] in
             guard let self else { return }
-            self.completed.removeAll()
+            self.completed.removeAll(); self.pdfProgress.reset()
             do { try self.database.clear() }
             catch { DispatchQueue.main.async { self.settings.error = error.localizedDescription } }
             DispatchQueue.main.async { self.settings.indexed = 0; self.settings.skipped = 0; self.onResultsChange?(); self.request() }
@@ -166,7 +167,7 @@ final class ContentEngine {
                             if token.cancelled { break }
                             let previous = fingerprints.removeValue(forKey: item.relative)
                             guard source.isOnline else { continue }
-                            let record = autoreleasepool { Self.read(item, previous: previous, options: options, token: token, stable: &stable) }
+                            let record = autoreleasepool { worker.read(item, previous: previous, options: options, token: token, stable: &stable) }
                             if token.cancelled { break }
                             if let record {
                                 try db.put(record); changed = true
@@ -204,7 +205,7 @@ final class ContentEngine {
             } catch { DispatchQueue.main.async { self?.settings.error = error.localizedDescription } }
         }
     }
-    private static func read(_ item: ContentCandidate, previous: String?, options: ExtractionOptions,
+    private func read(_ item: ContentCandidate, previous: String?, options: ExtractionOptions,
                              token: ContentCancellation, stable: inout Bool) -> ContentRecord? {
         let url = URL(fileURLWithPath: item.path)
         let suffix = (url.pathExtension.lowercased() == "pdf" ? "#positions-v2" : "") + "#" + options.fingerprint
@@ -213,7 +214,7 @@ final class ContentEngine {
         guard fingerprint != previous else { return nil }
         let output: ExtractedContent
         do {
-            output = try ContentExtractor().extract(url, options: options, cancelled: { token.cancelled })
+            output = try ContentExtractor(progress: pdfProgress).extract(url, options: options, cancelled: { token.cancelled })
         } catch {
             output = ExtractedContent(text: "", category: "skipped", note: String(describing: error))
         }
