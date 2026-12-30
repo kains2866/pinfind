@@ -612,6 +612,13 @@ final class ContentIntegrationTests: XCTestCase {
         var row = try XCTUnwrap(db.record(source: "startup", path: "/partial.txt"))
         row.text = "old partial739"; row.note = "text-limit"; try db.put(row)
         XCTAssertEqual(try db.diagnostics().first?.note, "text-limit")
+        let provider = ContentSearch(database: db, settings: settings, engine: engine)
+        let id = try XCTUnwrap(src.store.read { src.store.resolve(path: url.path) })
+        for chinese in [true, false] {
+            settings.chinese = chinese
+            let preview = try XCTUnwrap(provider.preparePreview(source: src, entryID: id)())
+            XCTAssertEqual(preview.note, chinese ? "已索引前 200 万字" : "First 2 million characters indexed")
+        }
         try db.retryIncomplete()
         XCTAssertEqual(hits("partial739", source: src).count, 1)
         XCTAssertTrue(try XCTUnwrap(db.record(source: "startup", path: "/partial.txt")).fingerprint.hasPrefix("retry:"))

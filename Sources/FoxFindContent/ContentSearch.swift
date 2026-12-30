@@ -42,7 +42,7 @@ final class ContentSearch: SupplementarySearchProvider {
         semantic?.prepare(query, options: options, sources: sources, image: path, accepts: accepts, cancelled: isCancelled) ?? { [] }
     }
     func preparePreview(source: SearchSource, entryID: UInt32) -> () -> ExtractedTextPreview? {
-        let db = database, folders = settings.folders, enabled = isEnabled, extraction = settings.options
+        let db = database, folders = settings.folders, enabled = isEnabled, extraction = settings.options, chinese = settings.chinese
         return {
             guard enabled else { return nil }
             let info: (String, UInt32, UInt64)? = source.store.read {
@@ -54,7 +54,8 @@ final class ContentSearch: SupplementarySearchProvider {
             let root = source.store.rootPath == "/" ? "" : source.store.rootPath
             guard let row = try? db.record(source: source.id, path: String(path.dropFirst(root.count))),
                   row.mtime == mtime, row.size == size, row.fingerprint.hasSuffix("#" + extraction.fingerprint) else { return nil }
-            return ExtractedTextPreview(path: path, text: row.text, note: row.note, isOnline: source.isOnline, segments: row.segments, sourceStamp: row.sourceStamp)
+            let note = ContentIssue(path: path, note: row.note).reason(chinese: chinese)
+            return ExtractedTextPreview(path: path, text: row.text, note: note, isOnline: source.isOnline, segments: row.segments, sourceStamp: row.sourceStamp)
         }
     }
     func preparePreview(source: SearchSource, entryID: UInt32, isCancelled: @escaping () -> Bool) -> () -> TextPreviewOutcome {
