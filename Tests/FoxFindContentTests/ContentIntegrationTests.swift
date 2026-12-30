@@ -85,7 +85,7 @@ final class ContentIntegrationTests: XCTestCase {
         let offline = SearchSource(id: src.id, displayName: src.displayName, isOnline: false, store: src.store)
         try index(offline); try index(src)
         XCTAssertEqual(hits("预算", source: src).count, 1)
-        XCTAssertEqual(probes.count(for: "capacity"), 7)
+        XCTAssertEqual(probes.count(for: "capacity"), 6, "An offline catalog needs no free-space probe")
     }
     func testLongMarkdownAndShortChineseQuery() throws {
         _ = try write("长篇.md", String(repeating: "章节正文内容\n", count: 36_000) + "尾部📖讲义摘录")
@@ -452,6 +452,10 @@ final class ContentIntegrationTests: XCTestCase {
         let loaded = try XCTUnwrap(IndexStore.load(from: catalog.path)); loaded.write { loaded.buildHash() }
         let offline = SearchSource(id: "fixture-volume", displayName: "Archive", isOnline: false, store: loaded)
         XCTAssertEqual(hits("offline842", source: offline).count, 1)
+        let filtered = try source(id: src.id, online: false)
+        try index(filtered)
+        XCTAssertTrue(hits("offline842", source: filtered).isEmpty)
+        XCTAssertEqual(hits("offline842", source: offline).count, 1, "Filtering an offline catalog must preserve cached text")
         let names = Searcher.search(Query.parse("offline"), in: loaded)
         XCTAssertEqual(names?.total, 1)
         XCTAssertFalse(offline.isOnline)
@@ -463,11 +467,16 @@ final class ContentIntegrationTests: XCTestCase {
     }
     func testExtensionLoadsAndWithdrawsOfflineDrive() throws {
         _ = try write("catalog.txt", "archive" )
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        _ = try write(".git/离线合同.txt", "cache")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Sample.app/Contents"), withIntermediateDirectories: true)
+        _ = try write("Sample.app/Contents/nested.txt", "sample")
         let uuid = UUID().uuidString
         try index(source(id: uuid))
-        let config = IndexConfig(rootPath: root.path, excludedNames: IndexConfig.standard().excludedNames)
+        let config = IndexConfig(rootPath: root.path, excludedNames: IndexConfig.standard().excludedNames, userExcludedPaths: [root.path + "/old"], indexDependencyDirs: true, indexPackageContents: true)
         let store = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
         store.configFingerprint = config.fingerprint(volumeUUID: uuid)
+        store.scopeFingerprint = config.offlineScopeFingerprint(volumeUUID: uuid)
         let catalogURL = cache.appendingPathComponent("external.oilfind")
         try store.save(to: catalogURL.path)
         let catalog = CatalogFixture()
@@ -481,6 +490,25 @@ final class ContentIntegrationTests: XCTestCase {
         XCTAssertEqual(ext.searchSources().count, 1)
         XCTAssertFalse(try XCTUnwrap(ext.searchSources().first).isOnline)
         XCTAssertTrue(try XCTUnwrap(ext.searchSources().first).store.hashReady)
+        func count(_ word: String) -> Int? { ext.searchSources().first.flatMap { Searcher.search(.parse(word), in: $0.store)?.total } }
+        XCTAssertEqual(count("离线合同"), 1)
+        let original = try Data(contentsOf: catalogURL)
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: "indexDependencyDirs"); catalog.subject.send()
+            let until = Date().addingTimeInterval(2)
+            while count("离线合同") != (enabled ? 1 : 0) && Date() < until { pump(0.03) }
+            XCTAssertEqual(count("离线合同"), enabled ? 1 : 0); XCTAssertEqual(count("catalog.txt"), 1)
+        }
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: "indexPackageContents")
+            defaults.set(enabled ? [] : [root.path + "/.git"], forKey: "userExcludedPaths")
+            catalog.subject.send()
+            let until = Date().addingTimeInterval(2)
+            while count("nested.txt") != (enabled ? 1 : 0) && Date() < until { pump(0.03) }
+            XCTAssertEqual(count("nested.txt"), enabled ? 1 : 0); XCTAssertEqual(count("Sample.app"), 1)
+            XCTAssertEqual(count("离线合同"), enabled ? 1 : 0); XCTAssertEqual(count("catalog.txt"), 1)
+        }
+        XCTAssertEqual(try Data(contentsOf: catalogURL), original)
         let contentHits = try XCTUnwrap(ext.supplementarySearchProvider).prepareSearch(Query.parse("archive"), options: .init(), sources: ext.searchSources(), isCancelled: { false })()
         XCTAssertEqual(contentHits.count, 1)
         catalog.knownDrives = [ExternalDriveInfo(id: uuid, name: "Archive", path: root.path, enabled: true, isConnected: true, catalogURL: catalogURL)]

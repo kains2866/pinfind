@@ -17,7 +17,7 @@ final class ContentEngine {
     /// Only the worker queue accesses completed passes. Never retain a replaced, multi-GB store.
     private struct Pass {
         weak var store: IndexStore?
-        let version: UInt64, root: String, online: Bool, folders: [String], options: ExtractionOptions
+        let version: UInt64, root: String, folders: [String], options: ExtractionOptions
         let finished: TimeInterval
     }
     private var completed = [String: Pass]()
@@ -130,9 +130,11 @@ final class ContentEngine {
             if worker.lastWrite != db.changeCount { worker.completed.removeAll() }
             worker.completed = worker.completed.filter { $0.value.store != nil }
             let work = sources.compactMap { source -> (SearchSource, UInt64, String)? in
+                // Offline filters can hide entries, but cannot establish a deletion on disk.
+                guard source.isOnline else { worker.completed[source.id] = nil; return nil }
                 let (version, root) = source.store.read { (source.store.version, source.store.rootPath) }
                 if let pass = worker.completed[source.id], pass.store === source.store,
-                   pass.version == version, pass.root == root, pass.online == source.isOnline,
+                   pass.version == version, pass.root == root,
                    pass.folders == folders, pass.options == options, worker.clock() - pass.finished < 900 { return nil }
                 return (source, version, root)
             }
@@ -161,12 +163,11 @@ final class ContentEngine {
                     var stable = true
                     try Self.visitCandidates(source, folders: folders, options: options, cancelled: { token.cancelled }) { batch in
                         let count = batch.count
-                        if source.isOnline { DispatchQueue.main.async { self?.settings.total += count } }
+                        DispatchQueue.main.async { self?.settings.total += count }
                         var reported = 0
                         for (i, item) in batch.enumerated() {
                             if token.cancelled { break }
                             let previous = fingerprints.removeValue(forKey: item.relative)
-                            guard source.isOnline else { continue }
                             let record = autoreleasepool { worker.read(item, previous: previous, options: options, token: token, stable: &stable) }
                             if token.cancelled { break }
                             if let record {
@@ -196,7 +197,7 @@ final class ContentEngine {
                     if !fingerprints.isEmpty {
                         try db.remove(source: source.id, paths: Array(fingerprints.keys)); changed = true
                     }
-                    worker.completed[source.id] = Pass(store: source.store, version: version, root: root, online: source.isOnline,
+                    worker.completed[source.id] = Pass(store: source.store, version: version, root: root,
                         folders: folders, options: options, finished: worker.clock())
                 }
                 worker.lastWrite = db.changeCount

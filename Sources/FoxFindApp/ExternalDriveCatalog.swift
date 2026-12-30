@@ -50,6 +50,7 @@ protocol ExternalDriveIndex: AnyObject {
     var scannedCount: Int { get }
     var onStateChange: ((IndexManager.State) -> Void)? { get set }
     var onIndexChange: (() -> Void)? { get set }
+    func updateConfig(_ config: IndexConfig)
     func start()
     func stop()
 }
@@ -97,6 +98,7 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     private let monitor: ExternalDriveMonitoring
     private let discover: () -> [ExternalVolume]
     private let makeIndex: (IndexConfig, URL, String) -> ExternalDriveIndex
+    private let defaults: UserDefaults
     private var started = false, stopped = false, monitoring = false, discovering = false, discoveryPending = false
     private var discoveryGeneration = 0
     private var progressTimer: Timer?
@@ -109,9 +111,11 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     init(directory: URL = FileSearchProfile.data.appendingPathComponent("external-drives", isDirectory: true),
          monitor: ExternalDriveMonitoring = ExternalVolumeMonitor(),
          initialPreferences: ExternalDrivePreferences? = nil,
+         defaults: UserDefaults = .standard,
          discover: @escaping () -> [ExternalVolume] = ExternalVolumeMonitor.mounted,
          makeIndex: @escaping (IndexConfig, URL, String) -> ExternalDriveIndex = { IndexManager(config: $0, dbURL: $1, volumeUUID: $2) }) {
         persistence = ExternalDrivePersistence(directory: directory)
+        self.defaults = defaults
         self.monitor = monitor; self.discover = discover; self.makeIndex = makeIndex
         if let initialPreferences {
             preferences = initialPreferences; enabled = initialPreferences.enabled; ready = true
@@ -268,8 +272,13 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
         persist(); reconcile()
     }
     private func config(path: String) -> IndexConfig {
-        let standard = IndexConfig.standard()
-        return IndexConfig(rootPath: path, excludedNames: standard.excludedNames)
+        SettingsPreferences.externalIndexConfig(path: path, in: defaults)
+    }
+    func scopeChanged() {
+        for session in withSessions({ Array(sessions.values) }) where session.online {
+            session.index.updateConfig(config(path: session.path))
+        }
+        catalogChanges.send()
     }
     private func reconcile() {
         #if DEBUG
@@ -333,9 +342,9 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
         return preferences.drives.filter(\.enabled).compactMap { record in
             let session = withSessions { sessions[record.id] }
             guard session?.online == true, let store = session?.index.store, store.rootPath == record.path else { return nil }
-            let config = config(path: store.rootPath)
+            let defaults = self.defaults, root = record.path
             return SearchSource(id: record.id, displayName: record.name, isOnline: true, store: store,
-                                explainPath: { Coverage.explain(path: $0, config: config, store: store) })
+                                explainPath: { Coverage.explain(path: $0, config: SettingsPreferences.externalIndexConfig(path: root, in: defaults), store: store) })
         }
     }
     private func notifySources() {

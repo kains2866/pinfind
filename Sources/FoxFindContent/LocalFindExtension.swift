@@ -132,10 +132,12 @@ public final class LocalFindExtension: ApplicationExtension {
             offlineManagers.removeValue(forKey: id)?.stop(); offlineInfo.removeValue(forKey: id)
         }
         for drive in desired {
-            if offlineInfo[drive.id] == drive { continue }
+            let config = SettingsPreferences.externalIndexConfig(path: drive.path, in: settings.defaults)
+            if offlineInfo[drive.id] == drive {
+                offlineManagers[drive.id]?.updateConfig(config); continue
+            }
             offlineManagers.removeValue(forKey: drive.id)?.stop()
-            let config = IndexConfig(rootPath: drive.path, excludedNames: IndexConfig.standard().excludedNames)
-            let manager = IndexManager(config: config, dbURL: drive.catalogURL, volumeUUID: drive.id)
+            let manager = IndexManager(config: config, dbURL: drive.catalogURL, volumeUUID: drive.id, settingsDefaults: settings.defaults)
             manager.onIndexChange = { [weak self] in self?.onSearchSourcesChange?() }
             offlineManagers[drive.id] = manager; offlineInfo[drive.id] = drive
             manager.startOffline()

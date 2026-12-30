@@ -97,8 +97,41 @@ public final class IndexManager {
         }
     }
     private func scopeFingerprint(_ config: IndexConfig) -> UInt64 {
-        var scope = config; scope.excludedExtensions = []
-        return fingerprint(scope)
+        volumeUUID.map { config.offlineScopeFingerprint(volumeUUID: $0) } ?? config.scopeFingerprint
+    }
+    /// Filter a fresh, unpublished copy on the scan queue. A wider scope needs a reconnect
+    /// for files that were never scanned. Never overwrite the saved catalog while offline.
+    private func prepareOffline(_ store: IndexStore, config: IndexConfig, token: Int) -> Bool {
+        let scope = scopeFingerprint(config), exact = store.configFingerprint == fingerprint(config)
+        guard exact || store.scopeFingerprint == scope || store.configFingerprint == scope, valid(token) else { return false }
+        if volumeUUID != nil { store.rebase(to: config.rootPath) }
+        store.buildHash()
+        guard !exact else { return true }
+        let excludeRoot = config.userExcludedPaths.contains { ExcludedFolders.contains($0, path: store.rootPath) }
+        for path in config.userExcludedPaths {
+            if let id = store.resolve(path: path), id != 0 { store.remove(id) }
+        }
+        var bucket = store.coverage[.fileType]
+        // Parent IDs always precede children. Propagate exclusions without building a path for every row.
+        for i in 1..<store.count {
+            if i % 256 == 0 && !valid(token) { return false }
+            let id = UInt32(i), flags = store.flags[i]
+            guard store.isLive(id) else { continue }
+            if excludeRoot || !store.isLive(store.parent[i]) || (!config.indexPackageContents && flags & SiftFlag.inPackage != 0) {
+                store.remove(id)
+            } else if flags & SiftFlag.dir != 0 {
+                if !config.indexDependencyDirs && IndexConfig.isDependencyDirectory(store.nameBytes(id)) { store.remove(id) }
+            } else if config.hasExcludedExtensions && config.excludesFile(name: store.nameBytes(id)) {
+                bucket.count &+= 1
+                if bucket.examples.count < 5 {
+                    let path = store.path(id)
+                    if !bucket.examples.contains(path) { bucket.examples.append(path) }
+                }
+                store.remove(id)
+            }
+        }
+        store.coverage.buckets[.fileType] = bucket
+        return true
     }
     private func reloadOffline() {
         guard locked({ active && offline }) else { return }
@@ -107,34 +140,12 @@ public final class IndexManager {
         let config = self.config
         scanQueue.async { [weak self] in
             guard let self, self.valid(token) else { return }
-            let loaded = IndexStore.load(from: self.dbURL.path)
-            // Offline content results resolve cached relative paths through the name hash.
-            loaded?.buildHash()
+            let loaded = IndexStore.load(from: self.dbURL.path).flatMap { self.prepareOffline($0, config: config, token: token) ? $0 : nil }
             self.eventQueue.async {
                 guard self.valid(token) else { return }
-                guard let loaded, loaded.configFingerprint == self.fingerprint(config)
-                    || loaded.scopeFingerprint == self.scopeFingerprint(config)
-                    || loaded.configFingerprint == self.scopeFingerprint(config) else {
-                    self.locked { self.active = false; self.currentStore = nil }
+                guard let loaded else {
+                    self.locked { self.currentStore = nil }
                     self.setState(.idle); self.notifyIndex(replaced: true); return
-                }
-                if self.volumeUUID != nil { loaded.rebase(to: config.rootPath) }
-                // Filter a fresh catalog in memory; retain the on-disk snapshot for undo and reconnect.
-                if config.hasExcludedExtensions {
-                    loaded.write {
-                        var bucket = loaded.coverage[.fileType], changed = false
-                        for i in 1..<loaded.count where loaded.isLive(UInt32(i)) && loaded.flags[i] & SiftFlag.dir == 0 {
-                            guard config.excludesFile(name: loaded.nameBytes(UInt32(i))) else { continue }
-                            bucket.count &+= 1
-                            if bucket.examples.count < 5 {
-                                let path = loaded.path(UInt32(i))
-                                if !bucket.examples.contains(path) { bucket.examples.append(path) }
-                            }
-                            changed = loaded.remove(UInt32(i)) || changed
-                        }
-                        loaded.coverage.buckets[.fileType] = bucket
-                        if changed { loaded.version &+= 1 }
-                    }
                 }
                 self.locked { self.currentStore = loaded }
                 self.saveQueue.sync { self.savedStore = loaded; self.savedVersion = loaded.version }

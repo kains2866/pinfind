@@ -18,6 +18,9 @@ public struct IndexConfig {
     public var indexSystemDirs: Bool
     static let dependencyNames = Set("node_modules site-packages .venv venv Pods DerivedData .git .svn .hg bower_components __pycache__ .gradle .cargo .rustup .npm .pnpm-store .yarn .cache .next .nuxt .build .swiftpm .tox .mypy_cache .pytest_cache .terraform".split(separator: " ").map(String.init))
     private static let dependencyBytes = dependencyNames.map { Array($0.utf8) }
+    static func isDependencyDirectory(_ name: UnsafeBufferPointer<UInt8>) -> Bool {
+        dependencyBytes.contains { name.elementsEqual($0) }
+    }
     private let userLibraryBytes = Array((NSHomeDirectory() + "/Library").utf8)
     private static let systemBytes = Array("/System".utf8)
     private static let applicationsBytes = Array("/System/Applications".utf8)
@@ -69,6 +72,14 @@ public struct IndexConfig {
         var scope = self; scope.excludedExtensions = []
         return scope.fingerprint
     }
+    /// Keep volume identity and built-in rules stable across reversible offline filters.
+    /// These defaults also match external indexes created before the scope switches existed.
+    func offlineScopeFingerprint(volumeUUID: String) -> UInt64 {
+        var scope = self
+        scope.excludedExtensions = []; scope.userExcludedPaths = []
+        scope.indexPackageContents = false; scope.indexDependencyDirs = false
+        return scope.fingerprint(volumeUUID: volumeUUID)
+    }
     // Catalog identity and relative exclusions remain stable after a volume rename.
     public func fingerprint(volumeUUID: String) -> UInt64 {
         var relative = self
@@ -111,7 +122,7 @@ public struct IndexConfig {
             var end = start
             while end < path.count && path[end] != 47 { end += 1 }
             let component = UnsafeBufferPointer(start: path.baseAddress!.advanced(by: start), count: end - start)
-            if (end < path.count || isDirectory) && !indexDependencyDirs && Self.dependencyBytes.contains(where: { component.elementsEqual($0) }) { return .dependency }
+            if (end < path.count || isDirectory) && !indexDependencyDirs && Self.isDependencyDirectory(component) { return .dependency }
             if !indexPackageContents && end < path.count && Classifier.isPackageExtension(component) { return .packages }
             start = end
         }

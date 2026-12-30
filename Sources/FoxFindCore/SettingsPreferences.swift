@@ -39,6 +39,16 @@ public enum SettingsPreferences {
         config.userExcludedPaths = ExcludedFolders.adding(defaults.stringArray(forKey: "userExcludedPaths") ?? [], to: [])
         return config
     }
+    /// A mounted volume is itself a scan root. Do not inherit the startup disk's /Volumes exclusion.
+    public static func externalIndexConfig(path: String, in defaults: UserDefaults = .standard) -> IndexConfig {
+        let exclusions = ExcludedFolders.adding(defaults.stringArray(forKey: "userExcludedPaths") ?? [], to: [])
+            .filter { ExcludedFolders.contains(path, path: $0) || ExcludedFolders.contains($0, path: path) }
+        return IndexConfig(rootPath: path, excludedNames: IndexConfig.standard().excludedNames,
+                           userExcludedPaths: exclusions,
+                           indexDependencyDirs: defaults.object(forKey: "indexDependencyDirs") as? Bool ?? true,
+                           indexPackageContents: defaults.object(forKey: "indexPackageContents") as? Bool ?? true,
+                           excludedExtensions: Set(defaults.stringArray(forKey: "excludedExtensions") ?? []))
+    }
 }
 
 public enum ExcludedFolders {

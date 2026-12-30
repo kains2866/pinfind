@@ -114,6 +114,25 @@ final class M21CoreTests: XCTestCase {
         XCTAssertEqual(loaded.path(1), "/Volumes/B 1/offline.txt")
         XCTAssertTrue(loaded.hashReady)
     }
+    func testExpandedExternalScopeLoadsLegacyCatalogOnlyForOriginalVolume() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let legacy = IndexConfig(rootPath: "/Volumes/Archive", excludedNames: IndexConfig.standard().excludedNames)
+        let store = synthetic(["archive.txt"], root: legacy.rootPath)
+        store.configFingerprint = legacy.fingerprint(volumeUUID: "original")
+        let db = base.appendingPathComponent("archive.oilfind"); try store.save(to: db.path)
+        var expanded = legacy; expanded.indexDependencyDirs = true; expanded.indexPackageContents = true
+        let current = IndexManager(config: expanded, dbURL: db, volumeUUID: "original", settingsDefaults: nil)
+        let wrong = IndexManager(config: expanded, dbURL: db, volumeUUID: "another", settingsDefaults: nil)
+        let checked = expectation(description: "Reject catalog from a different drive")
+        wrong.onIndexChange = { checked.fulfill() }
+        current.startOffline(); wrong.startOffline(); defer { current.stop(); wrong.stop() }
+        wait(for: [checked], timeout: 3)
+        XCTAssertNil(wrong.store)
+        XCTAssertTrue(eventually { current.state == .ready })
+        XCTAssertEqual(try XCTUnwrap(current.store).name(1), "archive.txt")
+    }
 
     func testRecentMergeKeepsGlobalTwoHundredLimitAndEmptySources() throws {
         let groups = [(0..<300).map { "item-\($0)" }, (300..<600).map { "item-\($0)" }]

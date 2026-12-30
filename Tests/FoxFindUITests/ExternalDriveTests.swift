@@ -36,6 +36,8 @@ final class ExternalDriveTests: XCTestCase {
         var onIndexChange: (() -> Void)?
         var starts = 0, stops = 0
         func start() { starts += 1 }
+        var latestConfig: IndexConfig?
+        func updateConfig(_ config: IndexConfig) { latestConfig = config }
         var onStop: (() -> Void)?
         func stop() { stops += 1; onStop?() }
         func complete(_ store: IndexStore) { self.store = store; state = .ready; onIndexChange?(); onStateChange?(.ready) }
@@ -98,6 +100,23 @@ final class ExternalDriveTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: persistence.metadataURL.path))
     }
 
+    func testExternalFilenameScopeIncludesDependenciesAndPackageContents() throws {
+        var initial: IndexConfig?
+        let suite = "FoxDriveScope-" + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!, index = Index()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let catalog = ExternalDriveCatalog(directory: temporaryDirectory(), monitor: Monitor(), initialPreferences: .init(), defaults: defaults,
+                                           makeIndex: { config, _, _ in initial = config; return index })
+        defer { catalog.stop() }
+        catalog.updateMounted([volume])
+        let config = try XCTUnwrap(initial)
+        XCTAssertTrue(config.indexDependencyDirs); XCTAssertTrue(config.indexPackageContents)
+        XCTAssertEqual(config.rootPath, volume.path)
+        defaults.set(false, forKey: "indexPackageContents")
+        defaults.set([volume.path + "/private", "/unrelated"], forKey: "userExcludedPaths")
+        catalog.scopeChanged()
+        XCTAssertEqual(index.latestConfig?.indexPackageContents, false)
+        XCTAssertEqual(index.latestConfig?.userExcludedPaths, [volume.path + "/private"])
+    }
     func testPreEjectStopsWholeDeviceBeforeReturningAndWithdrawsSources() throws {
         var indexes: [Index] = []
         let catalog = ExternalDriveCatalog(directory: temporaryDirectory(), monitor: Monitor(),
