@@ -11,13 +11,25 @@ for module in CFoxFind FoxFindCore; do
   ln -s "$PWD/Sources/$module" "$project/Sources/$module"
 done
 ln -s "$PWD/Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift" "$project/Tests/FoxFindCoreTests/"
+if [[ "${FOX_MERGE_BENCHMARK:-0}" == 1 ]]; then
+  ln -s "$PWD/Sources/FoxFindApp" "$project/Sources/FoxFindApp"
+  mkdir -p "$project/Tests/FoxFindUITests"
+  ln -s "$PWD/Tests/FoxFindUITests/ResultMergeBenchmarkTests.swift" "$project/Tests/FoxFindUITests/"
+fi
 cat > "$project/Package.swift" <<'SWIFT'
 // swift-tools-version:5.10
 import PackageDescription
+import Foundation
 let package = Package(name: "SearchBenchmark", platforms: [.macOS(.v14)], targets: [
     .target(name: "CFoxFind", publicHeadersPath: "include"),
     .target(name: "FoxFindCore", dependencies: ["CFoxFind"]),
     .testTarget(name: "FoxFindCoreTests", dependencies: ["FoxFindCore", "CFoxFind"])
 ], swiftLanguageVersions: [.v5])
+if ProcessInfo.processInfo.environment["FOX_MERGE_BENCHMARK"] == "1" {
+    package.targets += [
+        .target(name: "FoxFindApp", dependencies: ["FoxFindCore"], resources: [.copy("Resources/Icons"), .copy("Resources/Guide"), .copy("Resources/TopicIcons")], linkerSettings: [.linkedLibrary("sqlite3")]),
+        .testTarget(name: "FoxFindUITests", dependencies: ["FoxFindApp", "FoxFindCore"])
+    ]
+}
 SWIFT
 nice -n 15 env FOX_SEARCH_BENCHMARK=1 swift test --package-path "$project" -c release --jobs 1

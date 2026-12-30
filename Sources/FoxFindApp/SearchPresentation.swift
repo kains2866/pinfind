@@ -2,11 +2,19 @@ import FoxFindCore
 import Foundation
 import CFoxFind
 
-/// A submitted query snapshot. The single-store path keeps its original arrays.
+/// A submitted query snapshot. Relevance results share the filename arrays and
+/// store only additional content matches. Other sorts and filters can replace
+/// that ordering with an explicit list of compact references.
 final class SearchPresentation {
+    // Refresh checks run on the main thread. Beyond this many rows, fall back
+    // to refreshing the visible cells instead of resolving every decoration.
+    private static let comparisonLimit = 5_000
     let single: SearchResult?
     let multiple: MultiSearchResult?
-    private var supplementedRows: [(source: SearchSource, id: UInt32)]?
+    let sources: [SearchSource]
+    private var filenameCount: Int
+    private var supplementedRows: [SearchReference]?
+    private(set) var sortedCount: Int
     private var details: [String: [UInt32: SupplementaryHit]] = [:]
     var refinementChecked: Int?
     var refinementLimited = false
@@ -18,26 +26,32 @@ final class SearchPresentation {
     private(set) var refinementFilter: AssetRefinement?
     private var refinementOrder: [Int]?
     private var refinementAccepted: [Int] = []
-    private var rowOrder: [Int]?
+    private var promotions: Promotions?
     let createdAt: Date
-    init(_ result: SearchResult) { single = result; multiple = nil; createdAt = result.createdAt }
-    init(_ result: MultiSearchResult) { single = nil; multiple = result; createdAt = result.createdAt }
+    init(_ result: SearchResult) {
+        single = result; multiple = nil; createdAt = result.createdAt
+        sources = [SearchSource(id: "startup", displayName: "", isOnline: true, store: result.store)]
+        filenameCount = result.items.count; sortedCount = result.sortedCount
+    }
+    init(_ result: MultiSearchResult) {
+        single = nil; multiple = result; createdAt = result.createdAt; sources = result.sources
+        filenameCount = result.items.count; sortedCount = result.sortedCount
+    }
     var query: Query { single?.query ?? multiple!.query }
-    var total: Int { supplementedRows?.count ?? single?.total ?? multiple!.total }
-    var sortedCount: Int { supplementedRows?.count ?? single?.sortedCount ?? multiple!.sortedCount }
+    var total: Int { supplementedRows == nil ? (single?.total ?? multiple!.total) : count }
     var elapsedMs: Double { single?.elapsedMs ?? multiple!.elapsedMs }
-    var count: Int { supplementedRows?.count ?? single?.items.count ?? multiple!.items.count }
+    var count: Int { filenameCount + (supplementedRows?.count ?? 0) }
     var store: IndexStore { single?.store ?? multiple!.sources[0].store }
-    var sources: [SearchSource] {
-        single.map { [SearchSource(id: "startup", displayName: "", isOnline: true, store: $0.store)] } ?? multiple!.sources
+    private func reference(at position: Int) -> SearchReference {
+        let index = promotions?.originalIndex(position) ?? position
+        if index >= filenameCount { return supplementedRows![index - filenameCount] }
+        if let single { return SearchReference(sourceIndex: 0, id: single.items[index]) }
+        return multiple!.items.reference(at: index)
     }
     func row(_ index: Int) -> (source: SearchSource, id: UInt32)? {
         guard index >= 0, index < count else { return nil }
-        let index = rowOrder?[index] ?? index
-        if let supplementedRows { return supplementedRows[index] }
-        if let single { return (SearchSource(id: "startup", displayName: "", isOnline: true, store: single.store), single.items[index]) }
-        let hit = multiple!.items[index]
-        return (multiple!.sources[hit.sourceIndex], hit.entryID)
+        let ref = reference(at: index)
+        return (sources[ref.sourceIndex], ref.id)
     }
     func detail(at index: Int) -> SupplementaryHit? {
         guard let row = row(index) else { return nil }; return details[row.source.id]?[row.id]
@@ -47,44 +61,85 @@ final class SearchPresentation {
         func mergeLocked(_ position: Int) -> SearchPresentation {
             if position < captured.count { return captured[position].store.read { mergeLocked(position + 1) } }
             let result = single.map(SearchPresentation.init) ?? SearchPresentation(multiple!)
-            var rows = only ? [] : (0..<count).compactMap { row($0) }
-            var seen = Dictionary(grouping: rows, by: { $0.source.id }).mapValues { Set($0.map(\.id)) }
-            var extra: [(source: SearchSource, id: UInt32)] = []
+            var pending = [Int: Set<UInt32>]()
             for hit in hits {
-                guard let source = sources.first(where: { $0.id == hit.sourceID }), Int(hit.entryID) < source.store.count && source.store.isLive(hit.entryID) else { continue }
-                result.details[source.id, default: [:]][hit.entryID] = hit
-                if seen[source.id, default: []].insert(hit.entryID).inserted { extra.append((source, hit.entryID)) }
+                guard let i = captured.firstIndex(where: { $0.id == hit.sourceID }) else { continue }
+                let store = captured[i].store
+                guard Int(hit.entryID) < store.count, store.isLive(hit.entryID) else { continue }
+                result.details[hit.sourceID, default: [:]][hit.entryID] = hit
+                pending[i, default: []].insert(hit.entryID)
             }
-            func better(_ a: (source: SearchSource, id: UInt32), _ b: (source: SearchSource, id: UInt32)) -> Bool {
+            // Deduplicate against raw UInt32 buffers, without expanding the merged
+            // rows. Recent searches only expose the global top 200, so a local
+            // recent hit outside that window must still be eligible for append.
+            if !only {
+                if filenameCount > 0, query.isEmpty, let multiple {
+                    for hit in multiple.items { pending[hit.sourceIndex]?.remove(hit.entryID) }
+                } else if filenameCount > 0 {
+                    for i in Array(pending.keys) {
+                        let ids = single?.items ?? multiple!.results[i].items
+                        var candidates = pending.removeValue(forKey: i)!
+                        if candidates.count <= 8 {
+                            candidates = candidates.filter { !ids.contains($0) }
+                        } else {
+                            for id in ids {
+                                if candidates.remove(id) != nil && candidates.isEmpty { break }
+                            }
+                        }
+                        pending[i] = candidates
+                    }
+                }
+                if let supplementedRows {
+                    for ref in supplementedRows { pending[ref.sourceIndex]?.remove(ref.id) }
+                }
+            }
+            var extra = [SearchReference]()
+            for (i, ids) in pending {
+                for id in ids { extra.append(SearchReference(sourceIndex: i, id: id)) }
+            }
+            func better(_ a: SearchReference, _ b: SearchReference) -> Bool {
+                let lhs = captured[a.sourceIndex], rhs = captured[b.sourceIndex]
                 switch options.sort {
                 case .name:
-                    let x = a.source.store.nameBytes(a.id), y = b.source.store.nameBytes(b.id)
+                    let x = lhs.store.nameBytes(a.id), y = rhs.store.nameBytes(b.id)
                     let cmp = sift_name_compare(x.baseAddress, x.count, y.baseAddress, y.count)
                     if cmp != 0 { return options.ascending ? cmp < 0 : cmp > 0 }
                 case .size:
-                    let x = a.source.store.size(a.id), y = b.source.store.size(b.id)
+                    let x = lhs.store.size(a.id), y = rhs.store.size(b.id)
                     if x != y { return options.ascending ? x < y : x > y }
                 case .modified, .relevance:
                     if options.sort == .relevance {
-                        let x = result.details[a.source.id]?[a.id]?.semanticScore
-                        let y = result.details[b.source.id]?[b.id]?.semanticScore
+                        let x = result.details[lhs.id]?[a.id]?.semanticScore
+                        let y = result.details[rhs.id]?[b.id]?.semanticScore
                         if x == nil && y != nil { return true }
                         if x != nil && y == nil { return false }
                         if let x, let y, x != y { return x > y }
                         if x == nil && y == nil {
-                            let lx = result.details[a.source.id]?[a.id]?.lexicalScore ?? 0
-                            let ly = result.details[b.source.id]?[b.id]?.lexicalScore ?? 0
+                            let lx = result.details[lhs.id]?[a.id]?.lexicalScore ?? 0
+                            let ly = result.details[rhs.id]?[b.id]?.lexicalScore ?? 0
                             if lx != ly { return lx > ly }
                         }
                     }
-                    let x = a.source.store.mtime[Int(a.id)], y = b.source.store.mtime[Int(b.id)]
+                    let x = lhs.store.mtime[Int(a.id)], y = rhs.store.mtime[Int(b.id)]
                     if x != y { return options.sort != .relevance && options.ascending ? x < y : x > y }
                 }
-                return a.source.id == b.source.id ? a.id < b.id : a.source.id < b.source.id
+                return lhs.id == rhs.id ? a.id < b.id : lhs.id < rhs.id
             }
-            extra.sort(by: better); rows.append(contentsOf: extra)
-            if options.sort != .relevance { rows.sort(by: better) }
-            result.supplementedRows = rows; return result
+            if !only && options.sort == .relevance {
+                extra.sort(by: better)
+                result.filenameCount = filenameCount; result.promotions = promotions
+                result.supplementedRows = supplementedRows.map { $0 + extra } ?? extra
+                result.sortedCount = sortedCount < count ? sortedCount : result.count
+            } else {
+                result.filenameCount = 0
+                if !only {
+                    extra.reserveCapacity(count + extra.count)
+                    for i in 0..<count { extra.append(reference(at: i)) }
+                }
+                extra.sort(by: better)
+                result.supplementedRows = extra; result.sortedCount = extra.count
+            }
+            return result
         }
         return mergeLocked(0)
     }
@@ -122,7 +177,11 @@ final class SearchPresentation {
         } else { order = nil }
         func snapshot(running: Bool) -> SearchPresentation {
             let result = single.map(SearchPresentation.init) ?? SearchPresentation(multiple!)
-            result.details = details; result.supplementedRows = accepted.sorted().compactMap { row($0) }; result.refinementChecked = checked
+            let positions = accepted.sorted()
+            result.filenameCount = 0; result.details = details
+            result.supplementedRows = positions.map { reference(at: $0) }
+            result.sortedCount = positions.firstIndex { $0 >= sortedCount } ?? positions.count
+            result.refinementChecked = checked
             result.refinementOrder = order; result.refinementAccepted = accepted
             result.refinementTotal = count; result.refinementUnknown = unknown
             result.refinementLimited = checked < count || count < total || unknown > 0
@@ -195,27 +254,65 @@ final class SearchPresentation {
         refined(filter, reader: reader, cancelled: cancelled, progress: progress,
                 budget: budget, resume: resume, continuous: true, inspect: inspect)
     }
+    /// Only remember moved rows. A removed original position at offset i
+    /// leaves a gap after `position - i` unpromoted rows.
+    private struct Promotions: Equatable {
+        let front: [Int], removed: [Int]
+        init(_ front: [Int]) { self.front = front; removed = front.sorted() }
+
+        func originalIndex(_ displayed: Int) -> Int {
+            if displayed < front.count { return front[displayed] }
+            let offset = displayed - front.count
+            var lo = 0, hi = removed.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if removed[mid] - mid <= offset { lo = mid + 1 } else { hi = mid }
+            }
+            return offset + lo
+        }
+
+        func displayedIndex(_ original: Int) -> Int {
+            if let index = front.firstIndex(of: original) { return index }
+            return original + front.count - removed.prefix(while: { $0 < original }).count
+        }
+    }
+
     func ranked(_ scores: [String: Int], options: SearchOptions) -> SearchPresentation {
         guard options.sort == .relevance, !scores.isEmpty else { return self }
-        var weighted: [String: [UInt32: Int]] = [:]
-        for source in sources {
+        var weighted: [SearchReference: Int] = [:]
+        for (i, source) in sources.enumerated() {
             let prefix = "file:" + source.id + "|"
             source.store.read {
                 guard source.store.hashReady else { return }
                 for (target, score) in scores where target.hasPrefix(prefix) {
-                    if let id = source.store.resolve(path: String(target.dropFirst(prefix.count))) { weighted[source.id, default: [:]][id] = score }
+                    if let id = source.store.resolve(path: String(target.dropFirst(prefix.count))) {
+                        weighted[SearchReference(sourceIndex: i, id: id)] = score
+                    }
                 }
             }
         }
         guard !weighted.isEmpty else { return self }
         var promoted = [(Int, Int)]()
-        for i in 0..<count { if let item = row(i), let score = weighted[item.source.id]?[item.id] { promoted.append((i, score)) } }
+        if weighted.count <= 8 {
+            for (ref, score) in weighted {
+                if let i = index(of: ref) { promoted.append((i, score)) }
+            }
+        } else {
+            for i in 0..<count {
+                if let score = weighted[reference(at: i)] { promoted.append((i, score)) }
+            }
+        }
         guard !promoted.isEmpty else { return self }
         promoted.sort { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
-        let selected = Set(promoted.map { $0.0 })
+        var front = promoted.map { promotions?.originalIndex($0.0) ?? $0.0 }
+        if let promotions {
+            let selected = Set(front)
+            front.append(contentsOf: promotions.front.filter { !selected.contains($0) })
+        }
         let result = single.map(SearchPresentation.init) ?? SearchPresentation(multiple!)
         result.details = details; result.supplementedRows = supplementedRows
-        result.rowOrder = promoted.map { $0.0 } + (0..<count).filter { !selected.contains($0) }
+        result.filenameCount = filenameCount; result.sortedCount = sortedCount
+        result.promotions = Promotions(front)
         result.refinementChecked = refinementChecked; result.refinementLimited = refinementLimited
         result.refinementTotal = refinementTotal; result.refinementUnknown = refinementUnknown
         result.refinementRunning = refinementRunning; result.refinementPaused = refinementPaused
@@ -227,24 +324,48 @@ final class SearchPresentation {
     var hasContentHits: Bool { !details.isEmpty }
     func withoutSupplements() -> SearchPresentation { single.map(SearchPresentation.init) ?? SearchPresentation(multiple!) }
     func index(sourceID: String, store: IndexStore, id: UInt32, path: String) -> Int? {
-        guard let source = sources.first(where: { $0.id == sourceID }) else { return nil }
+        guard let sourceIndex = sources.firstIndex(where: { $0.id == sourceID }) else { return nil }
+        let source = sources[sourceIndex]
         let resolved: UInt32? = source.store === store ? id : source.store.read { source.store.hashReady ? source.store.resolve(path: path) : nil }
         guard let resolved else { return nil }
-        if rowOrder != nil { return (0..<count).first { row($0).map { $0.source.id == sourceID && $0.id == resolved } == true } }
-        if let supplementedRows { return supplementedRows.firstIndex { $0.source.id == sourceID && $0.id == resolved } }
-        if let single { return single.items.firstIndex(of: resolved) }
-        return multiple!.items.firstIndex { multiple!.sources[$0.sourceIndex].id == sourceID && $0.entryID == resolved }
+        return index(of: SearchReference(sourceIndex: sourceIndex, id: resolved))
+    }
+    private func index(of ref: SearchReference) -> Int? {
+        let original: Int?
+        if let offset = supplementedRows?.firstIndex(of: ref) { original = filenameCount + offset }
+        else if filenameCount == 0 { return nil }
+        else if let single { original = single.items.firstIndex(of: ref.id) }
+        else { original = multiple!.items.index(of: ref) }
+        guard let original else { return nil }
+        return promotions?.displayedIndex(original) ?? original
     }
     func sameRows(as other: SearchPresentation) -> Bool {
-        if rowOrder == nil, other.rowOrder == nil, supplementedRows == nil, other.supplementedRows == nil, let single, let rhs = other.single { return single.store === rhs.store && single.items == rhs.items }
+        if self === other { return true }
         guard count == other.count else { return false }
+        // A cache hit can produce a new merge over the same immutable results.
+        // A detail-only refresh then needs to compare just the appended rows.
+        if filenameCount == other.filenameCount, promotions == other.promotions,
+           sources.count == other.sources.count,
+           zip(sources, other.sources).allSatisfy({ $0.id == $1.id && $0.store === $1.store }),
+           (supplementedRows?.count ?? 0) <= Self.comparisonLimit,
+           (supplementedRows ?? []) == (other.supplementedRows ?? []) {
+            if filenameCount == 0 { return true }
+            if let single, single === other.single { return true }
+            if let multiple, let rhs = other.multiple,
+               multiple === rhs || zip(multiple.results, rhs.results).allSatisfy({ $0 === $1 }) { return true }
+        }
+        // This is a main-thread reload optimization. Prefer a viewport-preserving
+        // reload when proving equality would walk a large unrelated snapshot.
+        guard count <= Self.comparisonLimit else { return false }
         for i in 0..<count {
             guard let a = row(i), let b = other.row(i), a.source.id == b.source.id, a.source.store === b.source.store, a.id == b.id else { return false }
         }
         return true
     }
     func sameMetadata(as other: SearchPresentation) -> Bool {
-        guard details.count == other.details.count else { return false }
+        if self === other { return true }
+        guard details.count == other.details.count,
+              details.values.reduce(0, { $0 + $1.count }) <= Self.comparisonLimit else { return false }
         for (source, hits) in details {
             guard let rhs = other.details[source], hits.count == rhs.count else { return false }
             for (id, hit) in hits {
