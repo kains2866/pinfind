@@ -83,20 +83,23 @@ extension IndexStore {
     private func grow<T>(_ pointer: inout UnsafeMutablePointer<T>, to n: Int) {
         pointer = realloc(pointer, max(1, n) * MemoryLayout<T>.stride)!.bindMemory(to: T.self, capacity: max(1, n))
     }
+    private func expanded(_ capacity: Int, minimum: Int) -> Int {
+        max(minimum, capacity + max(1, capacity / (capacity >= 100_000 ? 4 : 2)))
+    }
     private func ensureEntries() {
         if count < capacity { return }
-        capacity = max(count + 1, capacity + max(1, capacity / 2))
+        capacity = expanded(capacity, minimum: count + 1)
         grow(&nameOff, to: capacity + 1); grow(&parent, to: capacity)
         grow(&sizeC, to: capacity); grow(&mtime, to: capacity)
         grow(&flags, to: capacity); grow(&depth, to: capacity); grow(&kind, to: capacity)
     }
     private func appendAlt(_ bytes: [UInt8], owner: UInt32) {
         if altCount == altCapacity {
-            altCapacity = max(altCount + 1, altCapacity + max(1, altCapacity / 2))
+            altCapacity = expanded(altCapacity, minimum: altCount + 1)
             grow(&altOff, to: altCapacity + 1); grow(&altOwner, to: altCapacity)
         }
         if altLen + bytes.count > altNamesCapacity {
-            altNamesCapacity = max(altLen + bytes.count, altNamesCapacity + max(1, altNamesCapacity / 2))
+            altNamesCapacity = expanded(altNamesCapacity, minimum: altLen + bytes.count)
             grow(&altNames, to: altNamesCapacity)
         }
         altOff[altCount] = UInt32(altLen); altOwner[altCount] = owner
@@ -108,7 +111,7 @@ extension IndexStore {
         if table == nil { buildHash() }
         ensureEntries()
         if namesLen + name.count > namesCapacity {
-            namesCapacity = max(namesLen + name.count, namesCapacity + max(1, namesCapacity / 2))
+            namesCapacity = expanded(namesCapacity, minimum: namesLen + name.count)
             grow(&names, to: namesCapacity)
         }
         let i = UInt32(count), n = count, pi = Int(p)

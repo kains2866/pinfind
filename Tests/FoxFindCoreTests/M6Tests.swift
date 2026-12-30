@@ -211,6 +211,30 @@ final class M6Tests: XCTestCase {
             }
         }
     }
+    func testLargeCatalogCapacityAndPinyinGrowth() throws {
+        var buffer = ScanBuffer()
+        for i in 0...100_000 {
+            let name = i == 0 ? "" : (i % 10 == 0 ? "项目预算-\(i).md" : "file-\(i).txt")
+            Array(name.utf8).withUnsafeBufferPointer {
+                buffer.append(id: UInt32(i), parent: 0, size: 1, mtime: 1, flags: i == 0 ? SiftFlag.dir : 0,
+                              depth: 1, kind: 3, name: $0)
+            }
+        }
+        let store = IndexStore(scan: .init(buffers: [buffer], count: buffer.ids.count, homeIndex: .max, elapsed: 0, finishedAt: 0),
+                               config: IndexConfig(rootPath: "/Synthetic"))
+        XCTAssertLessThanOrEqual(store.capacity, store.count + store.count / 8)
+        XCTAssertLessThanOrEqual(store.namesCapacity, store.namesLen + store.namesLen / 8)
+        store.write {
+            store.buildHash()
+            for i in 0..<14_000 {
+                Array("项目预算-new-\(i).md".utf8).withUnsafeBufferPointer { _ = store.insert(parent: 0, name: $0, attrs: .init(type: 0)) }
+            }
+        }
+        for term in ["项目预算", "xiangmuyusuan", "xmys"] {
+            XCTAssertEqual(Searcher.search(Query.parse(term), in: store)?.total, 24_000)
+        }
+        XCTAssertNotNil(store.read { store.resolve(path: "/Synthetic/项目预算-new-13999.md") })
+    }
     func testT57LoadedStoreSearchesBeforeHashBuild() throws {
         try skipIfCI("Loaded-index scheduling depends on host timing.")
         try withTree { root in
