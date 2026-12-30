@@ -104,6 +104,25 @@ final class AppearanceLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(try XCTUnwrap(resolved), try XCTUnwrap(AppearancePreferences.color(background))), 4.5)
         }
     }
+    func testEmptySearchActionsStayReadableWhenAppearanceChanges() throws {
+        _ = NSApplication.shared
+        let state = StateView(.empty)
+        state.configure(diagnostic: nil, hasNoAccess: true, assistance: .init(title: "No results", message: "", actionTitle: "Clear Filters"))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = state
+        defer { window.close() }
+        for name: NSAppearance.Name in [.darkAqua, .aqua, .darkAqua] {
+            window.appearance = try XCTUnwrap(NSAppearance(named: name))
+            state.layoutSubtreeIfNeeded()
+            for button in [state.assistanceButton, state.grant] {
+                let label = try XCTUnwrap(button.subviews.compactMap { $0 as? FilterTitleView }.first)
+                let surface = Theme.glassTint(dark: name == .darkAqua)
+                let fill = try XCTUnwrap(button.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)))
+                let background = try XCTUnwrap(surface.blended(withFraction: fill.alphaComponent, of: fill.withAlphaComponent(1)))
+                XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(label.textColor, background), 4.5, "\(name) \(button.title)")
+            }
+        }
+    }
     func testToolbarFitsBothLanguagesAndSmallScreenWidth() {
         _ = NSApplication.shared
         defer { L10n.snapshotChinese = nil }

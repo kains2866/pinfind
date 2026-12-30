@@ -52,14 +52,18 @@ final class GlassButton: NSButton {
     }
     override func mouseEntered(with event: NSEvent) { hovered = true; refresh(animated: true) }
     override func mouseExited(with event: NSEvent) { hovered = false; refresh(animated: true) }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refresh(animated: false) }
     private func refresh(animated: Bool) {
         guard let layer else { return }
         let down = cell?.isHighlighted == true, primary = emphasis == .primary
-        let fill = primary ? (down ? Theme.Control.primaryPressed : hovered ? Theme.Control.primaryHover : Theme.Control.primary) :
+        let dark = Theme.dark(self)
+        let plate = primary ? (down ? Theme.Control.primaryPressed : hovered ? Theme.Control.primaryHover : Theme.Control.primary) :
             (down ? Theme.Control.pressed : hovered ? Theme.Control.hover : emphasis == .quiet ? .clear : Theme.Control.secondary)
-        let ink = (primary ? Theme.Control.primaryInk : emphasis == .quiet ? Theme.Ink.secondary : Theme.Ink.primary).withAlphaComponent(isEnabled ? 1 : 0.32)
+        let fill = dark || primary ? plate : Theme.Control.primaryInk.withAlphaComponent(plate.alphaComponent)
+        let ink = (primary || !dark ? Theme.Control.primaryInk : emphasis == .quiet ? Theme.Ink.secondary : Theme.Ink.primary).withAlphaComponent(isEnabled ? 1 : 0.32)
         label.textColor = ink; icon.contentTintColor = ink
-        layer.borderColor = (window?.firstResponder === self ? Theme.Control.focus : emphasis == .quiet ? .clear : Theme.Control.border).cgColor
+        let border = window?.firstResponder === self ? Theme.Control.focus : emphasis == .quiet ? .clear : Theme.Control.border
+        layer.borderColor = (dark ? border : Theme.Control.primaryInk.withAlphaComponent(border.alphaComponent)).cgColor
         Theme.Motion.animate(layer, "backgroundColor", to: fill.withAlphaComponent(isEnabled ? fill.alphaComponent : fill.alphaComponent * 0.5).cgColor,
             using: animated ? Theme.Motion.basic(Theme.Motion.reduced ? 0 : Theme.Motion.hover) : nil)
     }
