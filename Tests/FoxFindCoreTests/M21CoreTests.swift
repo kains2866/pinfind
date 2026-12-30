@@ -95,6 +95,39 @@ final class M21CoreTests: XCTestCase {
         let narrow = try XCTUnwrap(MultiSearcher.search(Query.parse("a-200009"), in: [source], previous: first))
         XCTAssertTrue(narrow.results[0].isNarrowed); XCTAssertEqual(narrow.total, 1)
     }
+    func testLargeMergeBorrowsEachSourceTailAndPreservesEveryPosition() throws {
+        let sources = [67_000, 0, 67_000, 67_000].enumerated().map { position, count in
+            SearchSource(id: "disk-\(position)", displayName: "Disk", isOnline: position == 0,
+                         store: synthetic((0..<count).map { "item-\($0)" }, offset: position))
+        }
+        let caches = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, SearchCache()) })
+        let query = Query.parse("item"), options = SearchOptions(sort: .size)
+        let merged = try XCTUnwrap(MultiSearcher.search(query, options: options, in: sources, caches: caches))
+        XCTAssertEqual(merged.sortedCount, 5_000)
+        XCTAssertEqual(merged.items.count, 201_000)
+        XCTAssertNil(merged.items.withContiguousStorageIfAvailable { $0.count }, "Do not copy the tail into a flat hit array")
+        var consumed = Array(repeating: 0, count: sources.count)
+        for hit in merged.items.prefix(merged.sortedCount) { consumed[hit.sourceIndex] += 1 }
+        var start = merged.sortedCount
+        for i in sources.indices {
+            let expected = merged.results[i].items.dropFirst(consumed[i])
+            let end = start + expected.count
+            let tail = merged.items[start..<end]
+            XCTAssertTrue(tail.allSatisfy { $0.sourceIndex == i && $0.reason == nil })
+            XCTAssertTrue(tail.lazy.map(\.entryID).elementsEqual(expected))
+            XCTAssertEqual(tail.last?.entryID, expected.last)
+            start = end
+        }
+        XCTAssertEqual(start, merged.items.endIndex)
+        let narrowed = try XCTUnwrap(MultiSearcher.search(.parse("item-66999"), in: sources.reversed(), previous: merged))
+        XCTAssertTrue(narrowed.results.allSatisfy(\.isNarrowed))
+        XCTAssertEqual(narrowed.items.map(\.entryID), [67_000, 67_000, 67_000])
+        var checks = 0
+        XCTAssertNil(MultiSearcher.search(query, options: options, in: sources, caches: caches) {
+            checks += 1
+            return checks == sources.count + 5 // Second batch of the cached heap merge.
+        })
+    }
     func testStableVolumeFingerprintAndOfflineLoad() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)

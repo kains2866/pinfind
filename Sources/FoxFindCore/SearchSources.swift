@@ -25,12 +25,73 @@ public struct SearchHit {
     }
 }
 
+/// Source metadata lives on the snapshot, never on individual result rows.
+package struct SearchReference: Hashable {
+    private let source: UInt32
+    package let id: UInt32
+    package var sourceIndex: Int { Int(source) }
+    package init(sourceIndex: Int, id: UInt32) {
+        source = UInt32(sourceIndex); self.id = id
+    }
+}
+
+/// Only the global ranking needs a new ordering. Each remaining range shares
+/// immutable ID storage with its source, including any locally ranked remainder.
+public struct SearchHits: RandomAccessCollection {
+    private struct Tail {
+        let source: Int, start: Int, ids: ArraySlice<UInt32>
+    }
+    private let ranked: [SearchReference]
+    private let tails: [Tail]
+    public let startIndex = 0
+    public let endIndex: Int
+
+    fileprivate init(ranked: [SearchReference], results: [SearchResult], consumed: [Int], includeTails: Bool) {
+        self.ranked = ranked
+        var tails = [Tail](), count = ranked.count
+        if includeTails {
+            for i in results.indices where consumed[i] < results[i].items.count {
+                let ids = results[i].items[consumed[i]...]
+                tails.append(Tail(source: i, start: count, ids: ids))
+                count += ids.count
+            }
+        }
+        self.tails = tails; endIndex = count
+    }
+
+    package func reference(at position: Int) -> SearchReference {
+        if position < ranked.count { return ranked[position] }
+        precondition(position < endIndex)
+        // Find the last range starting at or before this row. Empty sources
+        // have no range, so even a large catalog needs only one lookup per disk.
+        var low = 0, high = tails.count
+        while low + 1 < high {
+            let mid = (low + high) / 2
+            if tails[mid].start <= position { low = mid } else { high = mid }
+        }
+        let tail = tails[low]
+        return SearchReference(sourceIndex: tail.source, id: tail.ids[tail.ids.startIndex + position - tail.start])
+    }
+
+    public subscript(position: Int) -> SearchHit {
+        let ref = reference(at: position)
+        return SearchHit(sourceIndex: ref.sourceIndex, entryID: ref.id)
+    }
+
+    package func index(of ref: SearchReference) -> Int? {
+        if let i = ranked.firstIndex(of: ref) { return i }
+        guard let tail = tails.first(where: { $0.source == ref.sourceIndex }),
+              let i = tail.ids.firstIndex(of: ref.id) else { return nil }
+        return tail.start + (i - tail.ids.startIndex)
+    }
+}
+
 public final class MultiSearchResult {
-    public let sources: [SearchSource], results: [SearchResult], items: [SearchHit]
+    public let sources: [SearchSource], results: [SearchResult], items: SearchHits
     public let total: Int, sortedCount: Int, elapsedMs: Double, query: Query, createdAt: Date
-    internal init(sources: [SearchSource], results: [SearchResult], items: [SearchHit], sortedCount: Int, elapsedMs: Double, query: Query, total: Int? = nil) {
+    internal init(sources: [SearchSource], results: [SearchResult], items: SearchHits, sortedCount: Int, elapsedMs: Double, query: Query) {
         self.sources = sources; self.results = results; self.items = items
-        self.total = total ?? results.reduce(0) { $0 + $1.total }; self.sortedCount = sortedCount
+        self.total = items.count; self.sortedCount = sortedCount
         self.elapsedMs = elapsedMs; self.query = query; createdAt = Date()
     }
 }
@@ -86,8 +147,8 @@ public enum MultiSearcher {
                 }
                 return a.source == b.source ? x < y : a.source < b.source
             }
-            var heap: [Head] = [], items: [SearchHit] = []
-            items.reserveCapacity(query.isEmpty ? limit : total)
+            var heap: [Head] = [], ranked: [SearchReference] = []
+            ranked.reserveCapacity(limit)
             for source in results.indices where results[source].sortedCount > 0 {
                 heap.append(Head(source: source, position: 0))
                 var child = heap.count - 1
@@ -98,10 +159,10 @@ public enum MultiSearcher {
                 }
             }
             var consumed = [Int](repeating: 0, count: results.count)
-            while !heap.isEmpty && items.count < limit {
-                if items.count & 4095 == 0 && isCancelled() { return nil }
+            while !heap.isEmpty && ranked.count < limit {
+                if ranked.count & 4095 == 0 && isCancelled() { return nil }
                 let head = heap[0], next = head.position + 1
-                items.append(SearchHit(sourceIndex: head.source, entryID: results[head.source].items[head.position]))
+                ranked.append(SearchReference(sourceIndex: head.source, id: results[head.source].items[head.position]))
                 consumed[head.source] = next
                 if next < results[head.source].sortedCount { heap[0] = Head(source: head.source, position: next) }
                 else { heap.swapAt(0, heap.count - 1); heap.removeLast() }
@@ -113,15 +174,10 @@ public enum MultiSearcher {
                     heap.swapAt(child, parent); parent = child
                 }
             }
-            let sortedCount = items.count
-            // Keep every match, including each source's unsorted tail, for narrowing.
-            for source in results.indices where !query.isEmpty {
-                for position in consumed[source]..<results[source].items.count {
-                    if position & 4095 == 0 && isCancelled() { return nil }
-                    items.append(SearchHit(sourceIndex: source, entryID: results[source].items[position]))
-                }
-            }
-            return MultiSearchResult(sources: sources, results: results, items: items, sortedCount: sortedCount, elapsedMs: (CFAbsoluteTimeGetCurrent() - began) * 1000, query: query, total: query.isEmpty ? items.count : nil)
+            let items = SearchHits(ranked: ranked, results: results, consumed: consumed, includeTails: !query.isEmpty)
+            guard !isCancelled() else { return nil }
+            return MultiSearchResult(sources: sources, results: results, items: items, sortedCount: ranked.count,
+                                     elapsedMs: (CFAbsoluteTimeGetCurrent() - began) * 1000, query: query)
         }
         return mergeLocked(0)
     }
