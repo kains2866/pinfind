@@ -417,4 +417,54 @@ final class M21CoreTests: XCTestCase {
         print(String(format: "M21 %@: stop=%.3fs stop+eject=%.3fs", filesystem, stopped, ejected))
         XCTAssertLessThan(stopped, 1); XCTAssertLessThan(ejected, 1)
     }
+
+    func testExFATDecomposedDirectoryScanAndIncrementalUpdate() throws {
+        try skipIfCI("Requires mounted hdiutil ExFAT image.")
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("FoxFindM21NFD-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let image = base.appendingPathComponent("nfd.sparseimage")
+        var deviceNode: String?
+        defer {
+            if let deviceNode { _ = try? run("/usr/bin/hdiutil", ["detach", deviceNode, "-force"]) }
+            try? FileManager.default.removeItem(at: base)
+        }
+        _ = try run("/usr/bin/hdiutil", ["create", "-size", "16m", "-type", "SPARSE", "-fs", "ExFAT", "-volname", "FoxFindNFD", image.path])
+        let mount = URL(fileURLWithPath: "/Volumes/FoxFindNFD-" + base.lastPathComponent)
+        _ = try run("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-mountpoint", mount.path])
+        let info = try PropertyListSerialization.propertyList(from: run("/usr/sbin/diskutil", ["info", "-plist", mount.path]), format: nil) as! [String: Any]
+        deviceNode = try XCTUnwrap(info["DeviceNode"] as? String)
+
+        // Create a directory and file using decomposed (NFD) UTF-8 names on ExFAT.
+        let nfdDir = "cafe\u{301}"
+        let nfdFile = "note\u{301}.txt"
+        let nfdSub = "sub\u{301}"
+        let nfdLeaf = "leaf\u{301}.txt"
+        let dirURL = mount.appendingPathComponent(nfdDir)
+        let subURL = dirURL.appendingPathComponent(nfdSub)
+        try FileManager.default.createDirectory(at: subURL, withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: dirURL.appendingPathComponent(nfdFile))
+        try Data("deep".utf8).write(to: subURL.appendingPathComponent(nfdLeaf))
+
+        let config = IndexConfig(rootPath: mount.path, excludedNames: [".fseventsd", ".Spotlight-V100", ".Trashes"], indexDependencyDirs: true)
+        let scan = try XCTUnwrap(Scanner(config: config, threads: 1).run())
+        let store = IndexStore(scan: scan, config: config)
+        store.write { store.buildHash() }
+        let nfcFile = (mount.path + "/caf\u{e9}/not\u{65}\u{301}.txt").precomposedStringWithCanonicalMapping
+        let nfcLeaf = (mount.path + "/caf\u{e9}/sub\u{301}/leaf\u{301}.txt").precomposedStringWithCanonicalMapping
+        XCTAssertTrue(store.containsPath(nfcFile), "Scanner must descend into NFD directory on ExFAT")
+        XCTAssertTrue(store.containsPath(nfcLeaf), "Scanner must index nested NFD subtree on ExFAT")
+
+        // Incremental FSEvents update delivering NFD paths must preserve live entries and reconcile cleanly.
+        let nfdExtra = "added\u{301}.txt"
+        try Data("new".utf8).write(to: subURL.appendingPathComponent(nfdExtra))
+        let updater = IndexUpdater(config: config)
+        _ = updater.apply([
+            FSChange(path: dirURL.appendingPathComponent(nfdFile).path, flags: UInt32(kFSEventStreamEventFlagItemModified), eventId: 1),
+            FSChange(path: dirURL.path, flags: UInt32(kFSEventStreamEventFlagMustScanSubDirs), eventId: 2)
+        ], to: store)
+        let nfcExtra = (mount.path + "/caf\u{e9}/sub\u{301}/added\u{301}.txt").precomposedStringWithCanonicalMapping
+        XCTAssertTrue(store.containsPath(nfcFile), "Updater must not delete live NFD file on ExFAT")
+        XCTAssertTrue(store.containsPath(nfcLeaf))
+        XCTAssertTrue(store.containsPath(nfcExtra))
+    }
 }

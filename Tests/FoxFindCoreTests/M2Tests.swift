@@ -408,4 +408,46 @@ final class M2Tests: XCTestCase {
         XCTAssertFalse(s.containsPath(f.root.path + "/box/nested/sub/orphan.txt"))
         invariants(s)
     }
+
+    func testFSWatcherRescanRulesForDroppedEventsAndAncestorPaths() {
+        let root = ["/var/folders/test/project"]
+        let mustScan = UInt32(kFSEventStreamEventFlagMustScanSubDirs)
+        let userDropped = UInt32(kFSEventStreamEventFlagUserDropped)
+        let kernelDropped = UInt32(kFSEventStreamEventFlagKernelDropped)
+        let created = UInt32(kFSEventStreamEventFlagItemCreated)
+
+        // Dropped events always force a full rescan regardless of reported path.
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/", flags: userDropped))
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/tmp/unrelated", flags: kernelDropped))
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/var/folders/test/project/sub", flags: userDropped))
+
+        // MustScanSubDirs on the root (with trailing slash or /private alias) or any strict ancestor triggers rescan.
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/var/folders/test/project/", flags: mustScan))
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/private/var/folders/test/project/", flags: mustScan))
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/var/folders/test", flags: mustScan))
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/private/var/folders", flags: mustScan))
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: root, path: "/", flags: mustScan))
+        XCTAssertTrue(FSWatcher.shouldRescan(roots: ["/"], path: "/System/Volumes/Data", flags: mustScan))
+
+        // Subdirectories, sibling prefixes and normal file events must stay incremental.
+        XCTAssertFalse(FSWatcher.shouldRescan(roots: root, path: "/var/folders/test/project/sub", flags: mustScan))
+        XCTAssertFalse(FSWatcher.shouldRescan(roots: root, path: "/var/folders/test/project-other", flags: mustScan))
+        XCTAssertFalse(FSWatcher.shouldRescan(roots: root, path: "/var/folders/test/project", flags: created))
+        XCTAssertFalse(FSWatcher.shouldRescan(roots: ["/"], path: "/Users/demo", flags: mustScan))
+    }
+
+    func testDeepSubtreeReconcileDoesNotExhaustFileDescriptors() throws {
+        let f = try Fixture()
+        let s = try f.scan()
+        // Exceed the default macOS soft RLIMIT_NOFILE (256) with single-character segments to stay under PATH_MAX.
+        let depth = 270
+        let nested = (0..<depth).map { _ in "d" }.joined(separator: "/")
+        try f.mkdir(nested)
+        let leaf = nested + "/deep-leaf.txt"
+        try f.file(leaf, "ok")
+        let updater = IndexUpdater(config: f.config)
+        _ = updater.apply(f.changes(["d"], flags: UInt32(kFSEventStreamEventFlagMustScanSubDirs)), to: s)
+        XCTAssertTrue(s.containsPath(f.root.path + "/" + leaf))
+        invariants(s)
+    }
 }

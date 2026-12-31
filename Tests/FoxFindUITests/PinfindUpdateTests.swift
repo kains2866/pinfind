@@ -185,4 +185,58 @@ final class PinfindUpdateTests: XCTestCase {
             }
         }
     }
+
+    @MainActor func testDismissedUpdateManagerDeallocatesWithoutRetainCycle() throws {
+        _ = NSApplication.shared
+        let release = try PinfindRelease.parse(response(), current: "1.0.9")
+        weak var weakManager: UpdateManager?
+        autoreleasepool {
+            let manager = UpdateManager(snapshot: true)
+            weakManager = manager
+            manager.prepareSnapshot(.available, manifest: release)
+            manager.dismiss()
+            XCTAssertEqual(manager.state, .idle)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNil(weakManager)
+    }
+
+    #if PINFIND_SPARKLE
+    @MainActor func testRetryQuitRefreshesBlockerAndConfirmsOnceClear() throws {
+        let release = try PinfindRelease.parse(response(), current: "1.0.9")
+        let offer = try XCTUnwrap(release.installation)
+        var activeBlocker: UpdateBlocker? = .writing
+        var phases: [TransferPhase] = []
+        var focuses = 0
+        var retries = 0
+        let transfer = UpdateTransfer(offer: offer, blocker: { activeBlocker }, focus: { focuses += 1 },
+                                      changed: { phases.append($0) }, completion: { _ in })
+        transfer.showReady { _ in }
+        activeBlocker = nil
+        transfer.confirm()
+        XCTAssertEqual(transfer.phase, .installing)
+        transfer.showInstallingUpdate(withApplicationTerminated: false) { retries += 1 }
+        XCTAssertEqual(transfer.phase, .retryQuit)
+
+        let before = phases.count
+        activeBlocker = .writing
+        transfer.confirm()
+        XCTAssertEqual(retries, 0)
+        XCTAssertEqual(focuses, 1)
+        XCTAssertEqual(phases.count, before + 1)
+        XCTAssertEqual(phases.last, .retryQuit)
+
+        activeBlocker = .draft
+        transfer.confirm()
+        XCTAssertEqual(retries, 0)
+        XCTAssertEqual(focuses, 2)
+        XCTAssertEqual(phases.count, before + 2)
+        XCTAssertEqual(phases.last, .retryQuit)
+
+        activeBlocker = nil
+        transfer.confirm()
+        XCTAssertEqual(retries, 1)
+        XCTAssertEqual(transfer.phase, .installing)
+    }
+    #endif
 }

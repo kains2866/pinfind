@@ -28,20 +28,7 @@ private final class WatchContext {
             if f == UInt32(kFSEventStreamEventFlagHistoryDone) { continue }
             if !historyDone { replayed += 1 }
             if path == "/System/Volumes/Data" || path.hasPrefix("/System/Volumes/Data/") { dataPrefix = true }
-            var normalized = path == "/System/Volumes/Data" ? "/" : path.hasPrefix("/System/Volumes/Data/") ? String(path.dropFirst("/System/Volumes/Data".count)) : path
-            while normalized.count > 1 && normalized.last == "/" { normalized.removeLast() }
-            let unprefixed = normalized.hasPrefix("/private/") ? String(normalized.dropFirst("/private".count)) : normalized
-            let coversRoot = roots.contains { root in
-                var trimmed = root
-                while trimmed.count > 1 && trimmed.last == "/" { trimmed.removeLast() }
-                if trimmed == "/" { return normalized == "/" }
-                return normalized == trimmed || unprefixed == trimmed
-                    || normalized == "/" || trimmed.hasPrefix(normalized + "/")
-                    || trimmed.hasPrefix(unprefixed + "/")
-            }
-            let globalRescan = UInt32(kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged
-                                      | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped)
-            if f & globalRescan != 0 || (coversRoot && f & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0) { rescan = true }
+            if FSWatcher.shouldRescan(roots: roots, path: path, flags: f) { rescan = true }
             changes.append(FSChange(path: path, flags: f, eventId: ids[i]))
         }
         lock.unlock()
@@ -49,6 +36,23 @@ private final class WatchContext {
     }
 }
 public final class FSWatcher {
+    internal static func shouldRescan(roots: [String], path: String, flags: UInt32) -> Bool {
+        let globalRescan = UInt32(kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged
+                                  | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped)
+        if flags & globalRescan != 0 { return true }
+        guard flags & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 else { return false }
+        var normalized = path == "/System/Volumes/Data" ? "/" : path.hasPrefix("/System/Volumes/Data/") ? String(path.dropFirst("/System/Volumes/Data".count)) : path
+        while normalized.count > 1 && normalized.last == "/" { normalized.removeLast() }
+        let unprefixed = normalized.hasPrefix("/private/") ? String(normalized.dropFirst("/private".count)) : normalized
+        return roots.contains { root in
+            var trimmed = root
+            while trimmed.count > 1 && trimmed.last == "/" { trimmed.removeLast() }
+            if trimmed == "/" { return normalized == "/" }
+            return normalized == trimmed || unprefixed == trimmed
+                || normalized == "/" || trimmed.hasPrefix(normalized + "/")
+                || trimmed.hasPrefix(unprefixed + "/")
+        }
+    }
     private let device: dev_t?
     private let context: WatchContext, queue: DispatchQueue, latency: TimeInterval
     private let lock = NSLock()

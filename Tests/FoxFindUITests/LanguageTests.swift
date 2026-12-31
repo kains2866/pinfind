@@ -195,5 +195,89 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(update.state, .latest)
     }
 
+    func testLiveLanguageSwitchUpdatesEmptyClearActionSimilarityAndConversations() throws {
+        _ = NSApplication.shared
+        let preferences = defaults(), original = L10n.language, snapshot = L10n.snapshotChinese
+        L10n.snapshotChinese = nil
+        defer { L10n.setLanguage(original, in: preferences); L10n.snapshotChinese = snapshot }
+        L10n.setLanguage(.chinese, in: preferences)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FoxFindLangEmpty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("hello".utf8).write(to: root.appendingPathComponent("readme.txt"))
+        let image = root.appendingPathComponent("sample.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: image)
+        let config = IndexConfig(rootPath: root.path)
+        let index = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
+        let search = SearchViewController(snapshot: true, preferences: preferences)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Theme.panelSize), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentViewController = search
+        defer { window.close() }
+        var settingsOpened: SettingsPage?
+        search.onSettings = { settingsOpened = $0 }
+        try search.prepareSnapshot(state: "results", query: "readme", options: .init(kind: 4), store: index, selection: 0)
+        let emptyView = try XCTUnwrap(descendants(search.view).compactMap { $0 as? StateView }.first { $0.assistance != nil })
+        XCTAssertEqual(emptyView.assistance?.actionTitle, L10n.text("tools.clearConditions"))
+
+        // Switching language while on an empty filtered result must re-localize the assistance button
+        // so clicking it still clears filters instead of misrouting to Content settings.
+        L10n.setLanguage(.english, in: preferences)
+        XCTAssertEqual(emptyView.assistance?.actionTitle, "Clear Filters")
+        let clearButton = try XCTUnwrap(descendants(emptyView).compactMap { $0 as? NSButton }.first { $0.title == "Clear Filters" })
+        clearButton.performClick(nil)
+        XCTAssertNil(settingsOpened)
+        XCTAssertNil(search.filters.options.kind)
+
+        // Switching language during similarity search must keep the reference query synchronized.
+        search.findSimilar(path: image.path)
+        XCTAssertEqual(search.searchField.text, "Images like: sample.png")
+        L10n.setLanguage(.chinese, in: preferences)
+        XCTAssertEqual(search.searchField.text, "相似图片：sample.png")
+        search.startSearch()
+        XCTAssertEqual(search.searchField.text, "相似图片：sample.png")
+
+        // AIConversationResultsView must re-localize its setup button and empty state message.
+        search.conversations.setMessage("old", setup: true)
+        L10n.setLanguage(.english, in: preferences)
+        let convButtons = descendants(search.conversations).compactMap { $0 as? ChromeButton }
+        XCTAssertTrue(convButtons.contains { $0.title == "Set up conversation sources…" })
+    }
+
+    func testActionPaletteCommandStartingNewSearchDoesNotTriggerDuplicateRefresh() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("FoxFindPaletteSearch-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent("project")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("a".utf8).write(to: folder.appendingPathComponent("inside.txt"))
+        let config = IndexConfig(rootPath: root.path)
+        let index = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
+        let search = SearchViewController(snapshot: true, preferences: defaults())
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Theme.panelSize), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentViewController = search
+        window.makeKeyAndOrderFront(nil)
+        defer { window.close() }
+        try search.prepareSnapshot(state: "results", query: "project", options: .init(), store: index, selection: 0)
+        var searches = 0
+        search.additionalSources = {
+            searches += 1
+            return [SearchSource(id: "startup", displayName: "", isOnline: true, store: index)]
+        }
+        search.showActions()
+        XCTAssertFalse(search.actionPalette.isHidden)
+        // Enter the selected folder via the palette's close + run sequence.
+        search.closeActions()
+        search.enterFolder(folder.path)
+        let deadline = Date().addingTimeInterval(2)
+        while search.results.result?.query.raw != "*", Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        let afterInitialSearch = searches
+        XCTAssertGreaterThan(afterInitialSearch, 0)
+        // Wait past refreshSearch()'s 150 ms trailing delay; closeActions() must not trigger a second search.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(search.toolsBar.folder, folder.standardizedFileURL.path)
+        XCTAssertEqual(searches, afterInitialSearch)
+    }
 
 }
