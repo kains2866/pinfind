@@ -9,7 +9,8 @@ root = Path(__file__).resolve().parents[1]
 def tool(name, *args):
     return ['bash', '-c', 'source scripts/swift-environment.sh; exec "$@"', 'foxfind-tool', name, *args]
 
-subprocess.run(tool('swift', 'build', '--jobs', '1', '--product', 'FoxFind'), cwd=root, check=True)
+subprocess.run(['bash', 'scripts/build-app.sh', '--debug'], cwd=root, check=True)
+app = root / 'build/debug/Fox Find.app/Contents/MacOS/FoxFind'
 binary = Path(subprocess.check_output(tool('swift', 'build', '--show-bin-path'), cwd=root, text=True).strip())
 output = root / 'docs/assets/screenshots'
 output.mkdir(parents=True, exist_ok=True)
@@ -49,7 +50,7 @@ try store.save(to: CommandLine.arguments[1])
             ('conversations-dark', 'dark', 'conversations', []),
         ]:
             query = ('包装' if language == 'zh' else 'Packaging') if state == 'conversations' else '2026'
-            subprocess.run([str(binary / 'FoxFind'), '--snapshot', str(output / f'{name}-{language}.png'),
+            subprocess.run([str(app), '--snapshot', str(output / f'{name}-{language}.png'),
                             '--db', str(database), '--query', query, '--state', state,
                             '--appearance', appearance, '--language', language, '--inline-preview', 'false', *extra],
                            env=environment, cwd=root, check=True)

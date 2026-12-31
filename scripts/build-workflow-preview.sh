@@ -5,9 +5,10 @@ cd "$TASK_ROOT"
 source scripts/swift-environment.sh
 if [[ "${1:-}" != --skip-build ]]; then
   bash scripts/build-llama.sh
-  nice -n 15 swift build -c debug --jobs 1 --product FoxFind
+  fox_build_product -c debug --jobs 1 --product FoxFind
 fi
 TASK_BIN="$(swift build -c debug --show-bin-path)"
+fox_verify_product_sdk "$TASK_BIN/FoxFind"
 TASK_APP="$TASK_ROOT/build/workflow-preview/Fox Find Workflow Preview.app"
 mkdir -p "$TASK_APP/Contents/MacOS" "$TASK_APP/Contents/Resources"
 cp "$TASK_BIN/FoxFind" "$TASK_APP/Contents/MacOS/FoxFindCore"
