@@ -136,27 +136,36 @@ final class M7LiveTests: XCTestCase {
         XCTAssertNil(cache.lookup(query: query, options: .init(), store: store))
         XCTAssertEqual(Searcher.search(query, in: store)?.total, 0)
     }
+    func testReplayNeverRewindsCursorWhenBatchesOverlap() throws {
+        let f = try Fixture(), s = try f.scan(), updater = IndexUpdater(config: f.config)
+        _ = updater.apply(f.events([""], id: 101), to: s)
+        try f.file("late.txt")
+        _ = updater.apply(f.events(["late.txt"], id: 99), to: s)
+        XCTAssertEqual(s.lastEventId, 101)
+        XCTAssertNotNil(s.resolve(path: f.root.path + "/late.txt"))
+    }
     func testExcludedEventPersistsWithoutNotifyingSearch() throws {
         let f = try Fixture()
         var config = f.config
         config.userExcludedPaths = [f.root.path + "/excluded"]
         let manager = IndexManager(config: config, dbURL: f.db, settingsDefaults: nil)
-        manager.start(); defer { manager.stop() }
+        manager.start(); defer { if manager.state != .idle { manager.stop() } }
         XCTAssertTrue(eventually { manager.state == .ready })
         let store = try XCTUnwrap(manager.store)
         manager.saveNow()
         let before = store.read { (store.version, store.lastEventId, store.coverage[.userExcluded].count) }
-        var applied = false, notifications = 0
+        var notifications = 0
         manager.onIndexChange = { notifications += 1 }
-        manager.onApply = { _ in applied = true }
         manager.injectEvents(f.events(["excluded/new.txt"], id: before.1 + 1), mustRescanAll: false)
-        XCTAssertTrue(eventually { applied })
-        manager.saveNow()
+        // A real startup replay can arrive on either side of the injected batch.
+        XCTAssertTrue(eventually { store.read { store.coverage[.userExcluded].count == before.2 + 1 } })
+        RunLoop.current.run(until: Date().addingTimeInterval(1.1))
+        manager.stop()
         let saved = try XCTUnwrap(IndexStore.load(from: f.db.path))
-        XCTAssertEqual(saved.lastEventId, before.1 + 1)
+        XCTAssertGreaterThanOrEqual(saved.lastEventId, before.1 + 1)
+        XCTAssertEqual(saved.lastEventId, store.read { store.lastEventId })
         XCTAssertEqual(saved.coverage[.userExcluded].count, before.2 + 1)
         XCTAssertEqual(store.read { store.version }, before.0)
-        RunLoop.current.run(until: Date().addingTimeInterval(1.1))
         XCTAssertEqual(notifications, 0)
     }
     func testT75InheritedFlagsMatchFullScan() throws {

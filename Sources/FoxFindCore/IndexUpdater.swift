@@ -356,7 +356,9 @@ public final class IndexUpdater {
                 store.coverage.merge(coverage)
                 store.snapshotVersion &+= 1
             }
-            if !changes.isEmpty && store.lastEventId != maxId { store.lastEventId = maxId; store.snapshotVersion &+= 1 }
+            // A delayed batch still reconciles its paths. Only a new scan can
+            // reset the cursor after a journal change or event ID wrap.
+            if maxId > store.lastEventId { store.lastEventId = maxId; store.snapshotVersion &+= 1 }
             if changed { store.version &+= 1 }
             summary.removed += Int(store.deletedCount - beforeDeleted)
             mutationMs += (CFAbsoluteTimeGetCurrent()-begin)*1000
