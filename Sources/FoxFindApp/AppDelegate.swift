@@ -1,6 +1,5 @@
 import AppKit
 import Carbon
-import ServiceManagement
 import os
 import FoxFindCore
 
@@ -45,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var guide = GuideModel(returningUser: UserDefaults.standard.bool(forKey: "didFinishOnboarding"))
     private var indexStateStartedAt = ProcessInfo.processInfo.systemUptime
     private var limited = false
-    private var countItem: NSMenuItem?, limitedItem: NSMenuItem?, loginItem: NSMenuItem?, rescanItem: NSMenuItem?
+    private var countItem: NSMenuItem?, limitedItem: NSMenuItem?, rescanItem: NSMenuItem?
     static let dbURL = FileSearchProfile.data.appendingPathComponent("index.oilfind")
     private static let showRequest = Notification.Name(FileSearchProfile.identifier + ".show")
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -168,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         func item(_ key: String, _ action: Selector?, _ equivalent: String = "") -> NSMenuItem {
             let value = NSMenuItem(title: L10n.text(key), action: action, keyEquivalent: equivalent)
             let symbols = ["menu.hotkeyFailed": "menu.shield", "menu.spotlightPaused": "menu.shield", "menu.open": "search", "menu.indexing": "menu.index",
-                           "menu.limited": "menu.shield", "menu.rescan": "menu.refresh", "menu.loginItem": "menu.login",
+                           "menu.limited": "menu.shield", "menu.rescan": "menu.refresh",
                            "menu.settings": "settings", "guide.menu": "menu.guide", "menu.quit": "menu.power", "update.check": "menu.update"]
             value.image = Self.menuIcon(symbols[key]?.replacingOccurrences(of: "menu.", with: "menu-") ?? "settings")
             value.target = self; value.isEnabled = action != nil; menu.addItem(value)
@@ -185,8 +184,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         limitedItem = item("menu.limited", #selector(openPermissions))
         rescanItem = item("menu.rescan", #selector(rescan))
         menu.addItem(.separator())
-        loginItem = item("menu.loginItem", #selector(toggleLogin))
-        loginItem?.view = MenuSwitchRow(title: L10n.text("menu.loginItem"), image: loginItem?.image) { [weak self] in self?.toggleLogin() }
         settingsItem = item("menu.settings", #selector(showSettings), ",")
         refreshExtensionMenu()
         _ = item("guide.menu", #selector(replayGuide))
@@ -277,7 +274,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { countItem?.title = L10n.text("menu.indexing") }
         limitedItem?.isHidden = !limited
         rescanItem?.isEnabled = manager?.state == .ready && manager?.isRescanning == false
-        refreshLoginSwitch()
     }
     private func refreshSpotlightMenuItem() {
         guard let item = spotlightStatusItem else { return }
@@ -336,17 +332,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func openPermissions() { Permissions.openSettings() }
     @objc private func rescan() { manager?.rescan() }
-    @objc private func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
-            else { try SMAppService.mainApp.register() }
-        } catch { NSSound.beep() }
-        refreshLoginSwitch()
-    }
-    private func refreshLoginSwitch() {
-        loginItem?.state = .off
-        (loginItem?.view as? MenuSwitchRow)?.update(title: L10n.text("menu.loginItem"), enabled: SMAppService.mainApp.status == .enabled)
-    }
     @MainActor @objc private func checkUpdates() { UpdateManager.shared.check() }
     @MainActor private var updateBlocker: UpdateBlocker? {
         if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) ||

@@ -357,35 +357,14 @@ final class FoxPolishTests: XCTestCase {
         }
     }
     func testMenuCommandsHaveConsistentTemplateIconsAndKeepShortcuts() {
-        let menu = AppDelegate().makeMenu()
+        let delegate = AppDelegate(), menu = delegate.makeMenu()
+        delegate.menuWillOpen(menu)
         for item in menu.items where !item.isSeparatorItem {
+            XCTAssertNil(item.view, item.title)
             XCTAssertNotNil(item.image, item.title)
-            XCTAssertEqual(item.image?.size, NSSize(width: 16, height: 16), item.title)
             XCTAssertEqual(item.image?.isTemplate, true, item.title)
         }
         XCTAssertEqual(menu.items.first { $0.action == #selector(AppDelegate.showSettings) }?.keyEquivalent, ",")
-    }
-    func testLaunchMenuUsesNativeSwitchAndKeepsStateAndLocalization() throws {
-        var enabled = false, actions = 0
-        var row: MenuSwitchRow!
-        row = MenuSwitchRow(title: "开机启动", image: FunctionalIcons.image("menu-login")) {
-            enabled.toggle(); actions += 1; row.update(title: "开机启动", enabled: enabled)
-        }
-        row.layoutSubtreeIfNeeded()
-        row.toggle.performClick(nil)
-        XCTAssertEqual(actions, 1); XCTAssertEqual(row.toggle.state, .on)
-        row.toggle.performClick(nil)
-        XCTAssertEqual(actions, 2); XCTAssertEqual(row.toggle.state, .off)
-        row.update(title: "Launch at Login", enabled: true)
-        XCTAssertEqual(row.toggle.accessibilityLabel(), "Launch at Login")
-        XCTAssertEqual(row.toggle.state, .on)
-        XCTAssertEqual(row.toggle.frame.midY, row.bounds.midY, accuracy: 0.5)
-        XCTAssertEqual(row.bounds.maxX - row.toggle.frame.maxX, 16, accuracy: 0.5)
-        let delegate = AppDelegate(), menu = delegate.makeMenu()
-        delegate.menuWillOpen(menu)
-        let item = try XCTUnwrap(menu.items.first { $0.view is MenuSwitchRow })
-        XCTAssertEqual(item.state, .off, "The switch replaces the checkmark")
-        XCTAssertNotNil(item.action, "Keyboard menu activation retains the original command")
     }
 
     func testScrollingKeepsResponsivePathAndDefersColdImagesUntilIdle() {

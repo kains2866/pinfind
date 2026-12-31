@@ -363,7 +363,7 @@ enum L10n {
         "menu.hotkeyFailed": ("快捷键已被其他应用占用", "Shortcut is in use by another app"),
         "menu.spotlightAccess": ("⌘ 空格需要辅助功能权限…", "⌘ Space needs Accessibility access…"),
         "menu.spotlightPaused": ("⌘ 空格已暂停，点此重试", "⌘ Space paused — click to retry"),
-        "menu.loginItem": ("开机启动", "Launch at Login"), "menu.settings": ("设置…", "Settings…"),
+        "menu.settings": ("设置…", "Settings…"),
         "menu.quit": ("退出 Pinfind", "Quit Pinfind"),
         "ctx.open": ("打开", "Open"), "ctx.reveal": ("在访达中显示", "Show in Finder"),
         "ctx.preview": ("快速查看", "Quick Look"), "ctx.copyPath": ("拷贝路径", "Copy Path"),
