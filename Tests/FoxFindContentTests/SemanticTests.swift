@@ -19,6 +19,32 @@ final class SemanticTests: XCTestCase {
     private func file(_ name: String = "one.pdf", stamp: String = "a") -> SemanticFile {
         SemanticFile(source:"fixture",path:root.appendingPathComponent(name).path,stamp:stamp,mtime:1,size:100)
     }
+    func testRemovingContentFoldersPurgesOnlyExcludedSemanticRecordsWhilePaused() throws {
+        let suite = "FoxSemanticRemoval-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let kept = file("keep/sample.txt"), removed = file("keep-other/private.txt")
+        let db = try SemanticDatabase(url: root.appendingPathComponent("semantic.sqlite"))
+        for item in [kept, removed] {
+            try db.prepare(item)
+            try db.append([SemanticPiece(ordinal: 0, page: 1, text: "snippet", image: false, vector: vector())], to: item, cursor: 1, done: true)
+        }
+        let keep = root.appendingPathComponent("keep").path
+        defaults.set([keep, root.appendingPathComponent("keep-other").path], forKey: "content.folders")
+        defaults.set(true, forKey: "content.paused")
+        let ext = LocalFindExtension(dataDirectory: root, defaults: defaults)
+        defer { ext.stop() }
+        for folders in [[keep], []] {
+            ext.settings.folders = folders
+            let end = Date().addingTimeInterval(2)
+            while try db.stats().files != folders.count && Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            XCTAssertEqual(try db.stats().pieces, folders.count)
+            XCTAssertNil(try db.progress(removed))
+            XCTAssertEqual(try db.progress(kept) != nil, !folders.isEmpty)
+        }
+    }
     func testCheckpointReopenVersionAndChangedFileDropStaleVectors() throws {
         let url = root.appendingPathComponent("index.sqlite"), f = file()
         do {

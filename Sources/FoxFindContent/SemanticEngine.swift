@@ -21,11 +21,14 @@ final class SemanticEngine {
     func settingsChanged() { token?.cancel(); request() }
     func userActivity(typing: Bool) { if typing { budget.userActivity(); lastInteraction = Date(); token?.cancel(); request(delay: 8) } }
     func stop() { stopped = true; token?.cancel(); pending?.cancel() }
-    func clear() {
+    // Folder removal must also take effect when indexing is paused or models are absent.
+    func clear(keeping folders: [String] = []) {
         token?.cancel()
-        queue.async { [weak self] in
-            guard let self else { return }
-            do { try self.database.clear() } catch { DispatchQueue.main.async { self.settings.semanticError = error.localizedDescription } }
+        queue.async {
+            do {
+                if folders.isEmpty { try self.database.clear() }
+                else { try self.database.purge(folders: folders) }
+            } catch { DispatchQueue.main.async { self.settings.semanticError = error.localizedDescription } }
             DispatchQueue.main.async { self.refreshStats(); self.onResultsChange?(); self.request() }
         }
     }

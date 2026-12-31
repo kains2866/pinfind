@@ -62,8 +62,13 @@ public final class LocalFindExtension: ApplicationExtension {
             guard let self else { return }
             let removed = self.previousFolders.contains { !self.settings.folders.contains($0) }
             self.previousFolders = self.settings.folders
-            if removed { self.engine?.clear() }
-            self.engine?.settingsChanged(); self.semanticEngine?.settingsChanged();
+            if removed {
+                self.engine?.clear()
+                self.semanticEngine?.clear(keeping: self.settings.folders)
+            } else {
+                self.semanticEngine?.settingsChanged()
+            }
+            self.engine?.settingsChanged()
             if !self.settings.semanticEnabled || !self.settings.enabled { self.provider?.semantic?.close() }
             self.refreshOffline(); self.onSearchSourcesChange?()
         }
