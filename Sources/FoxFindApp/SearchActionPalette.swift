@@ -61,7 +61,8 @@ final class SearchActionCell: NSTableCellView {
 private final class SearchActionRow: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         Theme.accent.withAlphaComponent(Theme.dark(self) ? 0.16 : 0.18).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 3, dy: 2), xRadius: 8, yRadius: 8).fill()
+        let content = (view(atColumn: 0) as? NSView)?.frame ?? bounds
+        NSBezierPath(roundedRect: content.insetBy(dx: 3, dy: 2), xRadius: 8, yRadius: 8).fill()
     }
 }
 
@@ -125,11 +126,12 @@ final class SearchActionPalette: FlippedView, NSTableViewDataSource, NSTableView
         addSubview(surface); updateElevation()
         table.headerView = nil; table.rowHeight = 42; table.intercellSpacing = .zero; table.selectionHighlightStyle = .regular
         table.backgroundColor = .clear; table.style = .plain
-        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle; table.focusRingType = .none
+        table.columnAutoresizingStyle = .noColumnAutoresizing; table.focusRingType = .none
         table.addTableColumn(NSTableColumn(identifier: .init("action"))); table.dataSource = self; table.delegate = self
         table.target = self; table.action = #selector(activateClickedRow)
         table.canHighlight = { [weak self] row in self?.actions.indices.contains(row) == true && self?.actions[row].enabled == true }
         scroll.documentView = table; scroll.hasVerticalScroller = true; scroll.drawsBackground = false
+        (scroll.verticalScroller as? TransientResultScroller)?.thumbTint = Theme.neutral(0.50, 0.49)
         scroll.automaticallyAdjustsContentInsets = false
         [title, scroll, hint].forEach(addSubview); isHidden = true
     }
@@ -197,7 +199,9 @@ final class SearchActionPalette: FlippedView, NSTableViewDataSource, NSTableView
         layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: Theme.corner, cornerHeight: Theme.corner, transform: nil)
         title.frame = NSRect(x: 18, y: 14, width: bounds.width - 36, height: 18)
         scroll.frame = NSRect(x: 8, y: 44, width: bounds.width - 16, height: max(0, bounds.height - 82))
-        table.tableColumns.first?.width = scroll.contentSize.width
+        let clearance: CGFloat = CGFloat(actions.count) * table.rowHeight > scroll.bounds.height ? 14 : 0
+        // Insetting the scroll view also moves its overlay. Reserve space in the column instead.
+        table.tableColumns.first?.width = max(0, scroll.contentSize.width - clearance)
         hint.frame = NSRect(x: 18, y: bounds.height - 28, width: bounds.width - 36, height: 16)
     }
 }

@@ -93,6 +93,84 @@ final class FoxPolishTests: XCTestCase {
         palette.show([SearchAction(id: "new", title: "New file", run: {})], title: "New.pdf")
         XCTAssertEqual(palette.table.selectedRow, 0)
     }
+    func testActionPaletteKeepsScrollbarClearOfLastAction() throws {
+        let previous = L10n.snapshotChinese
+        defer { L10n.snapshotChinese = previous }
+        for chinese in [true, false] {
+            L10n.snapshotChinese = chinese
+            let palette = SearchActionPalette(frame: NSRect(x: 0, y: 0, width: chinese ? 350 : 390, height: 420))
+            let window = NSPanel(contentRect: palette.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.hidesOnDeactivate = false
+            window.contentView = palette
+            defer { window.close() }
+            let commands = (0..<14).map { index in
+                SearchAction(id: String(index), title: index == 13 ? L10n.local("移到废纸篓", "Move to Trash") : L10n.local("文件操作", "File Action") + " \(index + 1)", symbol: index == 13 ? "trash" : "doc", shortcut: "⌘⌫", run: { XCTFail("Scrolling should never execute a command") })
+            }
+            palette.show(commands, title: "fox-find.html"); palette.layoutSubtreeIfNeeded()
+            let scroll = palette.scroll, table = palette.table
+            let scroller = try XCTUnwrap(scroll.verticalScroller as? TransientResultScroller)
+            for dark in [false, true] {
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    guard let color = scroller.thumbColor.usingColorSpace(.sRGB) else { return XCTFail("No sRGB thumb color") }
+                    let background: CGFloat = dark ? 0.10 : 0.96
+                    let gray = color.redComponent * color.alphaComponent + background * (1 - color.alphaComponent)
+                    func luminance(_ gray: CGFloat) -> CGFloat { pow((gray + 0.055) / 1.055, 2.4) }
+                    let ratio = (luminance(max(gray, background)) + 0.05) / (luminance(min(gray, background)) + 0.05)
+                    XCTAssertGreaterThanOrEqual(ratio, 3)
+                }
+            }
+            for _ in 1..<commands.count { palette.move(1) }
+            palette.layoutSubtreeIfNeeded()
+            XCTAssertEqual(table.selectedRow, 13)
+            XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: 13)))
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: 13, makeIfNecessary: true) as? SearchActionCell)
+            let shortcut = cell.shortcutLabel.convert(cell.shortcutLabel.bounds, to: scroll)
+            let thumb = scroller.convert(scroller.thumbFrame, to: scroll)
+            XCTAssertGreaterThanOrEqual(thumb.minX - shortcut.maxX, 10)
+            XCTAssertGreaterThan(thumb.minX, cell.convert(cell.bounds, to: scroll).maxX)
+            XCTAssertGreaterThanOrEqual(scroll.bounds.maxY - thumb.maxY, 4)
+            XCTAssertEqual(scroller.doubleValue, 1, accuracy: 0.001)
+            XCTAssertFalse(scroll.fadesBottom)
+            if let folder = ProcessInfo.processInfo.environment["FOX_PALETTE_CAPTURE"], CGPreflightScreenCaptureAccess() {
+                window.ignoresMouseEvents = true; window.center(); window.orderFront(nil)
+                for dark in [false, true] {
+                    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    table.scrollRowToVisible(0); table.scrollRowToVisible(commands.count - 1)
+                    scroll.revealScrollIndicator(); window.displayIfNeeded()
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.14))
+                    let capture = Process(); capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(folder)/palette-\(chinese ? "zh" : "en")-\(dark ? "dark" : "light").png"]
+                    try capture.run(); capture.waitUntilExit(); XCTAssertEqual(capture.terminationStatus, 0)
+                }
+            }
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                             wheel1: 60, wheel2: 0, wheel3: 0))
+            scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            XCTAssertLessThan(scroller.doubleValue, 1)
+            let start = scroller.thumbFrame
+            func event(_ type: NSEvent.EventType, offset: CGFloat) throws -> NSEvent {
+                let point = scroller.convert(NSPoint(x: start.midX, y: start.midY + offset), to: nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            // Only the XCTest process receives these events, targeted at the synthetic panel.
+            let down = try event(.leftMouseDown, offset: 0)
+            let target = try XCTUnwrap(window.contentView?.hitTest(palette.convert(down.locationInWindow, from: nil)))
+            XCTAssertTrue(target === scroller)
+            let before = scroll.contentView.bounds.minY
+            NSApp.postEvent(try event(.leftMouseUp, offset: -48), atStart: true)
+            NSApp.postEvent(try event(.leftMouseDragged, offset: -48), atStart: true)
+            if window.isVisible { window.sendEvent(down) } else { target.mouseDown(with: down) }
+            XCTAssertLessThan(scroll.contentView.bounds.minY, before)
+            palette.show(Array(commands.prefix(2)), title: "short"); palette.layoutSubtreeIfNeeded()
+            XCTAssertEqual(table.selectedRow, 0)
+            XCTAssertFalse(scroll.scrollIndicatorVisible)
+        }
+    }
+
     func testDismissalSurvivesManualReplayAndRelaunch() throws {
         let suite = "FoxPolish." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

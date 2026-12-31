@@ -186,11 +186,17 @@ final class TransientResultScroller: NSScroller {
     var onDrag: ((Bool) -> Void)?
     override var isFlipped: Bool { true }
     // The native hit target stays wide. Only the painted thumb is narrow.
-    var thumbColor: NSColor { Theme.dark(enclosingScrollView ?? self) ? NSColor.white.withAlphaComponent(0.27) : NSColor.black.withAlphaComponent(0.24) }
+    var thumbTint: NSColor? { didSet { needsDisplay = true } }
+    var thumbColor: NSColor {
+        thumbTint ?? (Theme.dark(enclosingScrollView ?? self) ? NSColor.white.withAlphaComponent(0.27) : NSColor.black.withAlphaComponent(0.24))
+    }
     var thumbFrame: NSRect {
         let track = bounds.insetBy(dx: 0, dy: 4)
         let height = min(track.height, max(24, track.height * knobProportion))
-        return NSRect(x: bounds.midX - 2, y: track.minY + max(0, track.height - height) * CGFloat(doubleValue), width: 4, height: height)
+        // AppKit clips the leading edge of an unexpanded overlay even though
+        // the scroller still reports its full 17 pt hit area.
+        let x = max(bounds.midX - 2, bounds.maxX - 8)
+        return NSRect(x: x, y: track.minY + max(0, track.height - height) * CGFloat(doubleValue), width: 4, height: height)
     }
     override func rect(for part: NSScroller.Part) -> NSRect {
         if part == .knob { let thumb = thumbFrame; return NSRect(x: bounds.minX, y: thumb.minY, width: bounds.width, height: thumb.height) }
@@ -209,7 +215,11 @@ final class TransientResultScroller: NSScroller {
         super.mouseDown(with: event)
     }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        alphaValue < 0.05 ? nil : super.hitTest(point)
+        if alphaValue >= 0.05 { return super.hitTest(point) }
+        // The model opacity reaches zero before the visible fade ends.
+        guard !isHiddenOrHasHiddenAncestor, let layer, layer.animation(forKey: "opacity") != nil,
+              (layer.presentation()?.opacity ?? 0) >= 0.05, frame.contains(point) else { return nil }
+        return self
     }
 }
 
@@ -291,6 +301,7 @@ final class ResultScrollView: NSScrollView {
         let rect = contentView.bounds, documentHeight = documentView?.frame.height ?? 0
         guard rect.height > 0 else { return }
         let total = documentHeight + contentInsets.top + contentInsets.bottom
+        if scrollIndicatorVisible && total <= rect.height + 1 { hideScrollIndicator() }
         if let scroller = verticalScroller {
             let proportion = min(1, rect.height / max(1, total))
             let progress = min(1, max(0, (rect.minY + contentInsets.top) / max(1, total - rect.height)))
