@@ -10,6 +10,17 @@ final class MappedNames {
     private let length: Int
     private let mappedLength: Int
     let bytes: UnsafeMutablePointer<UInt8>
+    var isFileBacked: Bool { mappedLength > 0 }
+
+    // Large scan buffers must actually leave the process on publication. A
+    // plain free() can leave the entire old blob in the allocator's cache.
+    init?(anonymousCapacity capacity: Int) {
+        guard capacity >= Self.minimumBytes,
+              let base = mmap(nil, capacity, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0),
+              base != MAP_FAILED else { return nil }
+        self.base = base; length = capacity; mappedLength = 0
+        bytes = base.bindMemory(to: UInt8.self, capacity: capacity)
+    }
 
     static func localSnapshotSize(_ fd: Int32) -> Int? {
         var file = stat(), data = stat()
