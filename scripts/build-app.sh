@@ -9,9 +9,19 @@ OUTPUT_PATH="$PROJECT_DIR/build/$CONFIGURATION/Fox Find.app"
 BUILD_JOBS="${FOX_BUILD_JOBS:-1}"
 if ! [[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then echo 'FOX_BUILD_JOBS must be a positive integer' >&2; exit 1; fi
 bash scripts/build-llama.sh
-swift build -c "$CONFIGURATION" --jobs "$BUILD_JOBS" --product foxfind-semantic-worker
-swift build -c "$CONFIGURATION" --jobs "$BUILD_JOBS" --product FoxFind
 BINARY_DIR="$(swift build -c "$CONFIGURATION" --show-bin-path)"
+# Swift Build can run the final clang driver without SDKROOT. Its --sysroot
+# alone then records the deployment target as the SDK, enabling legacy AppKit.
+SDK_VERSION="$(xcrun --sdk "$SDKROOT" --show-sdk-version)"
+for product in foxfind-semantic-worker FoxFind; do
+  swift build -c "$CONFIGURATION" --jobs "$BUILD_JOBS" --product "$product" \
+    -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDKROOT"
+  linked_sdk="$(xcrun otool -l "$BINARY_DIR/$product" | awk '$1 == "sdk" {print $2}')"
+  if [[ "$linked_sdk" != "$SDK_VERSION" ]]; then
+    echo "$product linked with SDK $linked_sdk, expected $SDK_VERSION" >&2
+    exit 1
+  fi
+done
 mkdir -p "$(dirname "$OUTPUT_PATH")"
 STAGING_DIR="$(mktemp -d "$PROJECT_DIR/build/$CONFIGURATION/.app-staging.XXXXXX")"
 trap 'rm -rf "$STAGING_DIR"' EXIT

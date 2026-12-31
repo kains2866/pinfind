@@ -48,6 +48,12 @@ developer directory, within the current shell only. Build, package and screensho
 scripts load it automatically. This avoids mixing an Xcode compiler with a newer
 Command Line Tools SDK; it does not change the machine's `xcode-select` setting.
 
+Use the packaged app for appearance checks. `build-app.sh` passes the SDK path to
+the final Clang driver and validates `LC_BUILD_VERSION` for both executables.
+On Swift Build, a plain `swift build` can record the minimum OS as the linked SDK
+and trigger legacy AppKit controls. Check `xcrun vtool -show-build` on the app
+executable. `minos` stays at 14.0 and `sdk` should match the selected macOS SDK.
+
 ## UI design contract
 
 Read [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md) before changing or adding an
