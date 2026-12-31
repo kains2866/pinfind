@@ -1,5 +1,60 @@
 # Performance / 性能实测
 
+## Live filename results and filesystem bursts · 2026-12-31
+
+Run these Debug workloads separately on an idle Mac. Both use disposable directories,
+private test indexes and real macOS file events. The panel test uses AppKit with
+snapshot preferences. It sends no system keyboard events and opens no search result.
+
+```sh
+source scripts/swift-environment.sh
+bash scripts/build-llama.sh
+nice -n 15 env FOX_INDEX_WORKLOAD=1 swift test --jobs 1 --filter 'M7LiveTests.testLiveManifest|M7LiveTests.testSiblingTreeWorkload'
+nice -n 15 env FOX_LIVE_SEARCH=1 swift test --jobs 1 --filter InteractionStressTests.testFirstActionable
+```
+
+The [manifest test](../Tests/FoxFindCoreTests/M7LiveTests.swift) checks individual file
+paths against a list assembled independently of the scanner. The initial 11 files
+include hidden names, two identical basenames, Chinese text, decomposed Unicode,
+dependencies, an app bundle and an extensionless file. It also creates two excluded
+files. After adding 1,000 files, the test deletes 250, moves 250, renames 250 and
+moves 250 into the excluded directory. After shutdown, one file returns from the
+excluded directory and another is deleted. All four stages matched (11, 1,011,
+511 and 511 files) with zero stale, excluded, missing or duplicate paths.
+
+The separate sibling-directory test submits 1,000 subtree events together, each
+with one child. An initial before/after sample on Apple M5 measured 396/235 ms
+to apply the batch. Allocator bytes in use above the pre-apply baseline, sampled
+at the first merge and every 50 chunks, fell from 16,706,096 to 1,010,528.
+The index arrays and hash occupied 76,237 bytes and the saved index used 55,299
+bytes in both runs. Sampling misses transient peaks. These figures describe the
+fixture and cannot estimate whole-app resident memory or battery life.
+
+The [native panel workload](../Tests/FoxFindUITests/InteractionStressTests.swift)
+indexes 3,001 files. It sets the field, invokes its normal change handler, waits
+for exactly one selected online match with the expected path, then lays out,
+draws and flushes the layer transaction. It checks that Open is enabled. The
+5 ms run-loop polling interval adds measurement noise. Each group of 40 queries
+uses a different numeric suffix per sample. The first query after the initial
+scan took 32.46 ms. The scan took 287 ms in this run.
+
+| Query or change | Samples | Median (ms) | P95 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `report` + suffix | 40 | 7.13 | 7.87 | 11.27 |
+| `项目纪要` + suffix | 40 | 8.06 | 12.61 | 13.22 |
+| `xiangmujiyao` + suffix | 40 | 12.75 | 13.72 | 14.64 |
+| `xmjy` + suffix | 40 | 12.53 | 14.40 | 14.80 |
+| Rename to updated index | 20 | 13.66 | 19.48 | 19.97 |
+| Rename to updated selection, previous throttle | 20 | 1,002.88 | 1,008.76 | 1,011.21 |
+| Rename to updated selection, active query | 20 | 351.36 | 357.94 | 363.96 |
+
+Each rename starts after the preceding result becomes actionable. The active
+startup-disk query uses a 350 ms minimum notification interval. A hidden panel
+or an empty query keeps the one-second interval. A new query runs immediately.
+These tests exclude physical keystrokes, final display presentation, a full-disk
+catalog, active document extraction and the Spotlight window. The scoped `MDQuery`
+benchmark below has a different endpoint and cannot establish an interactive speed ratio.
+
 ## Compact search window · 2026-12-31
 
 Three alternating Debug runs compared `39ce193` with the compact layout on the
