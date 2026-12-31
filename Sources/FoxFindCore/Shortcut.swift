@@ -5,9 +5,10 @@ public enum Shortcut {
     public static let defaultKeyCode = UInt32(kVK_ANSI_L)
     public static let defaultModifiers = UInt32(cmdKey | shiftKey)
 
-    public static func symbols(keyCode: UInt32, modifiers: UInt32) -> String {
+    public static func symbols(keyCode: UInt32, modifiers: UInt32, space: String? = nil) -> String {
         let prefix = [(controlKey, "⌃"), (optionKey, "⌥"), (shiftKey, "⇧"), (cmdKey, "⌘")]
             .filter { modifiers & UInt32($0.0) != 0 }.map { $0.1 }.joined()
+        if keyCode == UInt32(kVK_Space), let space { return prefix.isEmpty ? space : prefix + " " + space }
         return prefix + keyName(keyCode)
     }
     public static func keyName(_ code: UInt32) -> String {

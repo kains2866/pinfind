@@ -216,8 +216,9 @@ final class AppearanceLayoutTests: XCTestCase {
         search.text = "看看"; var cleared = false; search.onChange = { cleared = search.text.isEmpty }
         search.clear.performClick(nil); XCTAssertTrue(cleared)
         let controller = SearchViewController(snapshot: true); _ = controller.view
-        var settingsOpened = false; controller.onSettings = { settingsOpened = true }; controller.footer.settings.performClick(nil)
-        XCTAssertTrue(settingsOpened)
+        var destination: SettingsPage?
+        controller.onSettings = { destination = $0 }; controller.footer.settings.performClick(nil)
+        XCTAssertEqual(destination, .general)
     }
 }
 

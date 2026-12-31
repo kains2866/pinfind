@@ -63,8 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         appExtension?.attachExternalDrives(externalDrives)
         externalDrives.start()
         panel.searchController.aiTopics = aiTopics; aiTopics.start()
-        appExtension?.start(chinese: L10n.chinese, showSettings: { [weak self] in self?.presentSettings() })
-        panel.searchController.onSettings = { [weak self] in self?.showSettings() }
+        appExtension?.start(chinese: L10n.chinese, showSettings: { [weak self] in self?.presentSettings(.content) })
+        panel.searchController.onSettings = { [weak self] page in self?.presentSettings(page) }
         panel.searchController.guide = guide
         guide.onPrimary = { [weak self] in self?.performGuideAction() }
         guide.observeContent(appExtension)
@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return hotKey != nil
     }
     @objc func showSettings() { presentSettings() }
-    private func presentSettings() {
+    private func presentSettings(_ page: SettingsPage = .general) {
         panel.hide(source: .settings)
         NSApp.activate(ignoringOtherApps: true)
         if settingsController == nil {
@@ -221,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.guide.dismiss()
             }
         }
-        settingsController?.present()
+        settingsController?.present(page: page)
     }
     @objc private func replayGuide() {
         if welcomeState?.isShowing == true { finishWelcome() }
@@ -234,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .search: guide.returnToLiveStep(); panel.searchController.searchField.focus()
         case .result: panel.searchController.performGuideResultAction()
         case .contentOffer, .contentSearch:
-            guide.send(.configureContent); presentSettings()
+            guide.send(.configureContent); presentSettings(.content)
         case .contentSetup:
             if guide.content.searchable { returnFromGuideSettings(content: true) }
             else if guide.content.folders > 0 && (!guide.content.enabled || guide.content.paused) { appExtension?.resumeContentIndexing() }

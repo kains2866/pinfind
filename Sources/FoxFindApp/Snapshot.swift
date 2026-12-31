@@ -10,7 +10,7 @@ enum SnapshotError: Error, CustomStringConvertible {
 #if DEBUG
 enum Snapshot {
     static func run(_ arguments: [String], appExtension: ApplicationExtension? = nil, externalDrives: ExternalDriveCatalog = ExternalDriveCatalog()) throws {
-        let allowed = Set(["--snapshot", "--state", "--query", "--filter", "--sort", "--select", "--appearance", "--db", "--settings-scroll", "--settings-glass", "--language", "--coverage", "--update-notes", "--update-scroll", "--mode", "--scope", "--favorite-row", "--grid", "--media", "--tag", "--apps", "--shortcuts", "--guide", "--guide-content", "--inline-preview", "--scroll"])
+        let allowed = Set(["--snapshot", "--state", "--query", "--filter", "--sort", "--select", "--appearance", "--db", "--settings-page", "--settings-scroll", "--settings-glass", "--language", "--coverage", "--update-notes", "--update-scroll", "--mode", "--scope", "--favorite-row", "--grid", "--media", "--tag", "--apps", "--shortcuts", "--guide", "--guide-content", "--inline-preview", "--scroll"])
         var values: [String: String] = [:], i = 0, granted = false
         while i < arguments.count {
             if arguments[i] == "--granted" { granted = true; i += 1; continue }
@@ -149,6 +149,10 @@ enum Snapshot {
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
             let model = SettingsModel(snapshotStore: store, snapshot: true, languageDefaults: defaults, preferences: defaults)
+            let sampleRoot = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+            model.aiTopics = AITopicManager(defaults: defaults, url: sampleRoot.appendingPathComponent("chats.sqlite"),
+                                            locations: .init(home: sampleRoot), detectProviders: { [] })
+            model.keyCode = 49; model.modifiers = HotKey.carbonModifiers(.option)
             model.appearancePreferences.select(appearance == "dark" ? .dark : .light)
             if let value = values["--settings-glass"] {
                 guard let percent = Int(value), (0...100).contains(percent) else { throw SnapshotError.failed("Invalid glass percentage") }
@@ -157,8 +161,13 @@ enum Snapshot {
                 model.previewGlass = true
             }
             if values["--coverage"] == "sample" { model.expandedCoverage = ["noAccess", "scope"] }
-            let controller = SettingsWindowController(model: model, appExtension: appExtension, externalDrives: externalDrives, guide: guide)
+            let controller = SettingsWindowController(model: model, appExtension: appExtension, externalDrives: externalDrives,
+                                                      guide: guide ?? GuideModel(defaults: guideDefaults, returningUser: true))
             guard let window = controller.window, let view = window.contentView else { throw SnapshotError.failed("Cannot create settings view") }
+            if let raw = values["--settings-page"] {
+                guard let page = SettingsPage(rawValue: raw), model.pages.contains(page) else { throw SnapshotError.failed("Invalid settings page") }
+                model.selectPage(page, in: window)
+            } else if values["--coverage"] == "sample" { model.selectPage(.index, in: window) }
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             if showSettings {
                 window.center(); app.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)

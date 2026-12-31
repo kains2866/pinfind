@@ -24,6 +24,8 @@ final class M4Tests: XCTestCase {
         }
         XCTAssertEqual(Shortcut.keyEquivalent(UInt32(kVK_F1)), "\u{f704}")
         XCTAssertEqual(Shortcut.keyEquivalent(UInt32(kVK_Space)), " ")
+        XCTAssertEqual(Shortcut.symbols(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey), space: "空格"), "⌥ 空格")
+        XCTAssertEqual(Shortcut.symbols(keyCode: UInt32(kVK_Space), modifiers: 0, space: "Space"), "Space")
         XCTAssertEqual(Shortcut.keyEquivalent(UInt32(kVK_Return)), "\r")
         XCTAssertEqual(Shortcut.keyEquivalent(UInt32(kVK_Home)), "\u{f729}")
         XCTAssertEqual(Shortcut.keyEquivalent(UInt32(kVK_ForwardDelete)), "\u{f728}")

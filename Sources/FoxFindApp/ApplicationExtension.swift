@@ -52,6 +52,7 @@ public protocol ApplicationExtension: AnyObject {
     func languageDidChange(chinese: Bool)
     func handle(_ url: URL)
     func settingsSection(window: @escaping () -> NSWindow?) -> AnyView
+    var offlineDriveSettings: AnyView? { get }
     var contentGuideStatus: ContentGuideStatus? { get }
     var contentGuideUpdates: AnyPublisher<ContentGuideStatus, Never> { get }
     func chooseContentFolder(in window: NSWindow)
@@ -61,6 +62,7 @@ public protocol ApplicationExtension: AnyObject {
 public extension ApplicationExtension {
     func handleLaunch(arguments: [String]) -> Int32? { nil }
     func attachExternalDrives(_ catalog: ExternalDriveCatalogReading) { }
+    var offlineDriveSettings: AnyView? { nil }
     var settingsMenuItem: ApplicationMenuItem? { nil }
     var onSettingsMenuItemChange: (() -> Void)? { get { nil } set { } }
     var supplementarySearchProvider: SupplementarySearchProvider? { nil }

@@ -60,5 +60,11 @@ final class SettingsAppearanceTests: XCTestCase {
         content.layoutSubtreeIfNeeded()
         XCTAssertEqual(window.frame.size, NSSize(width: 540, height: 628))
         XCTAssertEqual(content.bounds.size, window.frame.size)
+        XCTAssertEqual(controller.model.pages, [.general, .index, .scope, .drives, .about])
+        for missing in [SettingsPage.content, .chats] {
+            controller.model.selectPage(.about, in: window)
+            controller.model.selectPage(missing, in: window)
+            XCTAssertEqual(controller.model.page, .general)
+        }
     }
 }

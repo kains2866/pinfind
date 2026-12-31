@@ -45,7 +45,7 @@ final class WorkflowDemo: NSObject, NSApplicationDelegate {
         // name makes live results look stale and schedules endless refreshes.
         controller.additionalSources = { [SearchSource(id: "startup", displayName: "", isOnline: true, store: store)] }
         try controller.prepareSnapshot(state: "results", query: "Studio", options: .init(), store: store, selection: 0)
-        controller.onSettings = { [weak self] in self?.showConversation() }
+        controller.onSettings = { [weak self] _ in self?.showConversation() }
         // This regular, standalone preview must stay visible when the operator
         // switches back to the validation tools. Keep explicit Escape dismissal.
         panel.level = .normal

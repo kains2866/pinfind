@@ -18,7 +18,8 @@ struct AITopicSettings: View {
             } else if manager.failed {
                 Button(text("action.retry")) { manager.requestRefresh(immediate: true) }
             } else {
-                Text(text("topicsDone", String(manager.count)) + " · " + text("topicsSize", ByteCountFormatter.string(fromByteCount: manager.diskBytes, countStyle: .file)))
+                let size = manager.diskBytes == 0 ? "0 KB" : ByteCountFormatter.string(fromByteCount: manager.diskBytes, countStyle: .file)
+                Text(text("topicsDone", String(manager.count)) + " · " + text("topicsSize", size))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Text(L10n.local("支持这台 Mac 上的本地记录。普通网页聊天记录不在搜索范围内。", "Searches records stored on this Mac. Browser-only chat histories are not included."))

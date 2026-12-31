@@ -58,7 +58,7 @@ struct WelcomeContent: View {
                 ForEach(modifierKeys.filter { model.modifiers & UInt32($0.0) != 0 }, id: \.0) { key in
                     WelcomeKeycap(text: key.1, held: model.held.contains(key.2))
                 }
-                WelcomeKeycap(text: Shortcut.keyName(model.keyCode), held: false)
+                WelcomeKeycap(text: Shortcut.symbols(keyCode: model.keyCode, modifiers: 0, space: L10n.text("hint.space")), held: false)
             }.padding(.top, 22)
             Button(L10n.text("welcome.changeHotkey")) { model.onSettings?() }
                 .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color(nsColor: .controlAccentColor)).padding(.top, 10)

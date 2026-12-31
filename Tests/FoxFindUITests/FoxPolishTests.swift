@@ -413,6 +413,8 @@ final class FoxPolishTests: XCTestCase {
         let controller = SettingsWindowController(model: SettingsModel(snapshot: true))
         let window = try XCTUnwrap(controller.window)
         defer { window.close() }
+        controller.model.excludedPaths = (1...20).map { "/Projects/Excluded/\($0)" }
+        controller.model.selectPage(.scope, in: window)
         window.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         func scrollViews(_ view: NSView) -> [NSScrollView] {

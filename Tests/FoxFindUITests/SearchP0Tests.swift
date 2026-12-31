@@ -229,8 +229,8 @@ final class SearchP0Tests: XCTestCase {
         waitUntil { c.results.result?.total == 0 }
         let empty = try XCTUnwrap(c.view.subviews.compactMap { $0 as? StateView }.first { $0.state == .empty })
         XCTAssertEqual(empty.assistance?.title, "No folders")
-        var settingsOpened = false; c.onSettings = { settingsOpened = true }
-        empty.assistanceButton.performClick(nil); XCTAssertTrue(settingsOpened)
+        var destination: SettingsPage?; c.onSettings = { destination = $0 }
+        empty.assistanceButton.performClick(nil); XCTAssertEqual(destination, .content)
         XCTAssertTrue(c.makeMoreMenu().items.contains { $0.title == L10n.text("semantic.choose") })
         c.toolsBar.mode = .names; c.startSearch()
         waitUntil { empty.assistance == nil }

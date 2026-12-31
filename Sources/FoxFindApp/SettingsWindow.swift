@@ -6,6 +6,23 @@ import FoxFindCore
 
 final class SettingsModel: ObservableObject {
     let appearancePreferences: AppearancePreferences
+    @Published private(set) var page: SettingsPage = .general
+    private(set) var pages = [SettingsPage]()
+    fileprivate func configurePages(hasContent: Bool) {
+        pages = SettingsPage.allCases.filter { ($0 != .content || hasContent) && ($0 != .chats || aiTopics != nil) }
+        if !pages.contains(page) { page = .general }
+    }
+    func selectPage(_ destination: SettingsPage, in window: NSWindow?) {
+        let next = pages.contains(destination) ? destination : .general
+        guard next != page, let window, window.attachedSheet == nil else { return }
+        // Commit field editors before SwiftUI removes their controls.
+        if let responder = window.firstResponder, responder is NSTextView || recording {
+            guard window.makeFirstResponder(nil) else { return }
+        }
+        cancelRecording()
+        if next != .content, let guide = (window as? SettingsWindow)?.guide, guide.step == .contentSetup { guide.dismiss() }
+        page = next
+    }
     @Published private(set) var language: AppLanguage
     @Published var launchAtLogin: Bool
     private var languageObserver: NSObjectProtocol?
@@ -236,8 +253,38 @@ final class SettingsModel: ObservableObject {
     }
 }
 
+private struct SettingsValueControl: ViewModifier {
+    @State private var hovered = false
+    let symbol: String
+    var recording = false
+    static func style(_ button: NSButton) {
+        button.controlSize = .regular; button.font = .systemFont(ofSize: 13)
+        button.bezelStyle = .push; button.isBordered = false
+        button.alignment = .center
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Surface.controlRadius, style: .continuous)
+        content.frame(width: 164, height: 28)
+            .background(Color(nsColor: Theme.Control.secondary), in: shape)
+            .background(Color.primary.opacity(hovered ? 0.05 : 0), in: shape)
+            .overlay { if recording { shape.strokeBorder(Color.accentColor, lineWidth: 1).allowsHitTesting(false) } }
+            .overlay(alignment: .trailing) {
+                if !recording {
+                    Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+                        .padding(.trailing, 12).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .onHover { hovered = $0 }
+    }
+}
+
 private struct LanguagePicker: NSViewRepresentable {
     @ObservedObject var model: SettingsModel
+    private final class Popup: NSPopUpButton {
+        // The shared background supplies the bezel. Keep AppKit's bezel margins out of the hit area.
+        override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+    }
     final class Coordinator: NSObject {
         let model: SettingsModel
         init(_ model: SettingsModel) { self.model = model }
@@ -248,8 +295,9 @@ private struct LanguagePicker: NSViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator(model) }
     func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame: .zero, pullsDown: false)
-        button.controlSize = .regular; button.font = .systemFont(ofSize: 13)
+        let button = Popup(frame: .zero, pullsDown: false)
+        SettingsValueControl.style(button)
+        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         button.target = context.coordinator; button.action = #selector(Coordinator.selected(_:))
         button.setAccessibilityIdentifier("settings.language")
         return button
@@ -257,7 +305,6 @@ private struct LanguagePicker: NSViewRepresentable {
     func updateNSView(_ button: NSPopUpButton, context: Context) {
         let titles = AppLanguage.allCases.map(\.title)
         if button.itemTitles != titles { button.removeAllItems(); button.addItems(withTitles: titles) }
-        for item in button.itemArray { item.image = Theme.symbol("globe", size: 14, weight: .regular) }
         button.selectItem(at: AppLanguage.allCases.firstIndex(of: model.language)!)
         button.setAccessibilityLabel(L10n.text("settings.language"))
     }
@@ -298,19 +345,51 @@ private struct SettingsForm: View {
     var appExtension: ApplicationExtension?
     var externalDrives: ExternalDriveCatalog
     var window: () -> NSWindow?
-    var focusContent = false
+    var guideHeader: GuideSettingsHeader?
     var onReplayGuide: (() -> Void)?
     var body: some View {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 24) {
-            if !focusContent { AppearanceSettingsView(model: model.appearancePreferences).id(model.language) }
-            if let appExtension { appExtension.settingsSection(window: window) }
-            if let topics = model.aiTopics { SettingsGroup(L10n.text("topicsTitle")) { AITopicSettings(manager: topics) } }
-            SettingsGroup(L10n.text("settings.general")) {
-                if let onReplayGuide { Button(L10n.text("guide.menu"), action: onReplayGuide) }
+        VStack(spacing: 0) {
+            SettingsNavigation(model: model).frame(width: 540 - 2 * Theme.Space.page, height: 32)
+                .padding(.bottom, 4)
+            ScrollView {
+                if model.page == .content { guideHeader }
+                VStack(alignment: .leading, spacing: Theme.Space.group) {
+                    switch model.page {
+                    case .general: general
+                    case .index: index
+                    case .scope: scope
+                    case .content: appExtension?.settingsSection(window: window)
+                    case .drives:
+                        SettingsGroup(L10n.text("drivesTitle")) {
+                            ExternalDriveSettings(catalog: externalDrives, chinese: L10n.chinese, window: window)
+                        }
+                        appExtension?.offlineDriveSettings
+                    case .chats:
+                        if let topics = model.aiTopics { SettingsGroup(L10n.text("topicsTitle")) { AITopicSettings(manager: topics) } }
+                    case .about: SettingsGroup(L10n.text("about.title")) { AboutSettingsView().id(model.language) }
+                    }
+                }
+                .padding(.horizontal, Theme.Space.page).padding(.top, 12).padding(.bottom, 24)
+                .background(SettingsScrollStyling())
+            }
+            // Entering the guide on an already scrolled Content page must reveal its first step.
+            .id(guideHeader != nil ? "contentSetup" : model.page.rawValue)
+            .scrollContentBackground(.hidden).toggleStyle(SettingsToggleStyle()).settingsButtons()
+        }.frame(width: 540)
+    }
+    @ViewBuilder private var general: some View {
+            AppearanceSettingsView(model: model.appearancePreferences).id(model.language)
+            SettingsGroup {
                 HStack {
                     SettingsOptionLabel(L10n.text("settings.language"), symbol: "globe"); Spacer()
-                    LanguagePicker(model: model).frame(width: 156, height: 28)
+                    LanguagePicker(model: model).modifier(SettingsValueControl(symbol: "chevron.up.chevron.down"))
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        SettingsOptionLabel(L10n.text("settings.shortcut"), symbol: "keyboard"); Spacer()
+                        ShortcutRecorder(model: model).modifier(SettingsValueControl(symbol: "pencil", recording: model.recording))
+                    }
+                    if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)) {
@@ -318,13 +397,8 @@ private struct SettingsForm: View {
                     }
                     if let error = model.loginError { hint(error).foregroundStyle(.red) }
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        SettingsOptionLabel(L10n.text("settings.shortcut"), symbol: "keyboard"); Spacer()
-                        ShortcutRecorder(model: model).frame(width: 120, height: 28)
-                    }
-                    if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
-                }
+            }
+            SettingsGroup {
                 Toggle(isOn: Binding(get: { model.pinyinEnabled }, set: model.setPinyin)) {
                     SettingsOptionLabel(L10n.text("settings.pinyin"), symbol: "character.phonetic", note: L10n.text("settings.pinyinHint"))
                 }
@@ -332,6 +406,9 @@ private struct SettingsForm: View {
                     SettingsOptionLabel(L10n.text("settings.previewSpace"), symbol: "eye", note: L10n.text("settings.previewSpaceHint"))
                 }
             }
+            if let onReplayGuide { Button(L10n.text("guide.menu"), action: onReplayGuide) }
+    }
+    private var index: some View {
             SettingsGroup(L10n.text("settings.index")) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
@@ -343,7 +420,9 @@ private struct SettingsForm: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.text("coverage.title")).font(.subheadline).foregroundStyle(.secondary)
+                    if model.coverage.buckets.values.contains(where: { $0.count > 0 }) {
+                        Text(L10n.text("coverage.title")).font(.subheadline).foregroundStyle(.secondary)
+                    }
                     coverageRow("noAccess", bucket: model.coverage[.noAccess])
                     if model.coverage.scopeCount > 0 {
                         DisclosureGroup(isExpanded: coverageBinding("scope")) {
@@ -377,6 +456,8 @@ private struct SettingsForm: View {
                 Button(L10n.text(model.rebuilding ? "settings.rebuilding" : "settings.rebuild"), action: model.rebuild)
                     .disabled(model.rebuilding || model.manager == nil)
             }
+    }
+    @ViewBuilder private var scope: some View {
             SettingsGroup {
                 scopeRow("dependency", symbol: "chevron.left.forwardslash.chevron.right", key: "indexDependencyDirs", enabled: model.indexDependencyDirs)
                 scopeRow("packages", symbol: "shippingbox", key: "indexPackageContents", enabled: model.indexPackageContents)
@@ -384,34 +465,31 @@ private struct SettingsForm: View {
                 scopeRow("system", symbol: "gearshape", key: "indexSystemDirs", enabled: model.indexSystemDirs)
             } header: { Text(L10n.text("settings.scope")) }
               footer: { hint(L10n.text("settings.scopeHint")) }
-            SettingsGroup(L10n.text("drivesTitle")) {
-                ExternalDriveSettings(catalog: externalDrives, chinese: L10n.chinese, window: window)
-            }
             SettingsGroup {
-                if model.excludedPaths.isEmpty { Text(L10n.text("settings.noExcluded")).foregroundStyle(.secondary) }
+                HStack {
+                    SettingsOptionLabel(L10n.text("settings.excludedTypes"), symbol: "doc.badge.ellipsis")
+                    Spacer()
+                    ExcludedExtensionsInput(model: model).frame(width: 232, height: 28)
+                        .padding(.horizontal, 10)
+                        .background(Color(nsColor: Theme.Control.secondary), in: RoundedRectangle(cornerRadius: Theme.Surface.controlRadius))
+                        .help(L10n.text("settings.excludedTypesHint"))
+                }
+                HStack {
+                    SettingsOptionLabel(L10n.text("settings.excluded"), symbol: "folder.badge.minus")
+                    Spacer()
+                    Button(L10n.text("settings.addFolder")) { model.addFolders(in: window()) }
+                }
                 ForEach(model.excludedPaths, id: \.self) { path in
                     HStack {
                         Text(Presentation.abbreviate(path: path, home: NSHomeDirectory())).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button { model.removeFolder(path) } label: { Image(systemName: "minus.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .accessibilityLabel(L10n.local("移除 ", "Remove ") + path)
                     }
                 }
-                Button(L10n.text("settings.addFolder")) { model.addFolders(in: window()) }
-            } header: { Text(L10n.text("settings.excluded")) }
-              footer: { hint(L10n.text("settings.excludedHint")) }
-            SettingsGroup {
-                ExcludedExtensionsInput(model: model).frame(height: 28)
-            } header: { Text(L10n.text("settings.excludedTypes")) }
-              footer: { hint(L10n.text("settings.excludedTypesHint")) }
-            SettingsGroup(L10n.text("about.title")) { AboutSettingsView().id(model.language) }
-        }
-          .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 24)
-          .background(SettingsScrollStyling())
-        }
-        .scrollContentBackground(.hidden).toggleStyle(SettingsToggleStyle()).settingsButtons()
-        .frame(width: 540)
-
+            } header: { Text(L10n.local("排除项", "Exclusions")) }
+              footer: { hint(L10n.local("用空格分隔扩展名。更改排除项会重建索引，排除的文件和文件夹不会出现在搜索结果中。", "Separate extensions with spaces. Changing exclusions rebuilds the index and removes excluded files and folders from results.")) }
     }
     private func coverageBinding(_ key: String) -> Binding<Bool> {
         Binding(get: { model.expandedCoverage.contains(key) }, set: { if $0 { model.expandedCoverage.insert(key) } else { model.expandedCoverage.remove(key) } })
@@ -450,8 +528,10 @@ private struct ShortcutRecorder: NSViewRepresentable {
     }
     func updateNSView(_ button: RecorderButton, context: Context) {
         button.recording = model.recording
-        button.title = model.recording ? L10n.text("settings.record") : Shortcut.symbols(keyCode: model.keyCode, modifiers: model.modifiers)
-        button.needsDisplay = true
+        button.title = model.recording ? L10n.text("settings.record") : Shortcut.symbols(keyCode: model.keyCode, modifiers: model.modifiers, space: L10n.text("hint.space"))
+        button.setAccessibilityLabel(L10n.text("settings.shortcut"))
+        button.setAccessibilityValue(button.title)
+        button.contentTintColor = model.recording ? .controlAccentColor : .labelColor
     }
 }
 
@@ -459,31 +539,20 @@ private final class RecorderButton: NSButton {
     var recording = false
     var onBegin: (() -> Void)?, onCancel: (() -> Void)?
     init() {
-        super.init(frame: .zero); isBordered = false
-        font = .systemFont(ofSize: 12.5, weight: .medium)
+        super.init(frame: .zero)
+        SettingsValueControl.style(self)
+        setAccessibilityIdentifier("settings.shortcut")
         setButtonType(.momentaryPushIn)
         target = self; action = #selector(begin)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override var acceptsFirstResponder: Bool { true }
-    @objc private func begin() { window?.makeFirstResponder(self); onBegin?() }
-    override func mouseDown(with event: NSEvent) { begin() }
+    @objc private func begin() {
+        if recording { onCancel?() }
+        else if window?.makeFirstResponder(self) == true { onBegin?() }
+    }
     override func keyDown(with event: NSEvent) { if event.keyCode == 49 || event.keyCode == 36 { begin() } else { super.keyDown(with: event) } }
     override func resignFirstResponder() -> Bool { onCancel?(); return super.resignFirstResponder() }
-    override func draw(_ dirtyRect: NSRect) {
-        let radius = Theme.Surface.controlRadius
-        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        Theme.Control.secondary.setFill(); path.fill()
-        if recording {
-            let pixel = 1 / (window?.backingScaleFactor ?? 2)
-            Theme.accent.setStroke()
-            let border = NSBezierPath(roundedRect: bounds.insetBy(dx: pixel / 2, dy: pixel / 2), xRadius: radius, yRadius: radius)
-            border.lineWidth = pixel; border.stroke()
-        }
-        let attributes: [NSAttributedString.Key: Any] = [.font: font!, .foregroundColor: NSColor.labelColor]
-        let size = (title as NSString).size(withAttributes: attributes)
-        (title as NSString).draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attributes)
-    }
 }
 
 private struct GuidedSettingsContent: View {
@@ -496,11 +565,9 @@ private struct GuidedSettingsContent: View {
     var returnToSearch: () -> Void
     var replay: () -> Void
     var body: some View {
-        VStack(spacing: 0) {
-            GuideSettingsHeader(model: guide, primary: primary, returnToSearch: returnToSearch)
-            SettingsForm(model: model, appExtension: appExtension, externalDrives: externalDrives, window: window,
-                         focusContent: guide.step == .contentSetup, onReplayGuide: replay)
-        }.frame(width: 540)
+        SettingsForm(model: model, appExtension: appExtension, externalDrives: externalDrives, window: window,
+                     guideHeader: guide.step == .contentSetup ? GuideSettingsHeader(model: guide, primary: primary, returnToSearch: returnToSearch) : nil,
+                     onReplayGuide: replay)
     }
 }
 
@@ -564,6 +631,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         let window = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: model.contentHeight), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window.settingsModel = model; window.guide = guide
+        model.configurePages(hasContent: appExtension != nil)
+        if guide?.step == .contentSetup { model.selectPage(.content, in: window) }
         window.isOpaque = false; window.backgroundColor = .clear
         window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
         // The unified title bar aligns the native window controls with our 52 pt header.
@@ -593,8 +662,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         resizeToContent()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func present() {
+    func present(page: SettingsPage = .general) {
         guard let window else { return }
+        model.selectPage(page, in: window)
         if !window.isVisible { model.startRefreshing(); resizeToContent(); window.center() }
         window.makeKeyAndOrderFront(nil)
     }

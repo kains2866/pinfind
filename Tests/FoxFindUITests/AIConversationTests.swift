@@ -299,6 +299,10 @@ final class AIConversationTests: XCTestCase {
         eventually { c.conversations.topics.count == 1 }
         manager.setProviderEnabled(.codex, enabled: false)
         eventually { c.conversations.topics.isEmpty }
+        var destination: SettingsPage?
+        c.onSettings = { destination = $0 }
+        try XCTUnwrap(c.makeActions().first { $0.id == "topicSources" }).run()
+        XCTAssertEqual(destination, .chats)
     }
     func testClearingCacheLeavesSourceUntouchedAndStaysDisabled() throws {
         let (root, defaults) = try fixture(), url = root.appendingPathComponent("index.sqlite")

@@ -175,6 +175,7 @@ extension M26UITests {
         let window = try XCTUnwrap(controller.window)
         defer { window.close() }
         // Exercise the hosted form itself. SwiftUI owns the hosting view's children.
+        model.selectPage(.scope, in: window)
         let content = try XCTUnwrap(window.contentView)
         content.layoutSubtreeIfNeeded()
         func excludedField(in node: NSView) -> ExcludedExtensionsField? {
@@ -200,7 +201,8 @@ extension M26UITests {
         XCTAssertEqual(editor.string, "log js css")
         editor.insertText(" .INC", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
         XCTAssertEqual(defaults.stringArray(forKey: "excludedExtensions"), ["log", "js", "css"])
-        XCTAssertTrue(window.makeFirstResponder(nil))
+        model.selectPage(.general, in: window)
+        XCTAssertEqual(model.page, .general)
         XCTAssertEqual(field.stringValue, "log js css inc")
         XCTAssertEqual(defaults.stringArray(forKey: "excludedExtensions"), ["log", "js", "css", "inc"])
         let old = L10n.snapshotChinese; defer { L10n.snapshotChinese = old }

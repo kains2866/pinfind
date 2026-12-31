@@ -168,8 +168,21 @@ public final class LocalFindExtension: ApplicationExtension {
         }
         onSearchSourcesChange?()
     }
+    public var offlineDriveSettings: AnyView? { AnyView(OfflineDriveSettings(model: settings)) }
     public func settingsSection(window: @escaping () -> NSWindow?) -> AnyView {
         AnyView(ContentSettingsView(model: settings, semanticModels: semanticModels, rebuildSemantic: { [weak self] in self?.semanticEngine?.clear() }, rebuild: { [weak self] in self?.engine?.clear() }, retry: { [weak self] in self?.engine?.retryIncomplete() }, diagnostics: { [weak self] completion in self?.engine?.loadDiagnostics(completion) }, window: window))
+    }
+}
+
+private struct OfflineDriveSettings: View {
+    @ObservedObject var model: ContentSettings
+    var body: some View {
+        SettingsGroup {
+            Toggle(isOn: $model.offline) {
+                SettingsOptionLabel(model.text("拔出磁盘后保留目录搜索", "Search saved catalogs after disconnecting drives"), symbol: "externaldrive.badge.checkmark",
+                    note: model.text("连接时先建立目录，正文仅索引所选文件夹。离线结果会标明磁盘，重新连接后可打开。", "Index the drive while connected. Content search covers selected folders. Offline results show the drive name. Reconnect to open files."))
+            }
+        }
     }
 }
 
@@ -304,11 +317,6 @@ private struct ContentSettingsView: View {
             Text(model.text("每个文件最多 64 MB、200 万字。PDF 最多 5000 页，其中最多 20 页使用 OCR。跳过未下载的云端文件和已排除的位置。", "Up to 64 MB and 2 million characters per file. PDFs allow 5,000 pages, including up to 20 OCR pages. Undownloaded cloud files and excluded locations are skipped."))
                 .font(.caption).foregroundStyle(.secondary)
             SemanticSettingsSection(model: model, models: semanticModels, rebuild: rebuildSemantic, chooseFolder: chooseFolder)
-            Divider()
-            Toggle(isOn: $model.offline) {
-                SettingsOptionLabel(model.text("拔出磁盘后保留目录搜索", "Search saved catalogs after disconnecting drives"), symbol: "externaldrive.badge.checkmark",
-                    note: model.text("连接时先建立目录，正文仅索引所选文件夹。离线结果会标明磁盘，重新连接后可打开。", "Index the drive while connected. Content search covers selected folders. Offline results show the drive name. Reconnect to open files."))
-            }
         }
         .sheet(isPresented: $showIssues) {
             VStack(alignment: .leading, spacing: 12) {

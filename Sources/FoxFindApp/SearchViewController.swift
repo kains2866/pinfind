@@ -174,7 +174,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         else { refreshSearch() }
     }
     var hidePanel: (() -> Void)?
-    var onSettings: (() -> Void)?
+    var onSettings: ((SettingsPage) -> Void)?
     var guide: GuideModel? {
         didSet {
             guide?.onChange = { [weak self] in self?.refreshGuide() }
@@ -248,7 +248,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         inlinePreview.isHidden = true; inlinePreview.allowsLoading = false
         inlinePreview.onActions = { [weak self] in self?.showActions() }
         inlinePreview.onOpenPage = { [weak self] in self?.previewText() }
-        conversations.onSettings = { [weak self] in self?.onSettings?() }
+        conversations.onSettings = { [weak self] in self?.onSettings?(.chats) }
         conversations.onOpen = { [weak self] in self?.openConversation() }
         conversations.onActions = { [weak self] in self?.showActions() }
         conversations.onSelect = { [weak self] in self?.setBrowsing(true) }
@@ -375,12 +375,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             return QuickLook.Revision(size: item.size, modified: item.modified)
         }
         quickLook.onKey = { [weak self] event in self?.handleKey(event) ?? false }
-        footer.onSettings = { [weak self] in self?.onSettings?() }
+        footer.onSettings = { [weak self] in self?.onSettings?(.general) }
         empty.onAssistance = { [weak self] in
             guard let self else { return }
             if self.results.result?.refinementPaused == true { self.continueRefinement() }
             else if self.empty.assistance?.actionTitle == L10n.text("tools.clearConditions") { self.clearSearchConditions() }
-            else { self.onSettings?() }
+            else { self.onSettings?(.content) }
         }
         languageObserver = NotificationCenter.default.addObserver(forName: L10n.changed, object: nil, queue: .main) { [weak self] _ in self?.localize() }
         setState(.idle)
@@ -1083,7 +1083,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if searchField.input.currentEditor()?.selectedRange.length ?? 0 > 0 { return false }
             copyPath(); return true
         case "w": hidePanel?(); return true
-        case ",": onSettings?(); return true
+        case ",": onSettings?(.general); return true
         case "1"..."9": filters.select((Int(key) ?? 1) - 1); return true
         default: return false
         }
@@ -1568,7 +1568,7 @@ extension SearchViewController {
             values.append(SearchAction(id: id, title: L10n.text("workspace." + id), symbol: symbol, group: .search, run: run))
         }
         if supplementaryProvider != nil {
-            values.append(SearchAction(id: "contentFolders", title: L10n.text("semantic.coverage"), symbol: "folder.badge.gearshape", group: .search) { [weak self] in self?.onSettings?() })
+            values.append(SearchAction(id: "contentFolders", title: L10n.text("semantic.coverage"), symbol: "folder.badge.gearshape", group: .search) { [weak self] in self?.onSettings?(.content) })
         }
         return values
     }
@@ -1934,13 +1934,13 @@ extension SearchViewController {
         }
         return L10n.text(results.selectedItem?.detail == nil ? "tools.fileContents" : "tools.previewText")
     }
-    @objc private func openSemanticSettings() { onSettings?() }
+    @objc private func openSemanticSettings() { onSettings?(.content) }
     @objc private func similarSelectedImage() {
         guard isSimilarityImageSelected, let path = results.selectedItem?.path else { return }
         findSimilar(path: path)
     }
     func findSimilar(path: String) {
-        if let status = supplementaryProvider?.semanticStatus, !status.canSearch { onSettings?(); return }
+        if let status = supplementaryProvider?.semanticStatus, !status.canSearch { onSettings?(.content); return }
         if similarityPreviousOptions == nil { similarityPreviousOptions = filters.options }
         similarityPath = path; setBrowsing(false); naturalPlan = nil; adoptedConditions = []
         searchField.text = L10n.text("semantic.reference", URL(fileURLWithPath:path).lastPathComponent)
@@ -1948,7 +1948,7 @@ extension SearchViewController {
         startSearch(); searchField.focus()
     }
     @objc private func chooseSimilarityImage() {
-        if let status = supplementaryProvider?.semanticStatus, !status.canSearch { onSettings?(); return }
+        if let status = supplementaryProvider?.semanticStatus, !status.canSearch { onSettings?(.content); return }
         guard let window = view.window else { return }
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = false
         panel.message = L10n.text("semantic.chooseHelp")
@@ -2175,7 +2175,7 @@ extension SearchViewController {
     }
     private func conversationActions() -> [SearchAction] {
         guard let topic = conversations.selected, let manager = aiTopics else {
-            return [SearchAction(id: "topicSources", title: L10n.local("设置对话来源…", "Set up conversation sources…"), symbol: "gearshape", run: { [weak self] in self?.onSettings?() })]
+            return [SearchAction(id: "topicSources", title: L10n.local("设置对话来源…", "Set up conversation sources…"), symbol: "gearshape", run: { [weak self] in self?.onSettings?(.chats) })]
         }
         let key = topic.key
         var actions = [
@@ -2194,7 +2194,7 @@ extension SearchViewController {
                 }
             }))
         }
-        actions.append(SearchAction(id: "topicSources", title: L10n.local("管理对话来源…", "Manage conversation sources…"), symbol: "gearshape", group: .more, run: { [weak self] in self?.onSettings?() }))
+        actions.append(SearchAction(id: "topicSources", title: L10n.local("管理对话来源…", "Manage conversation sources…"), symbol: "gearshape", group: .more, run: { [weak self] in self?.onSettings?(.chats) }))
         actions.append(SearchAction(id: "collection", title: L10n.local("打开收集篮…", "Open collection…"), symbol: "tray", group: .use, shortcut: "⌘⇧B", keyEquivalent: "b", modifiers: [.command, .shift], run: { [weak self] in self?.showCollection() }))
         return actions
     }
