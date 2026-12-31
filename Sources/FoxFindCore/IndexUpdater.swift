@@ -126,7 +126,7 @@ public final class IndexUpdater {
         guard !isCancelled else { return ApplySummary() }
         let start = CFAbsoluteTimeGetCurrent()
         coverage = CoverageStats()
-        var paths: [String: UInt32] = [:], maxId: UInt64 = 0
+        var paths: [String: UInt32] = [:], rawPaths: [String: String] = [:], maxId: UInt64 = 0
         var skippedPaths = Set<String>()
         for change in changes {
             if isCancelled { return ApplySummary() }
@@ -138,6 +138,7 @@ public final class IndexUpdater {
                 path.removeFirst("/private".count)
             }
             while path.count > 1 && path.last == "/" { path.removeLast() }
+            let rawPath = path
             if path.utf8.contains(where: { $0 >= 128 }) { path = path.precomposedStringWithCanonicalMapping }
             let bytes = Array(path.utf8)
             let accepted = bytes.withUnsafeBufferPointer { span in
@@ -145,7 +146,10 @@ public final class IndexUpdater {
                 // Keep the event so the previous file can be removed below.
                 allowed(span) || allowed(span, isDirectory: false)
             }
-            if accepted { paths[path, default: 0] |= change.flags }
+            if accepted {
+                paths[path, default: 0] |= change.flags
+                if !rawPath.utf8.elementsEqual(path.utf8) { rawPaths[path] = rawPath }
+            }
             else if skippedPaths.insert(path).inserted {
                 bytes.withUnsafeBufferPointer { if let reason = config.exclusionReason(path: $0) { coverage.record(reason, path: $0) } }
             }
@@ -161,9 +165,15 @@ public final class IndexUpdater {
         var actualName = [UInt8](repeating: 0, count: 1024)
         let disk = paths.keys.sorted().map { path -> DiskChange in
             var bytes = Array(path.utf8)
-            let attributes = attrs(bytes), nameStart = (bytes.lastIndex(of: 47) ?? -1) + 1
+            var diskPath = path
+            var attributes = attrs(bytes)
+            if attributes == nil, let raw = rawPaths[path] {
+                attributes = attrs(Array(raw.utf8))
+                if attributes != nil { diskPath = raw }
+            }
+            let nameStart = (bytes.lastIndex(of: 47) ?? -1) + 1
             if attributes != nil && path != config.rootPath {
-                let n = path.withCString { sift_actual_name($0, &actualName, actualName.count) }
+                let n = diskPath.withCString { sift_actual_name($0, &actualName, actualName.count) }
                 if n > 0 {
                     bytes.removeSubrange(nameStart...)
                     let raw = actualName.prefix(Int(n))
@@ -277,11 +287,21 @@ public final class IndexUpdater {
             }
             reconcileBits![Int(i)] |= bit
         }
+        var phase4Mutated = false
+        func finishCancelledPhase4() {
+            guard phase4Mutated else { return }
+            store.write {
+                if store.deletedCount != beforeDeleted { store.sweep() }
+                if !store.fsEventsUUID.isEmpty { store.fsEventsUUID = "" }
+                store.snapshotVersion &+= 1
+                store.version &+= 1
+            }
+        }
         // Keep only one subtree and its ID map alive, even during a wide directory burst.
         for (prefix, reconcile) in outer {
-            if isCancelled { return summary }
+            if isCancelled { finishCancelledPhase4(); return summary }
             let path = prefix == "/" ? prefix : String(prefix.dropLast())
-            guard let tree = readSubtree(path) else { continue }
+            guard let tree = readSubtree(path, rawRoot: rawPaths[path]) else { continue }
             summary.scannedDirs += 1
             let isRoot = path == config.rootPath
             let parent = isRoot ? path : (path as NSString).deletingLastPathComponent
@@ -290,7 +310,7 @@ public final class IndexUpdater {
             defer { ids.deallocate() }
             var j = 0
             while j < tree.count {
-                if isCancelled { return summary }
+                if isCancelled { finishCancelledPhase4(); return summary }
                 store.write {
                     let begin = CFAbsoluteTimeGetCurrent()
                     var changed = false
@@ -311,14 +331,14 @@ public final class IndexUpdater {
                         if reconcile { mark(ids[j], bit: 2) }
                         j += 1
                     }
-                    if changed { store.version &+= 1 }
+                    if changed { store.version &+= 1; phase4Mutated = true }
                     mutationMs += (CFAbsoluteTimeGetCurrent()-begin)*1000
                 }
                 onMergeChunk?()
             }
             if reconcile { mark(ids[0], bit: 1) }
         }
-        guard !isCancelled else { return summary }
+        guard !isCancelled else { finishCancelledPhase4(); return summary }
         store.write {
             let begin = CFAbsoluteTimeGetCurrent()
             var changed = false
@@ -374,12 +394,18 @@ public final class IndexUpdater {
         summary.elapsedMs = (CFAbsoluteTimeGetCurrent()-start)*1000
         return summary
     }
-    private func readSubtree(_ root: String) -> Subtree? {
+    private func readSubtree(_ root: String, rawRoot: String? = nil) -> Subtree? {
         guard !isCancelled else { return nil }
         var path = Array(root.utf8)
+        var diskPath = path
         // Capture the root identity before opening, just as queued children use bulk file IDs.
         var expected = stat()
-        guard root.withCString({ lstat($0, &expected) }) == 0, expected.st_mode & S_IFMT == S_IFDIR,
+        var statOK = root.withCString { lstat($0, &expected) == 0 }
+        if !statOK, let rawRoot {
+            statOK = rawRoot.withCString { lstat($0, &expected) == 0 }
+            if statOK { diskPath = Array(rawRoot.utf8) }
+        }
+        guard statOK, expected.st_mode & S_IFMT == S_IFDIR,
               devices.contains(expected.st_dev), path.withUnsafeBufferPointer({ allowed($0) }) else { return nil }
         let tree = Subtree()
         func appendRoot(_ info: stat) {
@@ -396,7 +422,11 @@ public final class IndexUpdater {
         }
         if let hook = onSubtreeDirectoryOpen { path.withUnsafeBufferPointer(hook) }
         guard !isCancelled else { return nil }
-        let rootFD = root.withCString { open($0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
+        let rootFD = withUnsafeTemporaryAllocation(of: CChar.self, capacity: diskPath.count + 1) { cpath in
+            for i in diskPath.indices { cpath[i] = CChar(bitPattern: diskPath[i]) }
+            cpath[diskPath.count] = 0
+            return open(cpath.baseAddress!, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        }
         guard rootFD >= 0 else { if errno == EPERM || errno == EACCES { path.withUnsafeBufferPointer { coverage.record(.noAccess, path: $0) } }; return nil }
         guard let rootHandle = register(rootFD) else { return nil }
         var opened = stat()
@@ -408,8 +438,10 @@ public final class IndexUpdater {
         let scratch = UnsafeMutableRawPointer.allocate(byteCount: scratchSize, alignment: 8)
         let entries = UnsafeMutablePointer<foxfind_dirent>.allocate(capacity: scratchSize / 32)
         defer { scratch.deallocate(); entries.deallocate() }
+        var rawDirNames: [Int: [UInt8]] = [:]
         func descend(_ parent: Int, handle: DirectoryDescriptor) {
-            defer { release(handle) }
+            var closed = false
+            defer { if !closed { release(handle) } }
             if isCancelled { return }
             if tree.bsdFlags[parent] & config.datalessMask != 0 { path.withUnsafeBufferPointer { coverage.record(.cloud, path: $0) }; return }
             if !config.indexPackageContents {
@@ -438,7 +470,7 @@ public final class IndexUpdater {
                     if !devices.contains(e.dev) { continue }
                     let raw = UnsafeBufferPointer(start: UnsafeRawPointer(e.name).assumingMemoryBound(to: UInt8.self), count: Int(e.name_len))
                     if raw.elementsEqual([46]) || raw.elementsEqual([46,46]) { continue }
-                    func append(_ name: UnsafeBufferPointer<UInt8>) {
+                    func append(_ name: UnsafeBufferPointer<UInt8>, preserveRaw: Bool) {
                         if e.type != 1 && config.hasExcludedExtensions && config.excludesFile(name: name) {
                             path.withUnsafeBufferPointer { coverage.record(.fileType, parent: $0, name: name) }
                             return
@@ -450,28 +482,37 @@ public final class IndexUpdater {
                             path.withUnsafeBufferPointer { if let reason = config.exclusionReason(path: $0, isDirectory: e.type == 1) { coverage.record(reason, path: $0) } }
                             return
                         }
+                        let childIndex = tree.count
                         tree.append(parent: parent, name: name, attrs: EntryAttrs(type: e.type, bsdFlags: e.bsd_flags, size: e.size, mtime: e.mtime), fileid: e.fileid, dev: e.dev)
+                        if preserveRaw && e.type == 1 { rawDirNames[childIndex] = Array(raw) }
                     }
-                    if raw.contains(where: { $0 >= 128 }) { Array(String(decoding: raw, as: UTF8.self).precomposedStringWithCanonicalMapping.utf8).withUnsafeBufferPointer(append) }
-                    else { append(raw) }
+                    if raw.contains(where: { $0 >= 128 }) {
+                        let normalized = Array(String(decoding: raw, as: UTF8.self).precomposedStringWithCanonicalMapping.utf8)
+                        normalized.withUnsafeBufferPointer { append($0, preserveRaw: !$0.elementsEqual(raw)) }
+                    } else { append(raw, preserveRaw: false) }
                 }
             }
+            // Close the parent descriptor before recursing so deep trees never exhaust RLIMIT_NOFILE.
+            release(handle); closed = true
             let end = tree.count
             for child in first..<end where tree.type[child] == 1 {
                 if isCancelled { return }
-                let length = path.count
+                let length = path.count, diskLength = diskPath.count
                 if path.last != 47 { path.append(47) }
                 path.append(contentsOf: tree.name(child))
-                defer { path.removeLast(path.count-length) }
+                if diskPath.last != 47 { diskPath.append(47) }
+                if let rawName = rawDirNames.removeValue(forKey: child) { diskPath.append(contentsOf: rawName) }
+                else { diskPath.append(contentsOf: tree.name(child)) }
+                defer { path.removeLast(path.count-length); diskPath.removeLast(diskPath.count-diskLength) }
                 if tree.bsdFlags[child] & config.datalessMask != 0 {
                     path.withUnsafeBufferPointer { coverage.record(.cloud, path: $0) }
                     continue
                 }
                 if let hook = onSubtreeDirectoryOpen { path.withUnsafeBufferPointer(hook) }
                 if isCancelled { return }
-                let childFD = withUnsafeTemporaryAllocation(of: CChar.self, capacity: path.count + 1) { cpath in
-                    for i in path.indices { cpath[i] = CChar(bitPattern: path[i]) }
-                    cpath[path.count] = 0
+                let childFD = withUnsafeTemporaryAllocation(of: CChar.self, capacity: diskPath.count + 1) { cpath in
+                    for i in diskPath.indices { cpath[i] = CChar(bitPattern: diskPath[i]) }
+                    cpath[diskPath.count] = 0
                     return open(cpath.baseAddress!, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                 }
                 if childFD >= 0 {

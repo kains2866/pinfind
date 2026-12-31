@@ -53,12 +53,12 @@ public struct ScanOutput {
     public var coverage = CoverageStats()
 }
 private struct DirTask {
-    var path: [UInt8], name: [UInt8], parentName: [UInt8], grandparentName: [UInt8]
+    var path: [UInt8], diskPath: [UInt8], name: [UInt8], parentName: [UInt8], grandparentName: [UInt8]
     var fileid: UInt64, dev: Int32
     var id: UInt32, depth: UInt8, inherited: UInt8
 }
 private struct Candidate {
-    var path: [UInt8]?, namePtr: UnsafePointer<UInt8>, nameLen: Int, normalized: [UInt8]?
+    var path: [UInt8]?, diskPath: [UInt8]?, namePtr: UnsafePointer<UInt8>, nameLen: Int, normalized: [UInt8]?
     var fileid: UInt64, dev: Int32
     var type: UInt32, bsdFlags: UInt32, size: UInt64, mtime: Int64, parent: UInt32, depth: UInt8, inherited: UInt8
     func withName<T>(_ body: (UnsafeBufferPointer<UInt8>) -> T) -> T {
@@ -174,7 +174,7 @@ public final class Scanner {
         guard !cancelled else { condition.unlock(); return nil }
         var rootTaskPath = Array(config.rootPath.utf8); rootTaskPath.append(0)
         let rootIsPackage = Array((config.rootPath as NSString).lastPathComponent.utf8).withUnsafeBufferPointer { Classifier.isPackageExtension($0) }
-        tasks = (excluded(Array(config.rootPath.utf8)) || (!config.indexPackageContents && rootIsPackage)) ? [] : [DirTask(path: rootTaskPath, name: [], parentName: [], grandparentName: [], fileid: UInt64(rootStat.st_ino), dev: rootDev, id: 0, depth: UInt8(min(config.rootPath.split(separator: "/").count, 255)), inherited: 0)]
+        tasks = (excluded(Array(config.rootPath.utf8)) || (!config.indexPackageContents && rootIsPackage)) ? [] : [DirTask(path: rootTaskPath, diskPath: rootTaskPath, name: [], parentName: [], grandparentName: [], fileid: UInt64(rootStat.st_ino), dev: rootDev, id: 0, depth: UInt8(min(config.rootPath.split(separator: "/").count, 255)), inherited: 0)]
         home = config.rootPath == NSHomeDirectory() ? 0 : UInt32.max
         condition.unlock()
         let workers = (0..<threads).map { _ in ScanWorker() }
@@ -199,7 +199,7 @@ public final class Scanner {
                     }
                     condition.lock(); let shouldStop = cancelled; condition.unlock()
                     if shouldStop { condition.lock(); active -= 1; condition.broadcast(); condition.unlock(); continue }
-                    let fd = task.path.withUnsafeBufferPointer {
+                    let fd = task.diskPath.withUnsafeBufferPointer {
                         open(UnsafeRawPointer($0.baseAddress!).assumingMemoryBound(to: CChar.self), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     }
                     if fd >= 0 {
@@ -268,6 +268,7 @@ public final class Scanner {
                                     if isExcluded { continue }
                                 }
                                 var childPath: [UInt8]? = nil
+                                var childDiskPath: [UInt8]? = nil
                                 if isDir {
                                     if !allowedDevices.contains(e.dev) { continue }
                                     var path = Array(task.path.dropLast())
@@ -276,8 +277,15 @@ public final class Scanner {
                                     if excluded(path) { continue }
                                     path.append(0)
                                     childPath = path
+                                    if normalized != nil || task.diskPath != task.path {
+                                        var rawPath = Array(task.diskPath.dropLast())
+                                        if rawPath.last != 47 { rawPath.append(47) }
+                                        rawPath.append(contentsOf: raw)
+                                        rawPath.append(0)
+                                        childDiskPath = rawPath
+                                    }
                                 }
-                                batch.append(Candidate(path: childPath, namePtr: raw.baseAddress!, nameLen: raw.count, normalized: normalized, fileid: e.fileid, dev: e.dev, type: e.type, bsdFlags: e.bsd_flags, size: e.size, mtime: e.mtime, parent: task.id, depth: UInt8(min(Int(task.depth) + 1, 255)), inherited: inherited))
+                                batch.append(Candidate(path: childPath, diskPath: childDiskPath, namePtr: raw.baseAddress!, nameLen: raw.count, normalized: normalized, fileid: e.fileid, dev: e.dev, type: e.type, bsdFlags: e.bsd_flags, size: e.size, mtime: e.mtime, parent: task.id, depth: UInt8(min(Int(task.depth) + 1, 255)), inherited: inherited))
                             }
                             condition.lock(); let base = nextId; nextId &+= UInt32(batch.count); condition.unlock()
                             for (offset, item) in batch.enumerated() {
@@ -290,7 +298,7 @@ public final class Scanner {
                                     if path.dropLast().elementsEqual(homeBytes) { condition.lock(); home = id; condition.unlock() }
                                     if item.bsdFlags & config.datalessMask != 0 { path.dropLast().withContiguousStorageIfAvailable { record(.cloud, $0) } }
                                     else if !config.indexPackageContents && f & SiftFlag.package != 0 { path.dropLast().withContiguousStorageIfAvailable { record(.packages, $0) } }
-                                    else { children.append(DirTask(path: path, name: item.withName(Array.init), parentName: task.name, grandparentName: task.parentName, fileid: item.fileid, dev: item.dev, id: id, depth: item.depth, inherited: f)) }
+                                    else { children.append(DirTask(path: path, diskPath: item.diskPath ?? path, name: item.withName(Array.init), parentName: task.name, grandparentName: task.parentName, fileid: item.fileid, dev: item.dev, id: id, depth: item.depth, inherited: f)) }
                                 }
                             }
                         }

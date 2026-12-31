@@ -172,8 +172,8 @@ public final class IndexManager {
                    (self.volumeUUID != nil || s.rootPath == config.rootPath), self.cursorIsValid(s, config: config, uuid: uuid) {
                     let rootChanged = s.rootPath != config.rootPath
                     if self.volumeUUID != nil { s.rebase(to: config.rootPath) }
-                    self.eventQueue.async {
-                        guard self.valid(token) else { return }
+                    self.eventQueue.async { [weak self] in
+                        guard let self, self.valid(token) else { return }
                         self.locked { self.currentStore = s; self.hashMs = 0 }
                         self.saveQueue.sync { self.savedStore = s; self.savedVersion = rootChanged ? UInt64.max : s.snapshotVersion }
                         self.setState(.ready); self.notifyIndex(replaced: true)
@@ -189,7 +189,9 @@ public final class IndexManager {
                         self.locked { self.updater = updater }
                         self.startWatcher(s, token: token); self.startTimer()
                         self.scanLatestConfigIfNeeded()
-                        if UInt64(Date().timeIntervalSince1970) > s.scanFinishedAt + 7*86400 {
+                        let now = UInt64(max(0, Date().timeIntervalSince1970))
+                        let (expiresAt, overflow) = s.scanFinishedAt.addingReportingOverflow(7 * 86400)
+                        if !overflow && now > expiresAt {
                             self.eventQueue.asyncAfter(deadline: .now()+60) { [weak self] in if let self, self.valid(token) { self.rescan() } }
                         }
                     }
@@ -228,7 +230,16 @@ public final class IndexManager {
         }
         guard proceed else { return }
         guard let output = scanner.run(), valid(token) else {
-            eventQueue.async { if self.valid(token) { self.locked { self.currentScanner = nil; self.rescanning = false; if !isRescan { self.active = false } }; if !isRescan { self.setState(.idle) } } }; return
+            eventQueue.async { [weak self] in
+                guard let self, self.valid(token) else { return }
+                if self.bufferingToken == token {
+                    self.scanWatcher?.stop(); self.scanWatcher = nil
+                    self.bufferingToken = nil; self.bufferedEvents.removeAll(); self.bufferedRescan = false
+                }
+                self.locked { self.currentScanner = nil; self.rescanning = false; if !isRescan { self.active = false } }
+                if !isRescan { self.setState(.idle) }
+            }
+            return
         }
         let s = IndexStore(scan: output, config: config)
         guard valid(token) else { return }
@@ -335,7 +346,10 @@ public final class IndexManager {
         }
     }
     private func scanLatestConfigIfNeeded() {
-        if store?.configFingerprint != fingerprint(config) { beginRescan() }
+        if store?.configFingerprint != fingerprint(config) {
+            recoveryRescanPending = false
+            beginRescan()
+        }
     }
     private func beginRescan() {
         delayedRecovery?.work.cancel(); delayedRecovery = nil

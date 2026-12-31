@@ -28,9 +28,20 @@ private final class WatchContext {
             if f == UInt32(kFSEventStreamEventFlagHistoryDone) { continue }
             if !historyDone { replayed += 1 }
             if path == "/System/Volumes/Data" || path.hasPrefix("/System/Volumes/Data/") { dataPrefix = true }
-            let canonical = path == "/System/Volumes/Data" ? "/" : path.hasPrefix("/System/Volumes/Data/") ? String(path.dropFirst("/System/Volumes/Data".count)) : path
-            let rootEvent = roots.contains { $0 == path || ($0 == "/" && canonical == "/") }
-            if f & UInt32(kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged) != 0 || (rootEvent && f & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped) != 0) { rescan = true }
+            var normalized = path == "/System/Volumes/Data" ? "/" : path.hasPrefix("/System/Volumes/Data/") ? String(path.dropFirst("/System/Volumes/Data".count)) : path
+            while normalized.count > 1 && normalized.last == "/" { normalized.removeLast() }
+            let unprefixed = normalized.hasPrefix("/private/") ? String(normalized.dropFirst("/private".count)) : normalized
+            let coversRoot = roots.contains { root in
+                var trimmed = root
+                while trimmed.count > 1 && trimmed.last == "/" { trimmed.removeLast() }
+                if trimmed == "/" { return normalized == "/" }
+                return normalized == trimmed || unprefixed == trimmed
+                    || normalized == "/" || trimmed.hasPrefix(normalized + "/")
+                    || trimmed.hasPrefix(unprefixed + "/")
+            }
+            let globalRescan = UInt32(kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged
+                                      | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped)
+            if f & globalRescan != 0 || (coversRoot && f & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0) { rescan = true }
             changes.append(FSChange(path: path, flags: f, eventId: ids[i]))
         }
         lock.unlock()

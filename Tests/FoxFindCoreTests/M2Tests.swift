@@ -388,4 +388,24 @@ final class M2Tests: XCTestCase {
         invariants(s); try s.save(to: f.db.path)
         XCTAssertEqual(contents(try XCTUnwrap(IndexStore.load(from: f.db.path))), contents(s))
     }
+
+    func testPhase4CancelSweepsOrphansAndInvalidatesJournal() throws {
+        let f = try Fixture()
+        try f.mkdir("box/nested")
+        try f.file("box/nested/keep.txt", "before")
+        try f.mkdir("box/nested/sub")
+        try f.file("box/nested/sub/orphan.txt", "bye")
+        let s = try f.scan()
+        s.fsEventsUUID = "test-journal-uuid"
+        // Replace nested/sub directory with a file, and cancel during Phase 4 merge.
+        try f.remove("box/nested/sub")
+        try f.file("box/nested/sub", "now a file")
+        let updater = IndexUpdater(config: f.config)
+        updater.onMergeChunk = { [weak updater] in updater?.cancel() }
+        _ = updater.apply(f.changes(["box"], flags: UInt32(kFSEventStreamEventFlagMustScanSubDirs)), to: s)
+        XCTAssertTrue(updater.isCancelled)
+        XCTAssertEqual(s.fsEventsUUID, "")
+        XCTAssertFalse(s.containsPath(f.root.path + "/box/nested/sub/orphan.txt"))
+        invariants(s)
+    }
 }
