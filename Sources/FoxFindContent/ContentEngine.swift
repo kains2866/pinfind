@@ -33,6 +33,8 @@ final class ContentEngine {
     private var token: ContentCancellation?
     private var running = false, dirty = false, stopped = false
     private var pending: DispatchWorkItem?
+    // Main queue only. A deferred or deduplicated pass may never show UI progress.
+    var hasScheduledOrRunningPass: Bool { running || pending?.isCancelled == false }
     private var lastInteraction = Date.distantPast
     private let availableCapacity: (URL) -> Int64?
     var onResultsChange: (() -> Void)?

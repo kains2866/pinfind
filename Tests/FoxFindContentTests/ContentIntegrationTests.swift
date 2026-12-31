@@ -37,10 +37,11 @@ final class ContentIntegrationTests: XCTestCase {
         return SearchSource(id: id, displayName: "Fixture Disk", isOnline: online, store: store)
     }
     func index(_ source: SearchSource, timeout: Double = 25) throws {
-        engine.updateSources([source]); pump(0.8)
+        engine.updateSources([source])
         let until = Date().addingTimeInterval(timeout)
-        while settings.running && Date() < until { pump(0.05) }
-        XCTAssertFalse(settings.running, "Indexing did not finish")
+        while engine.hasScheduledOrRunningPass && Date() < until { pump(0.05) }
+        XCTAssertFalse(engine.hasScheduledOrRunningPass, "Indexing did not finish")
+        XCTAssertFalse(settings.running)
         XCTAssertTrue(settings.error.isEmpty, settings.error)
     }
     func hits(_ text: String, source: SearchSource, options: SearchOptions = .init(), cancelled: @escaping () -> Bool = { false }) -> [SupplementaryHit] {
@@ -69,13 +70,20 @@ final class ContentIntegrationTests: XCTestCase {
         engine = ContentEngine(database: db, settings: settings, clock: { now }, availableCapacity: { _ in
             probes.add("capacity"); return nil
         })
+        // A queued pass can start after the UI has been idle for more than 800 ms.
+        engine.request(delay: 1)
         try index(src)
+        XCTAssertEqual(probes.count(for: "capacity"), 1)
         try index(src)
         XCTAssertEqual(probes.count(for: "capacity"), 1)
         src.store.write { src.store.version &+= 1 }
         try index(src)
         XCTAssertEqual(probes.count(for: "capacity"), 2)
-        engine.retryIncomplete(); pump(1)
+        let retried = expectation(description: "Retry finished")
+        let observer = settings.$running.dropFirst().first(where: { !$0 }).sink { _ in retried.fulfill() }
+        engine.retryIncomplete()
+        wait(for: [retried], timeout: 10)
+        observer.cancel()
         XCTAssertEqual(probes.count(for: "capacity"), 3)
         now += 901
         try index(src)
@@ -83,9 +91,11 @@ final class ContentIntegrationTests: XCTestCase {
         settings.labels.toggle(); try index(src)
         XCTAssertEqual(probes.count(for: "capacity"), 5)
         let offline = SearchSource(id: src.id, displayName: src.displayName, isOnline: false, store: src.store)
-        try index(offline); try index(src)
+        try index(offline)
+        XCTAssertEqual(probes.count(for: "capacity"), 5, "An offline catalog needs no free-space probe")
+        try index(src)
         XCTAssertEqual(hits("预算", source: src).count, 1)
-        XCTAssertEqual(probes.count(for: "capacity"), 6, "An offline catalog needs no free-space probe")
+        XCTAssertEqual(probes.count(for: "capacity"), 6, "Reconnecting must schedule a fresh pass")
     }
     func testLongMarkdownAndShortChineseQuery() throws {
         _ = try write("长篇.md", String(repeating: "章节正文内容\n", count: 36_000) + "尾部📖讲义摘录")
@@ -539,9 +549,10 @@ final class ContentIntegrationTests: XCTestCase {
         store.write { store.buildHash() }
         try store.save(to: destination.appendingPathComponent("index.oilfind").path)
         let source = SearchSource(id: "startup", displayName: "", isOnline: true, store: store)
-        demoEngine.updateSources([source]); pump(0.8)
+        demoEngine.updateSources([source])
         let end = Date().addingTimeInterval(30)
-        while demoSettings.running && Date() < end { pump(0.05) }
+        while demoEngine.hasScheduledOrRunningPass && Date() < end { pump(0.05) }
+        XCTAssertFalse(demoEngine.hasScheduledOrRunningPass)
         demoEngine.stop()
         XCTAssertFalse(demoSettings.running)
         XCTAssertEqual(try demoDB.statistics().indexed, 3)
