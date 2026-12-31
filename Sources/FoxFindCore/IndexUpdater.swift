@@ -340,9 +340,13 @@ public final class IndexUpdater {
                 }
                 changed = true
             }
-            if !coverage.buckets.isEmpty { store.coverage.merge(coverage); changed = true }
-            // Persist a changed event cursor even when the batch contains only excluded paths.
-            if !changes.isEmpty && store.lastEventId != maxId { store.lastEventId = maxId; changed = true }
+            if !coverage.buckets.isEmpty {
+                // The first access denial also changes the empty-results guidance.
+                if coverage[.noAccess].count > 0 && store.coverage[.noAccess].count == 0 { changed = true }
+                store.coverage.merge(coverage)
+                store.snapshotVersion &+= 1
+            }
+            if !changes.isEmpty && store.lastEventId != maxId { store.lastEventId = maxId; store.snapshotVersion &+= 1 }
             if changed { store.version &+= 1 }
             summary.removed += Int(store.deletedCount - beforeDeleted)
             mutationMs += (CFAbsoluteTimeGetCurrent()-begin)*1000

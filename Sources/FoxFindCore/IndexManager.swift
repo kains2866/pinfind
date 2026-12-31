@@ -148,7 +148,7 @@ public final class IndexManager {
                     self.setState(.idle); self.notifyIndex(replaced: true); return
                 }
                 self.locked { self.currentStore = loaded }
-                self.saveQueue.sync { self.savedStore = loaded; self.savedVersion = loaded.version }
+                self.saveQueue.sync { self.savedStore = loaded; self.savedVersion = loaded.snapshotVersion }
                 self.setState(.ready); self.notifyIndex(replaced: true)
             }
         }
@@ -173,7 +173,7 @@ public final class IndexManager {
                     self.eventQueue.async {
                         guard self.valid(token) else { return }
                         self.locked { self.currentStore = s; self.hashMs = 0 }
-                        self.saveQueue.sync { self.savedStore = s; self.savedVersion = rootChanged ? UInt64.max : s.version }
+                        self.saveQueue.sync { self.savedStore = s; self.savedVersion = rootChanged ? UInt64.max : s.snapshotVersion }
                         self.setState(.ready); self.notifyIndex(replaced: true)
                         DispatchQueue.global(qos: .utility).async { _ = Pinyin.shared }
                         self.onBeforeLoadedHashBuild?()
@@ -277,10 +277,12 @@ public final class IndexManager {
             return
         }
         guard !changes.isEmpty, let store = self.store, let updater = locked({ self.updater }) else { return }
+        let previous = store.read { store.version }
         let result = updater.apply(changes, to: store)
         guard !updater.isCancelled else { return }
         let callback = locked { self.summary = result; return batchCallback }
-        DispatchQueue.main.async { callback?(result) }
+        if let callback { DispatchQueue.main.async { callback(result) } }
+        guard store.read({ store.version != previous }) else { return }
         if store.read({ store.needsCompaction }) {
             // The event queue is the sole writer; readers may continue during copying.
             let compact = store.read { store.compacted() }
@@ -349,7 +351,7 @@ public final class IndexManager {
     }
     private func saveChanged() {
         guard !locked({ offline }), let s = store else { return }
-        let version = s.read { s.version }
+        let version = s.read { s.snapshotVersion }
         if savedStore === s && savedVersion == version { return }
         do {
             // The saved version is captured under the same read lock as the file snapshot.

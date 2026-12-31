@@ -9,7 +9,7 @@ extension IndexStore {
         try read { try saveLocked(to: path) }
     }
     internal func saveSnapshot(to path: String) throws -> UInt64 {
-        try read { try saveLocked(to: path); return version }
+        try read { try saveLocked(to: path); return snapshotVersion }
     }
     private func saveLocked(to path: String) throws {
         let coverageData = try JSONEncoder().encode(coverage)

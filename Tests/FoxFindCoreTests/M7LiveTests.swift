@@ -114,6 +114,51 @@ final class M7LiveTests: XCTestCase {
         XCTAssertEqual(contents(s), contents(try f.scan()))
         print("T74 phase3 version advanced; cache miss; narrow/full equal")
     }
+    func testExcludedBurstsKeepSearchResultsReusable() throws {
+        let f = try Fixture(); try f.file("target.txt")
+        var config = f.config
+        config.userExcludedPaths = [f.root.path + "/excluded"]
+        let store = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
+        store.write { store.buildHash() }
+        let updater = IndexUpdater(config: config), cache = SearchCache(), query = Query.parse("target")
+        let original = try XCTUnwrap(Searcher.search(query, in: store))
+        cache.insert(original)
+        var hits = 0
+        for batch in 1...100 {
+            _ = updater.apply(f.events(["excluded/data-\(batch)"], id: UInt64(batch)), to: store)
+            if cache.lookup(query: query, options: .init(), store: store) != nil { hits += 1 }
+        }
+        print("FOX_INDEX excluded_batches=100 cache_hits=\(hits)")
+        XCTAssertEqual(hits, 100); XCTAssertEqual(store.lastEventId, 100)
+        XCTAssertEqual(store.coverage[.userExcluded].count, 100)
+        try f.remove("target.txt")
+        _ = updater.apply(f.events(["target.txt"], id: 101), to: store)
+        XCTAssertNil(cache.lookup(query: query, options: .init(), store: store))
+        XCTAssertEqual(Searcher.search(query, in: store)?.total, 0)
+    }
+    func testExcludedEventPersistsWithoutNotifyingSearch() throws {
+        let f = try Fixture()
+        var config = f.config
+        config.userExcludedPaths = [f.root.path + "/excluded"]
+        let manager = IndexManager(config: config, dbURL: f.db, settingsDefaults: nil)
+        manager.start(); defer { manager.stop() }
+        XCTAssertTrue(eventually { manager.state == .ready })
+        let store = try XCTUnwrap(manager.store)
+        manager.saveNow()
+        let before = store.read { (store.version, store.lastEventId, store.coverage[.userExcluded].count) }
+        var applied = false, notifications = 0
+        manager.onIndexChange = { notifications += 1 }
+        manager.onApply = { _ in applied = true }
+        manager.injectEvents(f.events(["excluded/new.txt"], id: before.1 + 1), mustRescanAll: false)
+        XCTAssertTrue(eventually { applied })
+        manager.saveNow()
+        let saved = try XCTUnwrap(IndexStore.load(from: f.db.path))
+        XCTAssertEqual(saved.lastEventId, before.1 + 1)
+        XCTAssertEqual(saved.coverage[.userExcluded].count, before.2 + 1)
+        XCTAssertEqual(store.read { store.version }, before.0)
+        RunLoop.current.run(until: Date().addingTimeInterval(1.1))
+        XCTAssertEqual(notifications, 0)
+    }
     func testT75InheritedFlagsMatchFullScan() throws {
         let f = try Fixture(); try f.mkdir("Caches/deep"); try f.file("Caches/deep/leaf.txt")
         let s = try f.scan(), updater = IndexUpdater(config: f.config)

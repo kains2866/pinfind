@@ -9,7 +9,10 @@ public final class IndexStore {
     public internal(set) var configFingerprint: UInt64
     internal var scopeFingerprint: UInt64 = 0
     public var homeIndex: UInt32, deletedCount: UInt32 = 0, liveCount: Int
-    public var version: UInt64 = 0, lastEventId: UInt64 = 0, scanFinishedAt: UInt64
+    // Cursor and coverage changes must be saved without evicting filename results.
+    internal var snapshotVersion: UInt64 = 0
+    public var version: UInt64 = 0 { didSet { snapshotVersion &+= 1 } }
+    public var lastEventId: UInt64 = 0, scanFinishedAt: UInt64
     public var coverage = CoverageStats()
     public var fsEventsUUID: String = ""
     public internal(set) var nameOff: UnsafeMutablePointer<UInt32>, parent: UnsafeMutablePointer<UInt32>
