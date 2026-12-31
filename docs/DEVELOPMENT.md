@@ -94,7 +94,7 @@ bash scripts/build-app.sh --debug
 The local fork keeps update code for provenance and tests. The shipping app disables
 the upstream updater and omits its public key. `scripts/verify-isolation.py` checks
 this boundary along with the app and data identity. [Updates](UPDATES.md) records
-the original release process.
+the fork's manual release links and the original release process.
 
 ## Naming and upgrade compatibility
 

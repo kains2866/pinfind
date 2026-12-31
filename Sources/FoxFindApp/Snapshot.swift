@@ -75,7 +75,7 @@ enum Snapshot {
             return
         }
         if state.hasPrefix("update-") {
-            var manifest = try UpdateManifest.parse(Data(#"{"version":"0.8.6","build":23,"url":"https://github.com/Livindesign/fox-find/releases/download/v0.8.6/Fox-Find-0.8.6-macOS-arm64.zip","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","minimumSystemVersion":"14.0","published":"2026-10-04","notes":{"zh":["应用内检查更新：有新版本时提示，一键下载、校验并重启到新版本。","引导说明保持稳定，优化列表和网格滚动体验。"],"en":["Built-in updates: Fox Find tells you when a new version is out, then downloads, verifies and restarts into it.","Steadier guidance and smoother list and grid interactions."]}}"#.utf8))
+            var manifest = try UpdateManifest.parse(Data(#"{"version":"0.8.6","build":23,"url":"\#(FoxUpdateTrust.releases.absoluteString)/download/v0.8.6/Fox-Find-0.8.6-macOS-arm64.zip","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","minimumSystemVersion":"14.0","published":"2026-10-04","notes":{"zh":["应用内检查更新：有新版本时提示，一键下载、校验并重启到新版本。","引导说明保持稳定，优化列表和网格滚动体验。"],"en":["Built-in updates: Fox Find tells you when a new version is out, then downloads, verifies and restarts into it.","Steadier guidance and smoother list and grid interactions."]}}"#.utf8))
             if let text = values["--update-notes"] {
                 guard let count = Int(text), (1...20).contains(count) else { throw SnapshotError.failed("Invalid update note count") }
                 var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as! [String: Any]

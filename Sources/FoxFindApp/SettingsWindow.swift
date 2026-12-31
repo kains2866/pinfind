@@ -264,8 +264,7 @@ private struct LanguagePicker: NSViewRepresentable {
 }
 
 struct AboutSettingsView: View {
-    static let sponsorshipURL = URL(string: "https://afdian.com/a/livindesign")!
-    static let repositoryURL = URL(string: "https://github.com/Livindesign/fox-find")!
+    static let repositoryURL = FoxUpdateTrust.repository
     @Environment(\.openURL) private var openURL
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -281,14 +280,14 @@ struct AboutSettingsView: View {
                 }
             }
             HStack(spacing: 12) {
-                Button { openURL(Self.sponsorshipURL) } label: {
-                    Label(L10n.text("about.support"), systemImage: "cup.and.saucer")
-                }.accessibilityIdentifier("settings.sponsorship")
                 Button { openURL(Self.repositoryURL) } label: {
                     Label(L10n.text("about.repository"), systemImage: "arrow.up.right.square")
                 }.accessibilityIdentifier("settings.repository")
+                Button { openURL(FoxUpdateTrust.releases) } label: {
+                    Label(L10n.text("about.releases"), systemImage: "arrow.down.circle")
+                }.accessibilityIdentifier("settings.releases")
             }
-            Text(L10n.text("about.supportHint")).font(.footnote).foregroundStyle(.secondary)
+            Text(L10n.text("about.updateHint")).font(.footnote).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

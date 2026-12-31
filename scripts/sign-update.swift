@@ -3,7 +3,7 @@ import Foundation
 import CryptoKit
 
 let arguments = CommandLine.arguments
-let keyURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Fox Find Release/ed25519.key")
+let keyURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/io.github.kains2866.fox-find.release/ed25519.key")
 if arguments.count == 2 && arguments[1] == "--initialize" {
     if !FileManager.default.fileExists(atPath: keyURL.path) {
         try FileManager.default.createDirectory(at: keyURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -26,7 +26,7 @@ let bytes = try Data(contentsOf: archive, options: .mappedIfSafe)
 let notes = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: arguments[4])))
 let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withFullDate]
 let payload: [String: Any] = ["version": info["CFBundleShortVersionString"]!, "build": Int(info["CFBundleVersion"] as! String)!,
-    "url": "https://github.com/Livindesign/fox-find/releases/download/\(tag)/\(archive.lastPathComponent)",
+    "url": "https://github.com/kains2866/fox-find/releases/download/\(tag)/\(archive.lastPathComponent)",
     "size": bytes.count, "sha256": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
     "minimumSystemVersion": info["LSMinimumSystemVersion"]!, "published": formatter.string(from: Date()), "notes": notes]
 let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])

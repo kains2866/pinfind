@@ -5,11 +5,22 @@ import Security
 /// A signed release manifest binds the version, archive hash and repository URL.
 /// Ad-hoc app signatures alone cannot authenticate a new release.
 public enum FoxUpdateTrust {
-    public static let feed = URL(string: "https://github.com/Livindesign/fox-find/releases/latest/download/fox-find-update.json")!
-    public static let releases = URL(string: "https://github.com/Livindesign/fox-find/releases")!
+    public static let repository = URL(string: "https://github.com/kains2866/fox-find")!
+    public static let releases = repository.appending(path: "releases")
+    public static let feed = releases.appending(path: "latest/download/fox-find-update.json")
+    private static func isReleaseAsset(_ url: URL) -> Bool {
+        let path = url.path(percentEncoded: true)
+        return path.hasPrefix(releases.path + "/download/") && url.pathComponents.count == 7
+            && path == url.standardized.path(percentEncoded: true) && !path.contains("%") && !path.hasSuffix("/")
+    }
     public static func allowsRedirect(_ url: URL) -> Bool {
         url.scheme == "https" && url.user == nil && url.password == nil && (url.port == nil || url.port == 443)
-            && ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"].contains(url.host ?? "")
+            && ((url.host == "github.com" && (url == feed || isReleaseAsset(url)))
+                || ["release-assets.githubusercontent.com", "objects.githubusercontent.com"].contains(url.host ?? ""))
+    }
+    static func allowsArchive(_ url: URL) -> Bool {
+        url.host == "github.com" && allowsRedirect(url) && url.query == nil && url.fragment == nil
+            && url.lastPathComponent.hasSuffix("-macOS-arm64.zip")
     }
     public static func verify(_ data: Data, publicKey: Data) throws -> UpdateManifest {
         struct Envelope: Decodable { let payload: Data; let signature: Data }
@@ -17,10 +28,7 @@ public enum FoxUpdateTrust {
               let key = try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey),
               key.isValidSignature(envelope.signature, for: envelope.payload) else { throw UpdateFailure.signature }
         let manifest = try UpdateManifest.parse(envelope.payload)
-        guard manifest.size <= 268_435_456, manifest.url.host == "github.com", allowsRedirect(manifest.url),
-              manifest.url.query == nil,
-              manifest.url.path.hasPrefix("/Livindesign/fox-find/releases/download/"),
-              manifest.url.pathComponents.count == 7, manifest.url.lastPathComponent.hasSuffix("-macOS-arm64.zip")
+        guard manifest.size <= 268_435_456, allowsArchive(manifest.url)
         else { throw UpdateFailure.integrity }
         return manifest
     }
@@ -62,7 +70,7 @@ public final class GitHubUpdateClient {
         catch { throw UpdateFailure.network }
     }
     public func download(_ manifest: UpdateManifest, progress: @escaping (Double) -> Void) async throws -> URL {
-        guard FoxUpdateTrust.allowsRedirect(manifest.url), manifest.url.host == "github.com" else { throw UpdateFailure.integrity }
+        guard FoxUpdateTrust.allowsArchive(manifest.url) else { throw UpdateFailure.integrity }
         return try await withCheckedThrowingContinuation { continuation in
             let delegate = GitHubArchiveDownload(size: manifest.size, progress: progress) { continuation.resume(with: $0) }
             let session = URLSession(configuration: configuration(), delegate: delegate, delegateQueue: nil)

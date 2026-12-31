@@ -4,6 +4,10 @@ import XCTest
 @testable import FoxFindApp
 
 final class SettingsAppearanceTests: XCTestCase {
+    func testAboutLinksToPersonalFork() {
+        XCTAssertEqual(AboutSettingsView.repositoryURL.absoluteString, "https://github.com/kains2866/fox-find")
+    }
+
     func testSettingsSnapshotUsesOnlyItsInjectedPreferences() throws {
         let suite = "FoxFindSettings-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

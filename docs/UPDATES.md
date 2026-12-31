@@ -1,9 +1,22 @@
 # GitHub updates / GitHub 更新
 
-> 本地 Fork 已停用上游更新和安装清理流程。以下仅记录原版的发布机制。
-> This fork disables upstream updates and installer cleanup. The remaining text documents the original distribution.
+## kains2866/fox-find
 
-## 用户体验
+在「设置 → 关于」打开[项目仓库](https://github.com/kains2866/fox-find)或[版本下载](https://github.com/kains2866/fox-find/releases)。本地构建只支持手动查看发布页。未发布版本时，发布页没有下载包。应用未配置更新公钥，不会自动检查、安装更新或清理安装备份。
+
+Open Settings → About for this fork's repository and releases. Updates are manual. Local packaging produces a ZIP and SHA-256 checksums without signing a manifest or reading a release key. The app has no embedded update key and does not start the upstream updater or installer cleanup.
+
+- Manifest `https://github.com/kains2866/fox-find/releases/latest/download/fox-find-update.json`
+- Archive `https://github.com/kains2866/fox-find/releases/download/vVERSION/Fox-Find-VERSION-macOS-arm64.zip`
+- [GitHub release asset links](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
+
+`FoxUpdateTrust` and `scripts/sign-update.swift` use the same fork. The standalone signing tool reserves `~/Library/Application Support/io.github.kains2866.fox-find.release/ed25519.key` for a separate release identity. It requires a matching embedded public key. Enabling signed updates would require a separate release configuration, updated isolation checks and verification against published assets.
+
+## 上游历史记录 / Upstream history
+
+以下用户体验与发布状态仅记录原项目当时的行为，不适用于本地 Fork。
+
+### 用户体验
 
 0.8.6 起，Fox Find 默认每天检查一次 GitHub Releases。首次检查至少延迟启动后 90 秒，
 后台检查不会打开窗口。菜单栏有「检查更新」，设置里可以关闭自动检查。
@@ -15,7 +28,7 @@
 重启辅助进程等待新应用确认启动；未确认则恢复旧版。首次确认后的备份清理也在后台进行。
 应用目录不可写时会显示错误并保留旧版，不申请管理员权限。
 
-## 发布状态
+### 发布状态
 
 2026-10-22：经维护者授权，仓库公开并发布 `v0.0.1`（build 42）供用户测试。
 下载包、SHA-256 校验文件和签名更新清单随同发布。旧 `v0.8.6` 和
@@ -33,11 +46,7 @@ The maintainer authorized public source and the first public test release, 0.0.1
 signed and not Apple-notarized; outstanding validation remains documented above.
 Existing 0.8.x installations require one manual install because automatic downgrades remain blocked.
 
-- 清单：https://github.com/Livindesign/fox-find/releases/latest/download/fox-find-update.json
-- 包：https://github.com/Livindesign/fox-find/releases/download/vVERSION/Fox-Find-VERSION-macOS-arm64.zip
-- GitHub 文档：[链接到最新发布资源](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
-
-## 维护者发布步骤
+### 上游维护者发布步骤
 
 1. 修改 `Resources/Info.plist` 的版本和递增 build；同步 `Resources/UpdateNotes.json` 与 `CHANGELOG.md`。
 2. 完成测试和原生界面验收，运行 `FOX_FIND_RELEASE_ID=0.0.1 bash scripts/package.sh`（替换版本）。
@@ -49,18 +58,7 @@ Existing 0.8.x installations require one manual install because automatic downgr
 Release 正文只写新增、改进和修复。维护者操作、许可和安装说明留在项目文档。
 `Tests/` 留在源码仓库，但不会复制进应用 ZIP；官网与内部推广材料独立保管，不进入本仓库。
 
-## 签名密钥
-
-发布私钥保存在维护者电脑的 `~/Library/Application Support/Fox Find Release/ed25519.key`，
-目录权限 0700，文件权限 0600。私钥不在仓库、应用或安装包中；应单独加密备份，不能上传公开附件。
-`swift scripts/sign-update.swift --initialize` 只在文件不存在时创建，输出的只有可公开的公钥。
-该公钥固定在 `Resources/Info.plist` 的 `FoxUpdatePublicKey`。
-
-本机有对应密钥时，`scripts/package.sh` 自动生成签名清单；没有私钥的贡献者仍能构建应用，
-不会生成官方更新清单。派生项目应使用自己的仓库地址和密钥。不要删除或重新生成官方私钥，
-否则已安装应用会拒绝新密钥签署的更新。Apple 代码签名和发布清单签名是两层不同校验。
-
-## Test the actual package
+## Test a future signed release
 
 ```sh
 FOX_TEST_UPDATE_ARCHIVE="$PWD/dist/Fox-Find-0.0.1-macOS-arm64.zip" \

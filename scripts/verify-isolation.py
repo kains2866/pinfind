@@ -11,6 +11,7 @@ assert info['CFBundleURLTypes'] == [{'CFBundleURLName': identity, 'CFBundleURLSc
 assert 'FoxUpdatePublicKey' not in info
 for path in (root / 'Sources').rglob('*.swift'):
     text = path.read_text()
+    assert 'github.com/livindesign/fox-find' not in text.lower(), path
     assert 'Library/Application Support/Oil Find' not in text, path
     assert 'Library/Caches/Oil Find' not in text, path
     assert 'Library/Application Support/Local Find' not in text, path
@@ -43,4 +44,8 @@ assert re.search(r'(?<!\w)UpdateClient\(', manager) is None
 assert 'GitHubUpdateClient(publicKey:' in manager and 'signature: FoxUpdateSignature()' in manager
 trust = (root / 'Sources/FoxFindCore/Update/GitHubUpdateClient.swift').read_text()
 assert 'isValidSignature' in trust
+repository = 'https://github.com/kains2866/fox-find'
+assert repository in trust
+signing = (root / 'scripts/sign-update.swift').read_text()
+assert repository + '/releases/download/' in signing and identity + '.release/' in signing
 print('PASS: independent app, storage and CLI, upstream update and authorization hooks disabled')

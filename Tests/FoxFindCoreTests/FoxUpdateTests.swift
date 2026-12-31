@@ -3,7 +3,7 @@ import CryptoKit
 @testable import FoxFindCore
 
 final class FoxUpdateTests: XCTestCase {
-    private func payload(url: String = "https://github.com/Livindesign/fox-find/releases/download/v0.8.6/Fox-Find-0.8.6-macOS-arm64.zip", build: Int = 21) throws -> Data {
+    private func payload(url: String = "https://github.com/kains2866/fox-find/releases/download/v0.8.6/Fox-Find-0.8.6-macOS-arm64.zip", build: Int = 21) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["version": "0.8.6", "build": build, "url": url, "size": 10,
             "sha256": String(repeating: "a", count: 64), "minimumSystemVersion": "14.0", "published": "2026-10-17",
             "notes": ["zh": ["更新内容"], "en": ["Changes"]]])
@@ -22,13 +22,20 @@ final class FoxUpdateTests: XCTestCase {
     }
     func testOnlyOwnRepositoryAndArchitectureAreEligible() throws {
         let key = Curve25519.Signing.PrivateKey()
+        let releases = "https://github.com/kains2866/fox-find/releases"
+        XCTAssertEqual(FoxUpdateTrust.releases.absoluteString, releases)
+        XCTAssertEqual(FoxUpdateTrust.feed.absoluteString, releases + "/latest/download/fox-find-update.json")
         for url in ["https://github.com/other/fox-find/releases/download/v1/a-macOS-arm64.zip",
-                    "https://github.com/Livindesign/fox-find/releases/download/v1/a-macOS-x86.zip",
-                    "http://github.com/Livindesign/fox-find/releases/download/v1/a-macOS-arm64.zip",
-                    "https://evil.example/Livindesign/fox-find/releases/download/v1/a-macOS-arm64.zip"] {
+                    "https://github.com/Livindesign/fox-find/releases/download/v1/a-macOS-arm64.zip",
+                    releases + "/download/v1/a-macOS-x86.zip",
+                    releases + "/download/v1/a-macOS-arm64.zip?raw=1",
+                    "http://github.com/kains2866/fox-find/releases/download/v1/a-macOS-arm64.zip",
+                    "https://evil.example/kains2866/fox-find/releases/download/v1/a-macOS-arm64.zip"] {
             XCTAssertThrowsError(try FoxUpdateTrust.verify(signed(payload(url: url), key: key), publicKey: key.publicKey.rawRepresentation))
         }
         XCTAssertTrue(FoxUpdateTrust.allowsRedirect(URL(string: "https://release-assets.githubusercontent.com/a?token=fixture")!))
+        XCTAssertTrue(FoxUpdateTrust.allowsRedirect(URL(string: releases + "/download/v1/fox-find-update.json")!))
+        XCTAssertFalse(FoxUpdateTrust.allowsRedirect(URL(string: "https://github.com/Livindesign/fox-find/releases/download/v1/fox-find-update.json")!))
         for url in ["http://github.com/a", "https://github.com.evil.test/a", "https://evil.test/a", "https://user:pass@github.com/a", "https://github.com:9999/a"] {
             XCTAssertFalse(FoxUpdateTrust.allowsRedirect(URL(string: url)!))
         }
