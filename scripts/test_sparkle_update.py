@@ -15,7 +15,8 @@ class Feed(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def copyfile(self, source, output):
-        if self.path.endswith('.zip') and self.path.startswith(('/cancel/', '/disconnect/')):
+        first_attempt = self.path.startswith('/upgrade/') and self.server.visits.count(self.path) == 1
+        if self.path.endswith('.zip') and (first_attempt or self.path.startswith(('/cancel/', '/disconnect/'))):
             try:
                 while chunk := source.read(32768):
                     output.write(chunk)
@@ -97,8 +98,10 @@ print(k.rawRepresentation.base64EncodedString(), k.publicKey.rawRepresentation.b
             data[len(data) // 2] ^= 1
             zipfile.write_bytes(data)
         run(binary, mode, base, str(zipfile.stat().st_size), timeout=55)
-        assert server.visits.count(f'/{mode}/appcast.xml') == 1, server.visits
-        assert (f'/{mode}/{zipfile.name}' in server.visits) == (mode not in ['wrong-app', 'downgrade', 'bad-feed'])
+        attempts = 2 if mode == 'upgrade' else 1
+        assert server.visits.count(f'/{mode}/appcast.xml') == attempts, server.visits
+        downloads = 0 if mode in ['wrong-app', 'downgrade', 'bad-feed'] else attempts
+        assert server.visits.count(f'/{mode}/{zipfile.name}') == downloads, server.visits
         marker = root / 'reopened'
         if mode == 'upgrade':
             deadline = time.monotonic() + 30
