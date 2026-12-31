@@ -55,6 +55,21 @@ final class GridIconTests: XCTestCase {
         }
     }
 
+    func testGridButtonsKeepTheirVisibleTrackingAreaBetweenScrollSteps() throws {
+        _ = NSApplication.shared
+        for button in [FavoriteStarButton(frame: .zero), ToolbarButton(symbol: "ellipsis")] as [NSButton] {
+            button.frame = NSRect(x: 0, y: 0, width: 32, height: 32)
+            button.updateTrackingAreas()
+            func hoverAreas() -> [NSTrackingArea] {
+                button.trackingAreas.filter { $0.owner === button && $0.options.contains([.inVisibleRect, .mouseEnteredAndExited, .activeAlways]) }
+            }
+            let original = try XCTUnwrap(hoverAreas().first)
+            button.setFrameSize(NSSize(width: 28, height: 28))
+            button.updateTrackingAreas()
+            XCTAssertEqual(hoverAreas().count, 1)
+            XCTAssertTrue(hoverAreas().first === original)
+        }
+    }
     func testMissingGridItemCannotActOnAnOldFile() throws {
         try fixture { root, store in
             let grid = AssetGridView(frame: NSRect(x: 0, y: 0, width: 960, height: 518))
@@ -120,19 +135,25 @@ final class GridIconTests: XCTestCase {
         return condition()
     }
     func testGridKeepsPDFPageAfterMetadataAndMarksDisconnectedVolumes() throws {
+        let language = L10n.snapshotChinese
+        L10n.snapshotChinese = false
+        defer { L10n.snapshotChinese = language }
         try fixture { root, store in
             for online in [true, false] {
-                let hit = SupplementaryHit(sourceID: "fixture", entryID: 0, detail: "合同", matchedPage: 201, matchedText: "合同")
+                let hit = SupplementaryHit(sourceID: "fixture", entryID: 0, detail: "合同", semanticScore: 0.8, matchedPage: 4999, matchedText: "合同")
                 let item = file("Report.pdf", root: root, store: store, online: online, detail: hit)
                 let grid = AssetGridView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
                 grid.item = { _ in item }; grid.reload(count: 1, selection: 0); grid.layoutSubtreeIfNeeded()
                 let cell = grid.collectionView(grid.collection, itemForRepresentedObjectAt: IndexPath(item: 0, section: 0))
+                cell.view.setFrameSize(NSSize(width: 194, height: 174)); cell.view.layoutSubtreeIfNeeded()
                 let label = try XCTUnwrap(cell.view.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue != item.name })
                 if online {
                     label.toolTip = "waiting"
                     XCTAssertTrue(wait { label.toolTip != "waiting" })
                 } else { XCTAssertTrue(label.stringValue.contains(L10n.text("source.offline"))) }
-                XCTAssertTrue(label.stringValue.contains(L10n.text("workspace.page", "201")), label.stringValue)
+                let page = L10n.text("workspace.page", "4999")
+                XCTAssertTrue(label.stringValue.hasSuffix(page), label.stringValue)
+                XCTAssertLessThan(Theme.textWidth("… " + page, font: try XCTUnwrap(label.font)), label.frame.width)
                 XCTAssertEqual(label.lineBreakMode, .byTruncatingHead)
                 XCTAssertTrue(label.toolTip?.contains(label.stringValue) == true)
             }

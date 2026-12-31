@@ -250,6 +250,10 @@ final class FilterTitleView: NSView {
 
 // Animate only the backing layer's presentation. Native tracking and hit areas stay fixed.
 class PanelButton: NSButton {
+    func installHoverTracking() {
+        // AppKit tracks the visible portion through scrolling, resizing and reuse.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
     override func keyDown(with event: NSEvent) {
         if isEnabled, [36, 49, 76].contains(event.keyCode), event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
             if !event.isARepeat { performClick(nil) }
@@ -285,7 +289,6 @@ class ChromeButton: PanelButton {
     var leadingSymbol: NSImage? { didSet { filterIcon.image = leadingSymbol; needsLayout = true; needsDisplay = true } }
     private let filterIcon = NSImageView()
     var textTint: NSColor?
-    private var tracking: NSTrackingArea?
     private let normalLabel = FilterTitleView()
     private let activeLabel = FilterTitleView()
     init(_ title: String, style: Style, size: CGFloat, weight: NSFont.Weight) {
@@ -294,6 +297,7 @@ class ChromeButton: PanelButton {
         self.title = title; font = .systemFont(ofSize: size, weight: weight)
         isBordered = false; bezelStyle = .regularSquare; setButtonType(.momentaryChange)
         target = self; action = #selector(pressed)
+        installHoverTracking()
         if style == .filter {
             filterIcon.imageScaling = .scaleProportionallyUpOrDown; addSubview(filterIcon)
             for label in [normalLabel, activeLabel] {
@@ -310,11 +314,6 @@ class ChromeButton: PanelButton {
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshColors() }
     override var acceptsFirstResponder: Bool { isEnabled && NSApp.isFullKeyboardAccessEnabled }
     @objc private func pressed() { onPress?() }
-    override func updateTrackingAreas() {
-        if let tracking { removeTrackingArea(tracking) }
-        tracking = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(tracking!); super.updateTrackingAreas()
-    }
     override func mouseEntered(with event: NSEvent) {
         guard let content = window?.contentView,
               let hit = content.hitTest(content.convert(event.locationInWindow, from: nil)),

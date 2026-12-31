@@ -39,18 +39,27 @@ final class ScrollWorkloadTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             let scroll = try XCTUnwrap((grid ? view.grid : view).subviews.compactMap { $0 as? ResultScrollView }.first)
             var work: [Double] = [], intervals: [Double] = [], previous = CACurrentMediaTime()
+            var viewport: [Double] = [], layout: [Double] = [], commit: [Double] = []
             for step in 0..<180 {
                 let now = CACurrentMediaTime(); if step > 0 { intervals.append((now - previous) * 1000) }; previous = now
                 // Deliver only to this fixture's scroll view, never the system event queue.
                 let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 0, wheel2: 0, wheel3: 0))
                 scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: cg)))
                 view.restoreScroll(NSPoint(x: 0, y: CGFloat(step) * 56))
-                surface.layoutSubtreeIfNeeded(); surface.displayIfNeeded(); CATransaction.flush()
-                work.append((CACurrentMediaTime() - now) * 1000)
+                let moved = CACurrentMediaTime()
+                surface.layoutSubtreeIfNeeded(); surface.displayIfNeeded()
+                let laidOut = CACurrentMediaTime()
+                CATransaction.flush()
+                let submitted = CACurrentMediaTime()
+                viewport.append((moved - now) * 1000)
+                layout.append((laidOut - moved) * 1000)
+                commit.append((submitted - laidOut) * 1000)
+                work.append((submitted - now) * 1000)
                 RunLoop.main.run(until: Date().addingTimeInterval(max(0.001, 1.0 / 120 - (CACurrentMediaTime() - now))))
             }
             work.sort(); intervals.sort()
             let label = (apps ? "apps" : "all") + (grid ? "_grid" : "_list")
+            print("FOX_SCROLL_PHASES \(label) viewport_p95_ms=\(viewport.sorted()[171]) layout_p95_ms=\(layout.sorted()[171]) commit_p95_ms=\(commit.sorted()[171])")
             print("FOX_SCROLL_WORKLOAD \(label) count=\(result.items.count) initial_ms=\(initial) work_p95_ms=\(work[171]) work_max_ms=\(work.last!) interval_p95_ms=\(intervals[170]) stalls_25ms=\(intervals.filter { $0 > 25 }.count)")
             window.orderOut(nil); window.close()
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))

@@ -119,7 +119,6 @@ final class FileFavorites {
 
 final class FavoriteStarButton: PanelButton {
     private let symbol = NSImageView()
-    private var tracking: NSTrackingArea?
     private var hovered = false
     var onPress: (() -> Void)?
     private var displayedChinese = L10n.chinese
@@ -130,6 +129,7 @@ final class FavoriteStarButton: PanelButton {
         super.init(frame: frame)
         isBordered = false; setButtonType(.momentaryChange)
         target = self; action = #selector(pressed)
+        installHoverTracking()
         symbol.imageAlignment = .alignCenter; symbol.imageScaling = .scaleProportionallyUpOrDown
         addSubview(symbol); refresh()
     }
@@ -150,11 +150,6 @@ final class FavoriteStarButton: PanelButton {
             (cell?.isHighlighted == true ? Theme.Control.pressed : Theme.Control.rowHover).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
         }
-    }
-    override func updateTrackingAreas() {
-        if let tracking { removeTrackingArea(tracking) }
-        tracking = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(tracking!); super.updateTrackingAreas()
     }
     override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
     override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
