@@ -20,6 +20,9 @@ public final class IndexStore {
     public internal(set) var flags: UnsafeMutablePointer<UInt8>, depth: UnsafeMutablePointer<UInt8>, kind: UnsafeMutablePointer<UInt8>
     public internal(set) var names: UnsafeMutablePointer<UInt8>
     private var nameRegion: MappedNames?
+    // A rescan can retire over 100 MiB of metadata and hash storage at once.
+    // Only large anonymous allocations are tracked, outside query loops.
+    private var mappedColumns: [UnsafeMutableRawPointer: Int] = [:]
     internal var mappedNames: MappedNames? { nameRegion?.isFileBacked == true ? nameRegion : nil }
     public internal(set) var altOff: UnsafeMutablePointer<UInt32>, altOwner: UnsafeMutablePointer<UInt32>, altNames: UnsafeMutablePointer<UInt8>
     public internal(set) var table: UnsafeMutablePointer<UInt32>?
@@ -33,6 +36,38 @@ public final class IndexStore {
         let ptr = malloc(max(1, count) * MemoryLayout<T>.stride)!
         return ptr.bindMemory(to: T.self, capacity: max(1, count))
     }
+    static func allocateColumn<T: FixedWidthInteger>(_ type: T.Type, _ count: Int) -> (pointer: UnsafeMutablePointer<T>, mappedBytes: Int) {
+        let bytes = count * MemoryLayout<T>.stride
+        if bytes >= MappedNames.minimumBytes,
+           let ptr = mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0), ptr != MAP_FAILED {
+            return (ptr.bindMemory(to: type, capacity: count), bytes)
+        }
+        return (alloc(type, count), 0)
+    }
+    private static func column<T: FixedWidthInteger>(_ type: T.Type, _ count: Int, _ regions: inout [UnsafeMutableRawPointer: Int]) -> UnsafeMutablePointer<T> {
+        let (pointer, bytes) = allocateColumn(type, count)
+        if bytes > 0 { regions[UnsafeMutableRawPointer(pointer)] = bytes }
+        return pointer
+    }
+    private func releaseColumn(_ pointer: UnsafeMutableRawPointer) {
+        if let bytes = mappedColumns.removeValue(forKey: pointer) { munmap(pointer, bytes) }
+        else { free(pointer) }
+    }
+    func grow<T: FixedWidthInteger>(_ pointer: inout UnsafeMutablePointer<T>, to capacity: Int) {
+        let raw = UnsafeMutableRawPointer(pointer)
+        guard let bytes = mappedColumns[raw] else {
+            pointer = realloc(raw, capacity * MemoryLayout<T>.stride)!.bindMemory(to: T.self, capacity: capacity)
+            return
+        }
+        pointer = Self.column(T.self, capacity, &mappedColumns)
+        memcpy(pointer, raw, bytes)
+        releaseColumn(raw)
+    }
+    func installHash(_ built: (pointer: UnsafeMutablePointer<UInt32>, capacity: Int, mappedBytes: Int)) {
+        if let table { releaseColumn(table) }
+        if built.mappedBytes > 0 { mappedColumns[UnsafeMutableRawPointer(built.pointer)] = built.mappedBytes }
+        table = built.pointer; tableCapacity = built.capacity; tableUsed = count
+    }
     init(rootPath: String, count: Int, namesLen: Int, altCount: Int, altLen: Int, fingerprint: UInt64, homeIndex: UInt32, finishedAt: UInt64, caseSensitiveNames: Bool = false,
          mapNames: (Int) -> MappedNames? = { _ in nil }) {
         self.rootPath = rootPath; self.count = count; self.namesLen = namesLen; self.altCount = altCount; self.altLen = altLen
@@ -42,20 +77,26 @@ public final class IndexStore {
         self.altCapacity = altCount + altCount / divisor; self.altNamesCapacity = altLen + altLen / divisor
         self.configFingerprint = fingerprint; self.homeIndex = homeIndex; self.scanFinishedAt = finishedAt; self.liveCount = count
         self.caseSensitiveNames = caseSensitiveNames
-        nameOff = Self.alloc(UInt32.self, capacity + 1); parent = Self.alloc(UInt32.self, capacity)
-        sizeC = Self.alloc(UInt32.self, capacity); mtime = Self.alloc(UInt32.self, capacity)
-        flags = Self.alloc(UInt8.self, capacity); depth = Self.alloc(UInt8.self, capacity); kind = Self.alloc(UInt8.self, capacity)
+        nameOff = Self.column(UInt32.self, capacity + 1, &mappedColumns)
+        parent = Self.column(UInt32.self, capacity, &mappedColumns)
+        sizeC = Self.column(UInt32.self, capacity, &mappedColumns)
+        mtime = Self.column(UInt32.self, capacity, &mappedColumns)
+        flags = Self.column(UInt8.self, capacity, &mappedColumns)
+        depth = Self.column(UInt8.self, capacity, &mappedColumns)
+        kind = Self.column(UInt8.self, capacity, &mappedColumns)
         let region = mapNames(namesCapacity) ?? MappedNames(anonymousCapacity: namesCapacity)
         nameRegion = region; names = region?.bytes ?? Self.alloc(UInt8.self, namesCapacity)
-        altOff = Self.alloc(UInt32.self, altCapacity + 1)
-        altOwner = Self.alloc(UInt32.self, altCapacity); altNames = Self.alloc(UInt8.self, altNamesCapacity)
+        altOff = Self.column(UInt32.self, altCapacity + 1, &mappedColumns)
+        altOwner = Self.column(UInt32.self, altCapacity, &mappedColumns)
+        altNames = Self.column(UInt8.self, altNamesCapacity, &mappedColumns)
         pthread_rwlock_init(&rwlock, nil)
     }
     deinit {
-        free(nameOff); free(parent); free(sizeC); free(mtime)
-        free(flags); free(depth); free(kind)
+        releaseColumn(nameOff); releaseColumn(parent); releaseColumn(sizeC); releaseColumn(mtime)
+        releaseColumn(flags); releaseColumn(depth); releaseColumn(kind)
         if nameRegion == nil { free(names) }
-        free(table); free(altOff); free(altOwner); free(altNames)
+        if let table { releaseColumn(table) }
+        releaseColumn(altOff); releaseColumn(altOwner); releaseColumn(altNames)
         pthread_rwlock_destroy(&rwlock)
     }
     // A save can race a search or a newer event. Never queue a writer in front

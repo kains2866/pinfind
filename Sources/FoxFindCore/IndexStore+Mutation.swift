@@ -16,14 +16,11 @@ extension IndexStore {
         installHash(built)
     }
     // Only the event queue writes while the private table is built; searches use SoA arrays.
-    internal func makeHash() -> (pointer: UnsafeMutablePointer<UInt32>, capacity: Int) {
+    internal func makeHash() -> (pointer: UnsafeMutablePointer<UInt32>, capacity: Int, mappedBytes: Int) {
         let capacity = max(1024, count * 5 / 4)
-        let pointer = malloc(capacity * 4)!.bindMemory(to: UInt32.self, capacity: capacity)
+        let (pointer, mappedBytes) = Self.allocateColumn(UInt32.self, capacity)
         sift_build_hash(pointer, capacity, parent, names, nameOff, count, caseSensitiveNames ? 1 : 0)
-        return (pointer, capacity)
-    }
-    internal func installHash(_ built: (pointer: UnsafeMutablePointer<UInt32>, capacity: Int)) {
-        free(table); table = built.pointer; tableCapacity = built.capacity; tableUsed = count
+        return (pointer, capacity, mappedBytes)
     }
     private func hashSlot(_ hash: UInt64) -> Int {
         Int(hash.multipliedFullWidth(by: UInt64(tableCapacity)).high)
@@ -90,9 +87,6 @@ extension IndexStore {
             i = child
         }
         return i
-    }
-    private func grow<T>(_ pointer: inout UnsafeMutablePointer<T>, to n: Int) {
-        pointer = realloc(pointer, max(1, n) * MemoryLayout<T>.stride)!.bindMemory(to: T.self, capacity: max(1, n))
     }
     private func expanded(_ capacity: Int, minimum: Int) -> Int {
         max(minimum, capacity + max(1, capacity / (capacity >= 100_000 ? 4 : 2)))

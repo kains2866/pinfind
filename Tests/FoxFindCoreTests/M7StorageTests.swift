@@ -102,6 +102,32 @@ final class M7StorageTests: XCTestCase {
         }
     }
 
+    func testLargeIndexColumnGrowthKeepsEntriesAndRebuildsLookup() throws {
+        let count = 270_000
+        let worker = ScanWorker()
+        for i in 1...count {
+            Array("file-\(i)".utf8).withUnsafeBufferPointer {
+                worker.append(id: UInt32(i), parent: 0, size: UInt32(i), mtime: 12, flags: 128, depth: 1, kind: 3, name: $0)
+            }
+        }
+        let scan = ScanOutput(workers: [worker], count: count + 1, homeIndex: .max, elapsed: 0, finishedAt: 0)
+        let store = IndexStore(scan: scan, config: IndexConfig(rootPath: "/Synthetic"))
+        store.buildHash()
+        let capacity = store.capacity
+        for i in (count + 1)...(capacity + 2) {
+            Array("file-\(i)".utf8).withUnsafeBufferPointer {
+                _ = store.insert(parent: 0, name: $0, attrs: .init(type: 0, size: UInt64(i)))
+            }
+        }
+        XCTAssertGreaterThan(store.capacity, capacity)
+        store.buildHash()
+        for i in [1, count, count + 1, capacity, capacity + 2] {
+            XCTAssertEqual(store.resolve(path: "/Synthetic/file-\(i)"), UInt32(i))
+            XCTAssertEqual(store.size(UInt32(i)), UInt64(i))
+        }
+        XCTAssertEqual(store.liveCount, capacity + 3)
+    }
+
     func testPublishedSnapshotReleasesHeapNamesAndPreservesPrivateUpdates() throws {
         try withTempDirectory { directory in
             let db = directory.appendingPathComponent("snapshot.oilfind").path
