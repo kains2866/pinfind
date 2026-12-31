@@ -18,6 +18,10 @@ def verify_app(app, info):
     require(plistlib.loads((contents / 'Info.plist').read_bytes()) == info, 'Unexpected application metadata')
     for name in ['MacOS/FoxFind', 'Helpers/foxfind-semantic-worker', 'Frameworks/Sparkle.framework/Sparkle']:
         require('arm64' in run('lipo', '-archs', contents / name).split(), name)
+    local_paths = [str(path).encode() + b'/' for path in (Path.home(), Path(__file__).resolve().parents[1])]
+    for name in ['MacOS/FoxFind', 'Helpers/foxfind-semantic-worker']:
+        binary = (contents / name).read_bytes()
+        require(not any(path in binary for path in local_paths), f'Local build path embedded in {name}')
     for name in ['Sparkle-LICENSE', 'LICENSES/Oil-Find-MIT.txt', 'LICENSES/DigUp-MIT.txt', 'AppIcon.icns']:
         require((contents / 'Resources' / name).is_file(), name)
     return {str(p.relative_to(app)): (str(p.readlink()) if p.is_symlink() else hashlib.sha256(p.read_bytes()).hexdigest())

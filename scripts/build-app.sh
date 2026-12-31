@@ -21,7 +21,9 @@ APP_PATH="$STAGING_DIR/Pinfind.app"
 mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources" "$APP_PATH/Contents/Helpers"
 cp "$BINARY_DIR/foxfind-semantic-worker" "$APP_PATH/Contents/Helpers/foxfind-semantic-worker"
 cp "$BINARY_DIR/FoxFind" "$APP_PATH/Contents/MacOS/FoxFind"
-if [[ "$CONFIGURATION" == release ]]; then strip -S "$APP_PATH/Contents/MacOS/FoxFind"; fi
+if [[ "$CONFIGURATION" == release ]]; then
+  strip -S "$APP_PATH/Contents/MacOS/FoxFind" "$APP_PATH/Contents/Helpers/foxfind-semantic-worker"
+fi
 cp Resources/Info.plist "$APP_PATH/Contents/Info.plist"
 cp -R "$BINARY_DIR/FoxFind_FoxFindApp.bundle" "$APP_PATH/Contents/Resources/"
 cp Resources/Pinfind.icns "$APP_PATH/Contents/Resources/AppIcon.icns"
