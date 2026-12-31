@@ -2,7 +2,7 @@
 
 Pinfind 0.0.2 (build 43) is the first build of this fork with Sparkle support. The older Fox Find 0.0.1 preview cannot install it automatically. Quit the old app and install **Pinfind.app** once from the verified DMG. Keep only one copy in use. The bundle identifier `io.github.kains2866.fox-find`, `kains-fox-find` links, shortcuts, preferences and storage locations are unchanged. macOS may ask for permissions again after a change of signing identity.
 
-从本分支的 Fox Find 0.0.1 升级时，先退出旧版，再将 DMG 中的 Pinfind 拖入「应用程序」。现有设置、索引和收集篮继续使用。签名身份变化时，macOS 可能要求重新确认权限。不要同时运行两个版本。未发布正式版时，[版本页](https://github.com/kains2866/fox-find/releases)可能为空。
+从本分支的 Fox Find 0.0.1 升级时，先退出旧版，再从[版本页](https://github.com/kains2866/fox-find/releases/latest)下载 DMG，将 Pinfind 拖入「应用程序」。现有设置、索引和收集篮继续使用。签名身份变化时，macOS 可能要求重新确认权限。不要同时运行两个版本。
 
 The standard release uses **Apple Development** signing without Apple notarization. On first launch, if macOS cannot verify the developer, verify the source and follow [Apple’s Open Anyway instructions](https://support.apple.com/en-us/102445) for Pinfind in **System Settings → Privacy & Security**. Sparkle verifies subsequent updates using Pinfind’s own public key.
 
