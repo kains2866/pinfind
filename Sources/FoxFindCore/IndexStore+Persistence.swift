@@ -4,14 +4,20 @@ import CFoxFind
 
 public enum IndexPersistenceError: Error { case noSpace, io(Int32) }
 extension IndexStore {
-    private var fileLength: Int { 256 + rootPath.utf8.count + (count+1)*4 + count*4*3 + count*3 + namesLen + (altCount+1)*4 + altCount*4 + altLen }
+    private var namesOffset: Int { 256 + rootPath.utf8.count + (count+1)*4 + count*4*3 + count*3 }
+    private var fileLength: Int { namesOffset + namesLen + (altCount+1)*4 + altCount*4 + altLen }
     public func save(to path: String) throws {
-        try read { try saveLocked(to: path) }
+        _ = try read { try saveLocked(to: path, mapNames: false) }
     }
     internal func saveSnapshot(to path: String) throws -> UInt64 {
-        try read { try saveLocked(to: path); return snapshotVersion }
+        let (saved, mapping) = try read { (snapshotVersion, try saveLocked(to: path, mapNames: true)) }
+        if let mapping {
+            mapping.prepareForSearch()
+            installNamesIfIdle(mapping, savedVersion: saved)
+        }
+        return saved
     }
-    private func saveLocked(to path: String) throws {
+    private func saveLocked(to path: String, mapNames: Bool) throws -> MappedNames? {
         let coverageData = try JSONEncoder().encode(coverage)
         let dir = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
@@ -21,7 +27,7 @@ extension IndexStore {
         if UInt64(fs.f_bavail) * UInt64(fs.f_bsize) < UInt64(fileLength) * 2 { throw IndexPersistenceError.noSpace }
         // Concurrent snapshots can share a process. Never truncate a pre-existing file.
         let tmp = (dir as NSString).appendingPathComponent(".fox-find-\(UUID().uuidString).tmp")
-        let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        let fd = open(tmp, (mapNames ? O_RDWR : O_WRONLY) | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         if fd < 0 { throw IndexPersistenceError.io(errno) }
         var published = false
         defer { close(fd); if !published { unlink(tmp) } }
@@ -52,9 +58,23 @@ extension IndexStore {
         if fsync(fd) != 0 { throw IndexPersistenceError.io(errno) }
         if rename(tmp, path) != 0 { throw IndexPersistenceError.io(errno) }
         published = true
+        guard mapNames, namesLen >= MappedNames.minimumBytes, MappedNames.localSnapshotSize(fd) != nil else { return nil }
+        return MappedNames(fd: fd, offset: namesOffset, source: names, count: namesLen, capacity: namesCapacity)
     }
     public static func load(from path: String) -> IndexStore? {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe), data.count >= 256 else { return nil }
+        return decode(data, snapshotFD: nil)
+    }
+    internal static func loadSnapshot(from path: String) -> IndexStore? {
+        let fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return load(from: path) }
+        defer { close(fd) }
+        // Parse and map from the same descriptor, even if a new save replaces the path.
+        guard let size = MappedNames.localSnapshotSize(fd),
+              let ptr = mmap(nil, size, PROT_READ, MAP_PRIVATE, fd, 0), ptr != MAP_FAILED else { return load(from: path) }
+        return decode(Data(bytesNoCopy: ptr, count: size, deallocator: .unmap), snapshotFD: fd)
+    }
+    private static func decode(_ data: Data, snapshotFD: Int32?) -> IndexStore? {
         return data.withUnsafeBytes { raw -> IndexStore? in
             let p = raw.bindMemory(to: UInt8.self)
             guard p.prefix(8).elementsEqual(Array("SIFTIDX\0".utf8)) else { return nil }
@@ -95,10 +115,18 @@ extension IndexStore {
             pos += rootLen
             let homeIndex = u32(104), deletedCount = u32(108)
             let caseSensitiveNames = p[112] == 1
-            let s = IndexStore(rootPath: root, count: count, namesLen: namesLen, altCount: altCount, altLen: altLen, fingerprint: u64(48), homeIndex: homeIndex, finishedAt: u64(56), caseSensitiveNames: caseSensitiveNames)
+            let namesOffset = pos + nameOffBytes + entryWordBytes + entryFlagBytes
+            let s = IndexStore(rootPath: root, count: count, namesLen: namesLen, altCount: altCount, altLen: altLen, fingerprint: u64(48), homeIndex: homeIndex, finishedAt: u64(56), caseSensitiveNames: caseSensitiveNames) { capacity in
+                guard let fd = snapshotFD else { return nil }
+                return MappedNames(fd: fd, offset: namesOffset, source: raw.baseAddress! + namesOffset, count: namesLen, capacity: capacity)
+            }
             func copy(_ dst: UnsafeMutableRawPointer, _ n: Int) { if n > 0 { memcpy(dst, p.baseAddress!.advanced(by: pos), n) }; pos += n }
             copy(s.nameOff, (count+1)*4); copy(s.parent, count*4); copy(s.sizeC, count*4); copy(s.mtime, count*4)
-            copy(s.flags, count); copy(s.depth, count); copy(s.kind, count); copy(s.names, namesLen)
+            copy(s.flags, count); copy(s.depth, count); copy(s.kind, count)
+            if let mapping = s.mappedNames {
+                mapping.prepareForSearch()
+                pos += namesLen
+            } else { copy(s.names, namesLen) }
             copy(s.altOff, (altCount+1)*4); copy(s.altOwner, altCount*4); copy(s.altNames, altLen)
             if coverageLength > 0 {
                 guard let coverage = try? JSONDecoder().decode(CoverageStats.self, from: Data(p[pos..<(pos + coverageLength)])),

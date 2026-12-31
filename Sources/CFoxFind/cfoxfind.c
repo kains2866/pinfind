@@ -12,6 +12,13 @@
 #include <arm_neon.h>
 #endif
 
+// Establish read-only translations for the page-aligned file region before
+// publishing it. Writing even one byte would make the entire page private.
+void sift_touch_pages(const volatile uint8_t *base, size_t length) {
+    const size_t page = (size_t)getpagesize();
+    for (size_t offset = 0; offset < length; offset += page) (void)base[offset];
+}
+
 static inline uint8_t fold(uint8_t x) { return (uint8_t)(x | (((uint8_t)(x - 'A') < 26) ? 0x20 : 0)); }
 static inline int eq(uint8_t a, uint8_t b, int cs) { return cs ? a == b : fold(a) == b; }
 

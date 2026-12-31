@@ -51,6 +51,152 @@ final class M7StorageTests: XCTestCase {
         for byte in 0..<8 { data[offset + byte] = UInt8(truncatingIfNeeded: value >> (byte * 8)) }
     }
 
+    private func largeCatalog() -> IndexStore {
+        let store = emptyStore(caseSensitive: false)
+        let prefix = String(repeating: "a", count: 100)
+        for i in 1...12_000 {
+            Array("\(prefix)-\(i).txt".utf8).withUnsafeBufferPointer {
+                _ = store.insert(parent: 0, name: $0, attrs: EntryAttrs(type: 0))
+            }
+        }
+        return store
+    }
+
+    func testPublishedSnapshotReleasesHeapNamesAndPreservesPrivateUpdates() throws {
+        try withTempDirectory { directory in
+            let db = directory.appendingPathComponent("snapshot.oilfind").path
+            let store = largeCatalog(), original = store.name(1), last = store.name(12_000)
+            _ = try store.saveSnapshot(to: db)
+            XCTAssertNotNil(store.mappedNames)
+            let renamed = original.uppercased()
+            Array(renamed.utf8).withUnsafeBufferPointer {
+                XCTAssertEqual(store.update(1, name: $0, attrs: EntryAttrs(type: 0)), 1)
+            }
+            let new = Array("项目纪要.md".utf8).withUnsafeBufferPointer {
+                store.insert(parent: 0, name: $0, attrs: EntryAttrs(type: 0))
+            }
+            XCTAssertEqual(store.name(1), renamed)
+            XCTAssertEqual(store.name(12_000), last)
+            XCTAssertEqual(store.resolve(path: "/项目纪要.md"), new)
+            XCTAssertEqual(Searcher.search(.parse("xmjy"), in: store)?.items.first, new)
+            let previous = try XCTUnwrap(IndexStore.loadSnapshot(from: db))
+            XCTAssertNotNil(previous.mappedNames)
+            XCTAssertEqual(previous.name(1), original)
+            XCTAssertEqual(previous.count, 12_001)
+            _ = try store.saveSnapshot(to: db)
+            let latest = try XCTUnwrap(IndexStore.load(from: db))
+            XCTAssertNil(latest.mappedNames, "Public imports must not depend on a user-supplied file's lifetime")
+            XCTAssertEqual(latest.name(1), renamed)
+            XCTAssertEqual(latest.name(new), "项目纪要.md")
+            XCTAssertEqual(previous.name(1), original)
+        }
+    }
+
+    func testMappedNameTailAndAppendAcrossPageBoundaries() throws {
+        try withTempDirectory { directory in
+            let db = directory.appendingPathComponent("boundary.oilfind").path
+            let source = largeCatalog(), page = Int(getpagesize())
+            for delta in [-1, 0, 1] {
+                // Move the end of the name blob to one byte either side of a
+                // page boundary, then append into the anonymous region.
+                let offset = 256 + source.rootPath.utf8.count + 4 + 19 * (source.count + 1)
+                let length = page * 2 - (offset + source.namesLen) % page + delta
+                let tail = String(repeating: "z", count: length - 4) + ".txt"
+                let id = Array(tail.utf8).withUnsafeBufferPointer { source.insert(parent: 0, name: $0, attrs: .init(type: 0)) }
+                try source.save(to: db)
+                let loaded = try XCTUnwrap(IndexStore.loadSnapshot(from: db))
+                XCTAssertNotNil(loaded.mappedNames)
+                XCTAssertEqual(memcmp(loaded.names, source.names, source.namesLen), 0)
+                XCTAssertEqual(loaded.name(id), tail)
+                let next = Array("after.md".utf8).withUnsafeBufferPointer { loaded.insert(parent: 0, name: $0, attrs: .init(type: 0)) }
+                XCTAssertEqual(loaded.name(next), "after.md")
+                XCTAssertEqual(loaded.name(id), tail)
+                XCTAssertEqual(IndexStore.load(from: db)?.count, source.count)
+            }
+            // Reject a truncated snapshot before mapping any of its names.
+            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: db))
+            try handle.truncate(atOffset: handle.seekToEnd() - 1)
+            try handle.close()
+            XCTAssertNil(IndexStore.loadSnapshot(from: db))
+        }
+    }
+
+    func testMappedCatalogSurvivesUnlinkGrowthCompactionAndFailedPublication() throws {
+        try withTempDirectory { directory in
+            let db = directory.appendingPathComponent("index.oilfind").path
+            let original = largeCatalog()
+            try original.save(to: db)
+            let loaded = try XCTUnwrap(IndexStore.loadSnapshot(from: db))
+            XCTAssertNotNil(loaded.mappedNames)
+            try FileManager.default.removeItem(atPath: db)
+            loaded.buildHash()
+            XCTAssertThrowsError(try loaded.saveSnapshot(to: directory.path))
+            XCTAssertNotNil(loaded.mappedNames)
+            let capacity = loaded.namesCapacity
+            let prefix = String(repeating: "b", count: 120)
+            while loaded.namesLen <= capacity {
+                Array("\(prefix)-\(loaded.count).txt".utf8).withUnsafeBufferPointer {
+                    _ = loaded.insert(parent: 0, name: $0, attrs: EntryAttrs(type: 0))
+                }
+            }
+            XCTAssertNil(loaded.mappedNames)
+            XCTAssertEqual(loaded.name(12_000), original.name(12_000))
+            let last = loaded.path(UInt32(loaded.count - 1))
+            XCTAssertEqual(loaded.resolve(path: last), UInt32(loaded.count - 1))
+            _ = try loaded.saveSnapshot(to: db)
+            XCTAssertNotNil(loaded.mappedNames)
+            loaded.remove(1)
+            let compact = loaded.compacted()
+            XCTAssertEqual(compact.liveCount, loaded.count - 1)
+            XCTAssertNil(compact.resolve(path: original.path(1)))
+            XCTAssertEqual(compact.resolve(path: last), UInt32(compact.count - 1))
+        }
+    }
+
+    func testSavingWhileReadingOrAfterRenameCannotReplaceLiveNames() throws {
+        try withTempDirectory { directory in
+            let db = directory.appendingPathComponent("index.oilfind").path
+            let store = largeCatalog()
+            let version = try store.saveSnapshot(to: db)
+            let initial = try XCTUnwrap(store.mappedNames)
+            // Keep a reader active when the saver tries to install a mapping.
+            let done = DispatchSemaphore(value: 0)
+            store.read {
+                DispatchQueue.global().async {
+                    defer { done.signal() }
+                    do { _ = try store.saveSnapshot(to: db) } catch { XCTFail("\(error)") }
+                }
+                XCTAssertEqual(done.wait(timeout: .now() + 5), .success)
+                XCTAssertTrue(store.mappedNames === initial)
+            }
+            let old = try XCTUnwrap(IndexStore.loadSnapshot(from: db)?.mappedNames)
+            let renamed = store.name(1).uppercased()
+            store.write {
+                Array(renamed.utf8).withUnsafeBufferPointer {
+                    _ = store.update(1, name: $0, attrs: EntryAttrs(type: 0))
+                }
+                store.version &+= 1
+            }
+            store.installNamesIfIdle(old, savedVersion: version)
+            XCTAssertEqual(store.name(1), renamed)
+            XCTAssertTrue(store.mappedNames === initial)
+        }
+    }
+
+    func testSmallOrSharedSnapshotsRetainIndependentStorage() throws {
+        try withTempDirectory { directory in
+            let db = directory.appendingPathComponent("index.oilfind").path
+            _ = try persistenceStore().saveSnapshot(to: db)
+            XCTAssertNil(try XCTUnwrap(IndexStore.loadSnapshot(from: db)).mappedNames)
+            try largeCatalog().save(to: db)
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: db)
+            let loaded = try XCTUnwrap(IndexStore.loadSnapshot(from: db))
+            XCTAssertNil(loaded.mappedNames)
+            try Data().write(to: URL(fileURLWithPath: db))
+            XCTAssertTrue(loaded.name(12_000).hasSuffix("-12000.txt"))
+        }
+    }
+
     func testIndexSaveUsesPrivateFilesAndLeavesUnrelatedStagingFilesAlone() throws {
         try withTempDirectory { directory in
             let fm = FileManager.default

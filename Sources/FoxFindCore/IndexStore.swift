@@ -19,6 +19,7 @@ public final class IndexStore {
     public internal(set) var sizeC: UnsafeMutablePointer<UInt32>, mtime: UnsafeMutablePointer<UInt32>
     public internal(set) var flags: UnsafeMutablePointer<UInt8>, depth: UnsafeMutablePointer<UInt8>, kind: UnsafeMutablePointer<UInt8>
     public internal(set) var names: UnsafeMutablePointer<UInt8>
+    internal private(set) var mappedNames: MappedNames?
     public internal(set) var altOff: UnsafeMutablePointer<UInt32>, altOwner: UnsafeMutablePointer<UInt32>, altNames: UnsafeMutablePointer<UInt8>
     public internal(set) var table: UnsafeMutablePointer<UInt32>?
     public internal(set) var tableCapacity = 0
@@ -31,7 +32,8 @@ public final class IndexStore {
         let ptr = malloc(max(1, count) * MemoryLayout<T>.stride)!
         return ptr.bindMemory(to: T.self, capacity: max(1, count))
     }
-    init(rootPath: String, count: Int, namesLen: Int, altCount: Int, altLen: Int, fingerprint: UInt64, homeIndex: UInt32, finishedAt: UInt64, caseSensitiveNames: Bool = false) {
+    init(rootPath: String, count: Int, namesLen: Int, altCount: Int, altLen: Int, fingerprint: UInt64, homeIndex: UInt32, finishedAt: UInt64, caseSensitiveNames: Bool = false,
+         mapNames: (Int) -> MappedNames? = { _ in nil }) {
         self.rootPath = rootPath; self.count = count; self.namesLen = namesLen; self.altCount = altCount; self.altLen = altLen
         // Keep insertion slack for FSEvents, but reserve less space for large, mostly stable catalogs.
         let divisor = count >= 100_000 ? 8 : 4
@@ -42,15 +44,37 @@ public final class IndexStore {
         nameOff = Self.alloc(UInt32.self, capacity + 1); parent = Self.alloc(UInt32.self, capacity)
         sizeC = Self.alloc(UInt32.self, capacity); mtime = Self.alloc(UInt32.self, capacity)
         flags = Self.alloc(UInt8.self, capacity); depth = Self.alloc(UInt8.self, capacity); kind = Self.alloc(UInt8.self, capacity)
-        names = Self.alloc(UInt8.self, namesCapacity); altOff = Self.alloc(UInt32.self, altCapacity + 1)
+        let mapping = mapNames(namesCapacity)
+        mappedNames = mapping; names = mapping?.bytes ?? Self.alloc(UInt8.self, namesCapacity)
+        altOff = Self.alloc(UInt32.self, altCapacity + 1)
         altOwner = Self.alloc(UInt32.self, altCapacity); altNames = Self.alloc(UInt8.self, altNamesCapacity)
         pthread_rwlock_init(&rwlock, nil)
     }
     deinit {
         free(nameOff); free(parent); free(sizeC); free(mtime)
-        free(flags); free(depth); free(kind); free(names)
+        free(flags); free(depth); free(kind)
+        if mappedNames == nil { free(names) }
         free(table); free(altOff); free(altOwner); free(altNames)
         pthread_rwlock_destroy(&rwlock)
+    }
+    // A save can race a search or a newer event. Never queue a writer in front
+    // of a search just to replace equivalent bytes with a file-backed buffer.
+    internal func installNamesIfIdle(_ mapping: MappedNames, savedVersion: UInt64) {
+        guard pthread_rwlock_trywrlock(&rwlock) == 0 else { return }
+        defer { pthread_rwlock_unlock(&rwlock) }
+        guard snapshotVersion == savedVersion else { return }
+        if mappedNames == nil { free(names) }
+        names = mapping.bytes; mappedNames = mapping
+    }
+    internal func growNames(to capacity: Int) {
+        if mappedNames != nil {
+            let buffer = Self.alloc(UInt8.self, capacity)
+            buffer.update(from: names, count: namesLen)
+            names = buffer; mappedNames = nil
+        } else {
+            names = realloc(names, capacity)!.bindMemory(to: UInt8.self, capacity: capacity)
+        }
+        namesCapacity = capacity
     }
     public func read<T>(_ body: () throws -> T) rethrows -> T { pthread_rwlock_rdlock(&rwlock); defer { pthread_rwlock_unlock(&rwlock) }; return try body() }
     public func write<T>(_ body: () throws -> T) rethrows -> T { pthread_rwlock_wrlock(&rwlock); defer { pthread_rwlock_unlock(&rwlock) }; return try body() }

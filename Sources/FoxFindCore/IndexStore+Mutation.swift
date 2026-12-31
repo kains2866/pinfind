@@ -122,8 +122,7 @@ extension IndexStore {
         if table == nil { buildHash() }
         ensureEntries()
         if namesLen + name.count > namesCapacity {
-            namesCapacity = expanded(namesCapacity, minimum: namesLen + name.count)
-            grow(&names, to: namesCapacity)
+            growNames(to: expanded(namesCapacity, minimum: namesLen + name.count))
         }
         let i = UInt32(count), n = count, pi = Int(p)
         let inherited = Classifier.inheritedForChildren(dirFlags: flags[pi], dirName: nameBytes(p), dirDepth: depth[pi], parentName: nameBytes(parent[Int(parent[pi])]), isHome: p == homeIndex)

@@ -142,7 +142,7 @@ public final class IndexManager {
         let config = self.config
         scanQueue.async { [weak self] in
             guard let self, self.valid(token) else { return }
-            let loaded = IndexStore.load(from: self.dbURL.path).flatMap { self.prepareOffline($0, config: config, token: token) ? $0 : nil }
+            let loaded = IndexStore.loadSnapshot(from: self.dbURL.path).flatMap { self.prepareOffline($0, config: config, token: token) ? $0 : nil }
             self.eventQueue.async {
                 guard self.valid(token) else { return }
                 guard let loaded else {
@@ -168,7 +168,7 @@ public final class IndexManager {
                     return
                 }
                 let uuid = self.deviceUUID(config: config)
-                if let s = IndexStore.load(from: self.dbURL.path), s.configFingerprint == self.fingerprint(config),
+                if let s = IndexStore.loadSnapshot(from: self.dbURL.path), s.configFingerprint == self.fingerprint(config),
                    (self.volumeUUID != nil || s.rootPath == config.rootPath), self.cursorIsValid(s, config: config, uuid: uuid) {
                     let rootChanged = s.rootPath != config.rootPath
                     if self.volumeUUID != nil { s.rebase(to: config.rootPath) }
@@ -180,7 +180,8 @@ public final class IndexManager {
                         DispatchQueue.global(qos: .utility).async { _ = Pinyin.shared }
                         self.onBeforeLoadedHashBuild?()
                         let begin = CFAbsoluteTimeGetCurrent()
-                        let built = s.makeHash()
+                        // A snapshot save may swap the name buffer once readers leave.
+                        let built = s.read { s.makeHash() }
                         s.write { s.installHash(built) }
                         self.locked { self.hashMs = (CFAbsoluteTimeGetCurrent() - begin) * 1000 }
                         let updater = IndexUpdater(config: config)

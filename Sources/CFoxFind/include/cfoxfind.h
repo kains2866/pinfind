@@ -2,6 +2,7 @@
 #define CFOXFIND_H
 #include <stddef.h>
 #include <stdint.h>
+void sift_touch_pages(const volatile uint8_t *base, size_t length);
 /* AND clauses of OR terms over fixed-size Bloom blocks; bits are prehashed. */
 typedef struct { uint32_t start, count; } SiftBloomSpan;
 size_t sift_filter_bloom(const uint8_t *blocks, size_t stride, uint32_t first, uint32_t end,
