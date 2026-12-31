@@ -13,19 +13,28 @@ final class SpotlightShortcut: NSObject, ObservableObject {
     private let requestAccess: () -> Void
     private let connect: (@escaping (SpotlightTapEvent) -> Void) -> SpotlightTap?
     private let activate: () -> Void
+    private let now: () -> TimeInterval
+    private let timeoutWindow: TimeInterval
+    private let wakeRetryDelay: TimeInterval
     private var tap: SpotlightTap?
+    private var wakeRetryWork: DispatchWorkItem?
     private var generation = 0
     private var running = false, sleeping = false, away = false
-    private var recoveredTimeout = false
+    private var lastTimeout: TimeInterval?
 
     init(defaults: UserDefaults = .standard, trusted: @escaping () -> Bool = AXIsProcessTrusted,
          requestAccess: @escaping () -> Void = Permissions.requestShortcutAccess,
          connect: @escaping (@escaping (SpotlightTapEvent) -> Void) -> SpotlightTap? = CommandSpaceTap.init,
+         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         timeoutWindow: TimeInterval = 60, wakeRetryDelay: TimeInterval = 1.5,
          activate: @escaping () -> Void) {
         self.defaults = defaults
         self.trusted = trusted
         self.requestAccess = requestAccess
         self.connect = connect
+        self.now = now
+        self.timeoutWindow = timeoutWindow
+        self.wakeRetryDelay = wakeRetryDelay
         self.activate = activate
     }
 
@@ -71,7 +80,7 @@ final class SpotlightShortcut: NSObject, ObservableObject {
 
     func retry() {
         guard running, defaults.bool(forKey: Self.key) else { return }
-        recoveredTimeout = false
+        lastTimeout = nil
         install()
     }
 
@@ -97,13 +106,26 @@ final class SpotlightShortcut: NSObject, ObservableObject {
         guard enabled else { return }
         if sleeping || away {
             disconnect()
-            if state != .unavailable { state = .suspended }
-        } else if state == .suspended { retry() }
-        else { refresh() }
+            state = .suspended
+        } else if state == .suspended {
+            retry()
+            if state == .unavailable, wakeRetryDelay > 0 {
+                let token = generation
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.running, self.generation == token,
+                          !self.sleeping, !self.away, self.state == .unavailable else { return }
+                    self.wakeRetryWork = nil
+                    self.install()
+                }
+                wakeRetryWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + wakeRetryDelay, execute: work)
+            }
+        } else { refresh() }
     }
 
     private func disconnect() {
         generation &+= 1
+        wakeRetryWork?.cancel(); wakeRetryWork = nil
         tap?.invalidate(); tap = nil
     }
 
@@ -123,12 +145,18 @@ final class SpotlightShortcut: NSObject, ObservableObject {
         switch event {
         case .pressed:
             guard state == .active, tap?.active == true else { return }
-            recoveredTimeout = false
+            lastTimeout = nil
             activate()
-        case .timeout where !recoveredTimeout:
-            recoveredTimeout = true
-            install()
-        case .timeout, .disabled, .permissionLost:
+        case .timeout:
+            let timestamp = now()
+            if let previous = lastTimeout, timestamp - previous < timeoutWindow {
+                disconnect()
+                state = trusted() ? .unavailable : .needsAccess
+            } else {
+                lastTimeout = timestamp
+                install()
+            }
+        case .disabled, .permissionLost:
             disconnect()
             state = trusted() ? .unavailable : .needsAccess
         }

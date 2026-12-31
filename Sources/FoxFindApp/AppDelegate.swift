@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.show(source: source)
     }
     private func handleHotKey() {
+        spotlightShortcut.refresh()
         if welcomeState?.isShowing == true { finishWelcome(source: .hotkey) }
         else if guide.step == .contentSetup { returnFromGuideSettings(content: guide.content.searchable) }
         else { panel.toggle(source: .hotkey) }
@@ -264,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func menuWillOpen(_ menu: NSMenu) {
         defer { MenuIcons.decorate(menu) }
+        spotlightShortcut.refresh()
         refreshExtensionMenu()
         if let store = manager?.store { countItem?.title = L10n.text("menu.indexed", Presentation.countText(store.read { store.liveCount })) }
         else { countItem?.title = L10n.text("menu.indexing") }
@@ -289,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func performExtensionMenuAction() { appExtension?.settingsMenuItem?.action() }
     @objc private func showSearch() {
+        spotlightShortcut.refresh()
         if welcomeState?.isShowing == true { welcomeController?.present() }
         else { panel.show(source: .menu) }
     }

@@ -180,8 +180,11 @@ final class SettingsModel: ObservableObject {
         previewWithSpace = enabled
         preferences.set(enabled, forKey: "previewWithSpace")
     }
+    var hasPendingExcludedExtensions: Bool {
+        excludedExtensionsText != (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
+    }
     var hasPendingChanges: Bool {
-        recording || excludedExtensionsText != (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
+        recording || hasPendingExcludedExtensions
     }
     func commitExcludedExtensions() {
         excludedExtensionsText = SettingsPreferences.setExcludedExtensions(excludedExtensionsText, in: preferences)
@@ -242,7 +245,7 @@ final class SettingsModel: ObservableObject {
         let code = reset ? Shortcut.defaultKeyCode : UInt32(event.keyCode)
         let mask = reset ? Shortcut.defaultModifiers : HotKey.carbonModifiers(event.modifierFlags)
         if spotlightShortcut.enabled && SpotlightShortcut.matches(code, mask) {
-            shortcutError = L10n.text("settings.spotlightReserved"); return
+            shortcutError = L10n.text("settings.spotlightReserved"); onContentChange?(); return
         }
         guard mask & UInt32(cmdKey | controlKey | optionKey) != 0 else {
             shortcutError = L10n.text("settings.shortcutModifier"); onContentChange?(); return
@@ -723,7 +726,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? {
         (client as? ExcludedExtensionsField)?.editor
     }
-    func windowWillClose(_ notification: Notification) { model.stopRefreshing(); onGuideWindowClose?() }
+    func windowWillClose(_ notification: Notification) {
+        if let window, window.firstResponder is NSTextView { _ = window.makeFirstResponder(nil) }
+        if !model.snapshot && model.hasPendingExcludedExtensions { model.commitExcludedExtensions() }
+        model.stopRefreshing(); onGuideWindowClose?()
+    }
     func windowDidResignKey(_ notification: Notification) { model.cancelRecording() }
     func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
 }

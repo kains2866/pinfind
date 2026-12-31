@@ -19,7 +19,8 @@ final class SpotlightShortcutTests: XCTestCase {
         let store = preferences()
         XCTAssertEqual(store.object(forKey: "useSpotlightShortcut") as? Bool, false)
         for key in ["settings.spotlight", "settings.spotlightHint", "settings.spotlightAccess",
-                    "settings.spotlightUnavailable", "settings.spotlightDuplicate"] {
+                    "settings.spotlightUnavailable", "settings.spotlightDuplicate",
+                    "settings.spotlightReserved", "settings.accessibility"] {
             XCTAssertTrue(L10n.hasTranslation(for: key), key)
         }
         XCTAssertEqual(store.integer(forKey: "hotKeyCode"), kVK_Space)
@@ -306,5 +307,68 @@ final class SpotlightShortcutTests: XCTestCase {
             XCTAssertEqual(shortcut.state, .off)
             XCTAssertEqual(store.integer(forKey: "hotKeyModifiers"), optionKey)
         }
+    }
+
+    func testTimeoutResetsAfterWindowAndWakeSchedulesRecovery() {
+        let store = preferences()
+        var clock: TimeInterval = 100
+        var canConnect = true
+        var taps: [Tap] = []
+        let shortcut = SpotlightShortcut(defaults: store, trusted: { true }, connect: {
+            guard canConnect else { return nil }
+            let tap = Tap($0); taps.append(tap); return tap
+        }, now: { clock }, timeoutWindow: 60, wakeRetryDelay: 0.05, activate: {})
+        shortcut.start()
+        defer { shortcut.stop() }
+        shortcut.setEnabled(true)
+        XCTAssertEqual(shortcut.state, .active)
+        taps.last?.emit(.timeout)
+        XCTAssertEqual(shortcut.state, .active)
+        XCTAssertEqual(taps.count, 2)
+        // A second timeout after the cooldown window recovers instead of permanently pausing.
+        clock += 61
+        taps.last?.emit(.timeout)
+        XCTAssertEqual(shortcut.state, .active)
+        XCTAssertEqual(taps.count, 3)
+        // A back-to-back timeout inside the window pauses.
+        clock += 5
+        taps.last?.emit(.timeout)
+        XCTAssertEqual(shortcut.state, .unavailable)
+        // Sleep and wake recover from unavailable, including a transient failure right on wake.
+        let center = NSWorkspace.shared.notificationCenter
+        canConnect = false
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        XCTAssertEqual(shortcut.state, .suspended)
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        XCTAssertEqual(shortcut.state, .unavailable)
+        canConnect = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        XCTAssertEqual(shortcut.state, .active)
+        XCTAssertEqual(taps.count, 4)
+    }
+
+    func testDuplicateGlobalShortcutDisablesToggleAndClosingWindowCommitsExclusions() throws {
+        _ = NSApplication.shared
+        let store = preferences()
+        store.set(cmdKey, forKey: "hotKeyModifiers")
+        let shortcut = SpotlightShortcut(defaults: store, trusted: { true }, connect: Tap.init, activate: {})
+        shortcut.start()
+        let model = SettingsModel(snapshot: false, languageDefaults: store, preferences: store, spotlightShortcut: shortcut)
+        let controller = SettingsWindowController(model: model)
+        let window = try XCTUnwrap(controller.window), view = try XCTUnwrap(window.contentView)
+        defer { shortcut.stop() }
+        controller.present()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+        view.layoutSubtreeIfNeeded()
+        func children(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(children) }
+        let switches = children(view).compactMap { $0 as? NSSwitch }.sorted { $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY }
+        let toggle = try XCTUnwrap(switches.first)
+        XCTAssertFalse(toggle.isEnabled)
+        // Uncommitted excluded extensions must be committed when Settings closes so updates are not blocked.
+        model.excludedExtensionsText = "log tmp"
+        XCTAssertTrue(model.hasPendingChanges)
+        window.close()
+        XCTAssertFalse(model.hasPendingChanges)
+        XCTAssertEqual(store.stringArray(forKey: "excludedExtensions"), ["log", "tmp"])
     }
 }

@@ -29,7 +29,9 @@ protocol SpotlightTap: AnyObject {
 /// Session scoped. Never changes the system shortcut, so process death releases it too.
 final class CommandSpaceTap: SpotlightTap {
     private let port: CFMachPort
+    private let lock = NSLock()
     private var loop: CFRunLoop?
+    private var invalidated = false
     var active: Bool { CFMachPortIsValid(port) && CGEvent.tapIsEnabled(tap: port) }
 
     init?(_ deliver: @escaping (SpotlightTapEvent) -> Void) {
@@ -48,13 +50,23 @@ final class CommandSpaceTap: SpotlightTap {
         let thread = Thread { [weak self] in
             let loop = CFRunLoopGetCurrent()!
             CFRunLoopAddSource(loop, source, .defaultMode)
-            DispatchQueue.main.async { [weak self] in
-                guard let self, CFMachPortIsValid(port) else { CFRunLoopStop(loop); return }
+            let shouldRun: Bool = {
+                guard let self else { return false }
+                self.lock.lock()
+                defer { self.lock.unlock() }
+                guard !self.invalidated, CFMachPortIsValid(port) else { return false }
                 self.loop = loop
-            }
+                return true
+            }()
             // CGEventTap does not retain its context. Keep it alive through the last callback.
             withExtendedLifetime(listener) {
-                if CFMachPortIsValid(port) { CFRunLoopRun() }
+                if shouldRun { CFRunLoopRun() }
+            }
+            CFRunLoopRemoveSource(loop, source, .defaultMode)
+            if let self {
+                self.lock.lock()
+                if self.loop === loop { self.loop = nil }
+                self.lock.unlock()
             }
         }
         thread.name = "Pinfind Command-Space"
@@ -63,8 +75,13 @@ final class CommandSpaceTap: SpotlightTap {
     }
 
     func invalidate() {
+        lock.lock()
+        invalidated = true
+        let loop = self.loop
+        self.loop = nil
+        lock.unlock()
         CFMachPortInvalidate(port)
-        if let loop { CFRunLoopStop(loop); self.loop = nil }
+        if let loop { CFRunLoopStop(loop) }
     }
 
     deinit { invalidate() }
