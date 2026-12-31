@@ -11,9 +11,12 @@ enum AppLog {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let externalDrives: ExternalDriveCatalog
     private let appExtension: ApplicationExtension?
-    init(appExtension: ApplicationExtension? = nil, externalDrives: ExternalDriveCatalog = ExternalDriveCatalog()) {
+    private let customSpotlightShortcut: SpotlightShortcut?
+    init(appExtension: ApplicationExtension? = nil, externalDrives: ExternalDriveCatalog = ExternalDriveCatalog(),
+         spotlightShortcut: SpotlightShortcut? = nil) {
         self.externalDrives = externalDrives
         self.appExtension = appExtension
+        self.customSpotlightShortcut = spotlightShortcut
         super.init()
     }
     private let panel = SearchPanel()
@@ -24,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var localizedMenuItems: [(String, NSMenuItem)] = []
     private var languageObserver: NSObjectProtocol?
     private var hotKey: HotKey?
-    private lazy var spotlightShortcut = SpotlightShortcut { [weak self] in
+    private lazy var spotlightShortcut: SpotlightShortcut = customSpotlightShortcut ?? SpotlightShortcut { [weak self] in
         guard let self else { return }
         if let model = self.settingsController?.model, model.recording {
             model.shortcutError = L10n.text("settings.spotlightReserved")
@@ -35,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var manager: IndexManager?
     private var settingsController: SettingsWindowController?
     private var secondaryInstance = false
-    private var openItem: NSMenuItem?, hotKeyFailureItem: NSMenuItem?
+    private var openItem: NSMenuItem?, hotKeyFailureItem: NSMenuItem?, spotlightStatusItem: NSMenuItem?
     private var permissionTimer: Timer?
     private var welcomeController: WelcomeWindowController?
     private var welcomeState: WelcomeState?
@@ -164,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         extensionItem = nil
         func item(_ key: String, _ action: Selector?, _ equivalent: String = "") -> NSMenuItem {
             let value = NSMenuItem(title: L10n.text(key), action: action, keyEquivalent: equivalent)
-            let symbols = ["menu.hotkeyFailed": "menu.shield", "menu.open": "search", "menu.indexing": "menu.index",
+            let symbols = ["menu.hotkeyFailed": "menu.shield", "menu.spotlightPaused": "menu.shield", "menu.open": "search", "menu.indexing": "menu.index",
                            "menu.limited": "menu.shield", "menu.rescan": "menu.refresh", "menu.loginItem": "menu.login",
                            "menu.settings": "settings", "guide.menu": "menu.guide", "menu.quit": "menu.power", "update.check": "menu.update"]
             value.image = Self.menuIcon(symbols[key]?.replacingOccurrences(of: "menu.", with: "menu-") ?? "settings")
@@ -173,6 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         hotKeyFailureItem = item("menu.hotkeyFailed", nil)
         hotKeyFailureItem?.isHidden = hotKeyAvailable
+        spotlightStatusItem = item("menu.spotlightPaused", #selector(handleSpotlightMenuAction))
+        refreshSpotlightMenuItem()
         openItem = item("menu.open", #selector(showSearch), Shortcut.keyEquivalent(keyCode))
         openItem?.keyEquivalentModifierMask = HotKey.modifierFlags(modifiers)
         menu.addItem(.separator())
@@ -266,12 +271,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         defer { MenuIcons.decorate(menu) }
         spotlightShortcut.refresh()
+        refreshSpotlightMenuItem()
         refreshExtensionMenu()
         if let store = manager?.store { countItem?.title = L10n.text("menu.indexed", Presentation.countText(store.read { store.liveCount })) }
         else { countItem?.title = L10n.text("menu.indexing") }
         limitedItem?.isHidden = !limited
         rescanItem?.isEnabled = manager?.state == .ready && manager?.isRescanning == false
         refreshLoginSwitch()
+    }
+    private func refreshSpotlightMenuItem() {
+        guard let item = spotlightStatusItem else { return }
+        switch spotlightShortcut.state {
+        case .needsAccess:
+            item.title = L10n.text("menu.spotlightAccess")
+            item.isHidden = false
+        case .unavailable:
+            item.title = L10n.text("menu.spotlightPaused")
+            item.isHidden = false
+        case .off, .active, .suspended:
+            item.isHidden = true
+        }
+    }
+    @objc private func handleSpotlightMenuAction() {
+        switch spotlightShortcut.state {
+        case .needsAccess:
+            presentSettings(.general)
+        case .unavailable:
+            spotlightShortcut.retry()
+            refreshSpotlightMenuItem()
+            if spotlightShortcut.state != .active { presentSettings(.general) }
+        case .off, .active, .suspended:
+            break
+        }
     }
     private func refreshExtensionMenu() {
         guard let menu = statusMenu, let settingsItem else { return }

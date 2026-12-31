@@ -77,4 +77,53 @@ final class ApplicationMenuTests: XCTestCase {
         XCTAssertEqual(menu.items[settings].title, "设置…")
         XCTAssertEqual(menu.items[settings + 1].title, "扩展设置…")
     }
+
+    private final class StubTap: SpotlightTap {
+        var active = true
+        func invalidate() { active = false }
+    }
+
+    func testSpotlightMenuItemVisibilityLocalizationAndRetry() throws {
+        _ = NSApplication.shared
+        let suite = "ApplicationMenuSpotlight-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let original = L10n.language, snapshot = L10n.snapshotChinese
+        L10n.snapshotChinese = nil
+        defer {
+            L10n.setLanguage(original, in: defaults)
+            L10n.snapshotChinese = snapshot
+            defaults.removePersistentDomain(forName: suite)
+        }
+        L10n.setLanguage(.chinese, in: defaults)
+        var trusted = false, canConnect = false
+        let shortcut = SpotlightShortcut(defaults: defaults, trusted: { trusted }, requestAccess: {},
+                                         connect: { _ in canConnect ? StubTap() : nil }, activate: {})
+        shortcut.start()
+        defer { shortcut.stop() }
+        let delegate = AppDelegate(spotlightShortcut: shortcut)
+        let menu = delegate.makeMenu()
+        let index = try XCTUnwrap(menu.items.firstIndex { $0.title == L10n.text("menu.spotlightPaused") })
+        let status = menu.items[index]
+        XCTAssertTrue(status.isHidden)
+
+        shortcut.setEnabled(true)
+        delegate.menuWillOpen(menu)
+        XCTAssertEqual(shortcut.state, .needsAccess)
+        XCTAssertFalse(status.isHidden)
+        XCTAssertEqual(status.title, "⌘ 空格需要辅助功能权限…")
+
+        L10n.setLanguage(.english, in: defaults)
+        XCTAssertEqual(status.title, "⌘ Space needs Accessibility access…")
+
+        trusted = true
+        delegate.menuWillOpen(menu)
+        XCTAssertEqual(shortcut.state, .unavailable)
+        XCTAssertFalse(status.isHidden)
+        XCTAssertEqual(status.title, "⌘ Space paused — click to retry")
+
+        canConnect = true
+        menu.performActionForItem(at: index)
+        XCTAssertEqual(shortcut.state, .active)
+        XCTAssertTrue(status.isHidden)
+    }
 }

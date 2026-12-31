@@ -361,6 +361,8 @@ enum L10n {
         "menu.rescan": ("重建索引", "Rebuild Index"),
         "menu.limited": ("未获得完全磁盘访问权限…", "Full Disk Access not granted…"),
         "menu.hotkeyFailed": ("快捷键已被其他应用占用", "Shortcut is in use by another app"),
+        "menu.spotlightAccess": ("⌘ 空格需要辅助功能权限…", "⌘ Space needs Accessibility access…"),
+        "menu.spotlightPaused": ("⌘ 空格已暂停，点此重试", "⌘ Space paused — click to retry"),
         "menu.loginItem": ("开机启动", "Launch at Login"), "menu.settings": ("设置…", "Settings…"),
         "menu.quit": ("退出 Pinfind", "Quit Pinfind"),
         "ctx.open": ("打开", "Open"), "ctx.reveal": ("在访达中显示", "Show in Finder"),
