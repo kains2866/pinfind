@@ -32,7 +32,7 @@ enum FunctionalIcons {
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: name == "pinfind" ? 64 : 640,
+                kCGImageSourceThumbnailMaxPixelSize: name == "pinfind" ? 128 : 640,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary) else { return nil }

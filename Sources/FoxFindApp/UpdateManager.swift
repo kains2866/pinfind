@@ -96,15 +96,15 @@ final class UpdateManager: ObservableObject {
         if case .transfer = state { return }
         if state == .checking { cancel(); return }
         if state == .available && !manual { skip(); return }
-        state = .idle; release = nil; controller?.close()
+        state = .idle; release = nil; controller?.close(); controller = nil
     }
     func skip() {
         guard state == .available, let release else { return }
         if !snapshot { preferences.skippedVersion = release.version }
-        state = .idle; self.release = nil; controller?.close()
+        state = .idle; self.release = nil; controller?.close(); controller = nil
     }
     func cancel() {
-        if state == .checking { stop(); state = .idle; controller?.close(); return }
+        if state == .checking { stop(); state = .idle; controller?.close(); controller = nil; return }
         #if PINFIND_SPARKLE
         transfer?.cancel()
         #endif

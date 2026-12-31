@@ -101,7 +101,7 @@ final class UpdateTransfer: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     func confirm() {
         guard completion != nil else { return }
         if phase == .retryQuit, let retry = retryQuit {
-            guard blocker() == nil else { focus(); return }
+            guard blocker() == nil else { phase = .retryQuit; focus(); return }
             retryQuit = nil; phase = .installing; retry()
             return
         }

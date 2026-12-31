@@ -224,7 +224,7 @@ final class FoxPolishTests: XCTestCase {
         for name in ["pinfind", "01-search", "02-actions", "03-content"] {
             let image = try XCTUnwrap(FunctionalIcons.art(name))
             let cg = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-            XCTAssertLessThanOrEqual(max(cg.width, cg.height), name == "pinfind" ? 64 : 640)
+            XCTAssertLessThanOrEqual(max(cg.width, cg.height), name == "pinfind" ? 128 : 640)
             bytes += cg.bytesPerRow * cg.height
         }
         print("GUIDE_DECODE_BYTES \(bytes)")

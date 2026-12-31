@@ -77,6 +77,14 @@ final class AIConversationResultsView: FlippedView, NSTableViewDataSource, NSTab
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     @objc private func openRow() { onOpen?() }
+    func localize() {
+        settings.title = L10n.local("设置对话来源…", "Set up conversation sources…")
+        dateFormatter.locale = Locale(identifier: L10n.chinese ? "zh_CN" : "en_US")
+        if topics.isEmpty && settings.isHidden {
+            message.stringValue = L10n.local("没有找到这段对话，试试其他关键词", "No matching conversations. Try other keywords.")
+        }
+        table.reloadData()
+    }
     func setMessage(_ text: String, setup: Bool) {
         show([], preserveSelection: false); message.stringValue = text; message.isHidden = false; settings.isHidden = !setup
     }

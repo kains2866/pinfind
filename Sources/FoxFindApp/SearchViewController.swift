@@ -10,6 +10,7 @@ private final class SupplementarySearchBox { var hits: [SupplementaryHit] = [] }
 private final class SearchGeneration {
     private let lock = NSLock()
     private var value = 0
+    var currentValue: Int { lock.lock(); defer { lock.unlock() }; return value }
     func next() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
     func current(_ token: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return value == token }
 }
@@ -411,8 +412,16 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         footer.spacePreview = browsingResults && previewWithSpace
         filters.localize(); footer.localize(); idle.localize(); empty.localize(); indexing.localize(); syntax.localize(); results.localize()
         searchField.localize()
-        toolsBar.localize(); quickResults.localize(); updateContextBar()
-        if let result = results.result { updateFooter(result) }
+        if let path = similarityPath {
+            searchField.text = L10n.text("semantic.reference", URL(fileURLWithPath: path).lastPathComponent)
+        }
+        toolsBar.localize(); quickResults.localize(); conversations.localize(); updateContextBar()
+        if filters.aiSelected {
+            startSearch(preserveSelection: true)
+        } else if let result = results.result {
+            configureEmpty(result)
+            updateFooter(result)
+        }
         else if stateView === indexing { footer.text = L10n.text("footer.indexing", Presentation.countText(indexing.count)) }
         else if stateView === idle { footer.text = L10n.text("idle.footer") }
         refreshProgress()
@@ -573,7 +582,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         refreshWork?.cancel(); refreshWork = nil; refreshRequested = false
         searchInFlight = false
         if let path = similarityPath, searchField.text != L10n.text("semantic.reference", URL(fileURLWithPath:path).lastPathComponent) { clearSimilarityMode() }
-        if !actionPalette.isHidden { closeActions() }
+        if !actionPalette.isHidden { closeActions(refresh: false) }
         if !preserveSelection {
             results.suspendFileActions()
             _ = previewGeneration.next()
@@ -1824,11 +1833,14 @@ extension SearchViewController {
         guard !actionPalette.isHidden, !actionPalette.bounds.contains(actionPalette.convert(pointInWindow, from: nil)) else { return }
         closeActions()
     }
-    func closeActions() {
+    func closeActions(refresh: Bool = true) {
         guard !actionPalette.isHidden else { return }
         actionPalette.isHidden = true; searchField.focus(); refreshGuide()
+        guard refresh else { return }
+        let token = generation.currentValue
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.actionPalette.isHidden, self.view.window?.isVisible == true else { return }
+            guard let self, self.actionPalette.isHidden, self.view.window?.isVisible == true,
+                  !self.searchInFlight, self.generation.current(token) else { return }
             self.refreshSearch()
         }
     }
@@ -1940,7 +1952,7 @@ extension SearchViewController {
             NSSharingServicePicker(items: [url]).show(relativeTo: $0.toolsBar.more.bounds, of: $0.toolsBar.more, preferredEdge: .minY)
         }
         add("alias", L10n.text("workspace.aliasSelected"), "textformat.abc", group: .more) { $0.editShortcut(SearchShortcut(name: file.name, destination: file.path)) }
-        let terminalTitle = capabilities.isFolder ? L10n.text("workspace.terminal") : L10n.local("在终端中打开所在文件夹", "Open enclosing folder in Terminal")
+        let terminalTitle = capabilities.isFolder ? L10n.local("在终端中打开文件夹", "Open Folder in Terminal") : L10n.local("在终端中打开所在文件夹", "Open enclosing folder in Terminal")
         add("terminal", terminalTitle, "terminal", group: .more, enabled: online) { $0.openTerminal(capabilities.isFolder ? url : url.deletingLastPathComponent()) }
         if !capabilities.isRoot {
             add("trash", L10n.text("ctx.trash"), "trash", group: .destructive, enabled: online, shortcut: "⌘⌫", key: "\u{8}") { $0.trashSelected() }

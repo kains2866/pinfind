@@ -281,7 +281,8 @@ final class AITopicManager: ObservableObject {
                 }
                 self.writer!.workCheckpoint = checkpoint
                 defer { self.writer?.workCheckpoint = nil }
-                let progress = {
+                let progress = { [weak self] in
+                    guard let self else { return }
                     if Date().timeIntervalSince(self.lastProgress) > 0.5 {
                         self.lastProgress = Date()
                         DispatchQueue.main.async { [weak self] in
