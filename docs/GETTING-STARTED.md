@@ -8,6 +8,11 @@ Open Fox Find, press **⌘⇧L**, and type a name. Use **Return** to open,
 **⌘Return** to show in Finder, and **⌘Y** to preview. Switch to **Apps** to narrow
 to applications. Your global shortcut can be changed in Settings.
 
+Open **Settings** at the bottom right or press **⌘,**. Choose **Light**, **Dark** or
+**System**. New profiles use Light with 60% Liquid Glass intensity. Slide to 0% for
+a solid background. Reduce Transparency and Increase Contrast take precedence.
+On a narrow window, the arrow beside the categories opens the full list.
+
 The **Find** menu controls matching: Auto combines available sources;
 Filenames searches names; File Contents searches indexed extracted content.
 It does **not** sort. Use **Sort** for name, date, size or relevance.

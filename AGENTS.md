@@ -74,7 +74,9 @@ Before any UI change, read `docs/UI-DESIGN-SYSTEM.md`. The approved native main
 window is the visual baseline. Use Theme tokens, PanelSurface, GlassSection,
 GlassButton, GlassListRow and existing ChromeButton/scroll components; do not
 invent a feature-specific palette or plain system-form layout. App-owned surfaces
-are dark neutral-gray glass, with matching title bars and clear action hierarchy.
+use light or dark neutral glass, with matching title bars and clear action hierarchy.
+Inherit the application appearance and observe the shared glass strength. Keep the
+search header to two rows for ordinary queries and single-category searches.
 Update the design contract and shared component together when introducing a new
 pattern. Record bilingual synthetic native screenshots and actual interaction
 checks for affected flows; compilation or screenshots alone are not UI acceptance.

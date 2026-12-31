@@ -27,8 +27,15 @@ b.nameLens = names.map { UInt32($0.utf8.count) }; b.nameBytes = Array(names.join
 let store = IndexStore(scan: ScanOutput(buffers: [b], count: names.count, homeIndex: .max, elapsed: 0, finishedAt: 0), config: IndexConfig(rootPath: "/Projects"))
 try store.save(to: CommandLine.arguments[1])
 ''')
-    objects = sorted((binary / 'FoxFindCore.build').glob('*.o')) + sorted((binary / 'CFoxFind.build').rglob('*.o'))
-    subprocess.run(tool('swiftc', '-I', str(binary / 'Modules'), '-I', str(binary / 'CFoxFind.build'), str(fixture), *map(str, objects), '-o', str(work / 'fixture')), check=True, cwd=root)
+    if (binary / 'FoxFindCore.o').is_file():
+        # Swift Build produces a single object per target and a separate Clang module map.
+        module = binary.parents[1] / 'Intermediates.noindex/FoxFind.build/Debug/CFoxFind-t.build/CFoxFind.modulemap'
+        includes = ['-I', str(binary), '-Xcc', f'-fmodule-map-file={module}']
+        objects = [binary / 'FoxFindCore.o', binary / 'CFoxFind.o']
+    else:
+        includes = ['-I', str(binary / 'Modules'), '-I', str(binary / 'CFoxFind.build')]
+        objects = sorted((binary / 'FoxFindCore.build').glob('*.o')) + sorted((binary / 'CFoxFind.build').rglob('*.o'))
+    subprocess.run(tool('swiftc', *includes, str(fixture), *map(str, objects), '-o', str(work / 'fixture')), check=True, cwd=root)
     database = work / 'demo.oilfind'
     subprocess.run([str(work / 'fixture'), str(database)], check=True)
     profile = work / 'profile'; profile.mkdir()

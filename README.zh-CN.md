@@ -51,7 +51,7 @@
 
 ![原生收集篮，展示虚构的项目材料](docs/assets/screenshots/collection-dark-zh.png)
 
-以上截图来自上游 0.0.1 build 41 的原生界面，文件和路径均为虚构示例。
+以上截图来自紧凑版原生界面，文件和路径均为虚构示例。
 当前分支默认隐藏未启用的对话分类。[素材说明](docs/assets/README.md)。
 
 <details>
@@ -61,7 +61,7 @@
 | --- | --- |
 | ![浅色宫格演示](docs/assets/screenshots/grid-light-zh.png) | ![文件操作菜单演示](docs/assets/screenshots/actions-dark-zh.png) |
 
-支持列表/宫格、深浅色界面和自定义配色。
+工具栏可切换列表和宫格。打开右下角的**设置**，可选择浅色、深色或跟随系统，并调节液态玻璃强度。默认使用浅色。
 右键结果或按 **⌘K**，查看当前结果可用的操作。
 
 </details>

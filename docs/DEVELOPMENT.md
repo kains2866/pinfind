@@ -52,9 +52,17 @@ Command Line Tools SDK; it does not change the machine's `xcode-select` setting.
 
 Read [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md) before changing or adding an
 interface. It records the approved visual language, shared components, interaction
-rules and acceptance checklist. Native dark neutral-gray glass applies to new
-features as well as the search window. See [workflow validation](validation/2026-10-18-workflow-tools.md)
+rules and acceptance checklist. Match the search window's light and dark glass
+in new features, including changes while a window is open. See [workflow validation](validation/2026-10-18-workflow-tools.md)
 for the current local acceptance boundary.
+
+Use `FOX_SETTINGS_SNAPSHOTS` with `SettingsPresentationTests` to exercise the three
+appearance choices and the continuous slider. `FOX_GLASS_SNAPSHOTS` enables
+WindowServer captures of the synthetic test windows when screen capture is already
+available. `FOX_GLASS_OFFSCREEN` captures the view hierarchy without compositor effects.
+Set each variable to a separate output directory. Debug settings snapshots use a
+fictional folder and never open the user's content databases. For content previews
+use an isolated `LOCALFIND_TEST_PROFILE` with an explicit synthetic `--db`.
 
 ## Modules
 

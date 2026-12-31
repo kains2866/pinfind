@@ -1,5 +1,41 @@
 # Performance / 性能实测
 
+## Compact search window · 2026-12-31
+
+Three alternating Debug runs compared `39ce193` with the compact layout on the
+same Apple M5 running macOS 27.0.1. Both builds ran the unmodified interaction
+and scroll fixtures. Each cell gives the median of three run-level P95 values.
+The screen was asleep during the older measurements farther down this page, so
+this comparison uses a fresh build of the previous revision.
+
+| Operation | Previous (ms) | Compact (ms) |
+| --- | ---: | ---: |
+| Search until the expected count, 12 photos | 13.41 | 6.30 |
+| Switch list and grid | 18.78 | 17.78 |
+| Scroll list, 299,999 matches | 6.63 | 6.13 |
+| Scroll grid, 299,999 matches | 8.90 | 9.54 |
+| Scroll apps list, 1,500 matches | 6.63 | 6.67 |
+| Scroll apps grid, 1,500 matches | 9.01 | 9.72 |
+
+The compact grid took about 0.6–0.7 ms longer per step at P95 in these runs.
+Neither build recorded a loop interval above 25 ms during the four 180-step
+workloads in each run. Scroll timing covers layout, drawing and layer submission.
+Physical input, display presentation and full-disk search are outside this test.
+The search fixture checks readiness in 5 ms run-loop increments and the previous
+build ranged from 5.67 to 13.45 ms. Small differences are sensitive to scheduling.
+
+Each interaction run exercised Quick Look, 40 view switches, queries and clears.
+Peak footprint growth after warm-up stayed below 1 MiB. The longest compact view
+switch took 42.21 ms. Quick Look's window appeared after 223–238 ms on the compact
+build. In a separate run, 12 synthetic 4032 × 3024 JPEGs produced the first grid
+thumbnail in 13.37 ms and all 12 in 34.40 ms. Cached refresh took 0.26 ms.
+
+```sh
+source scripts/swift-environment.sh
+nice -n 15 env FOX_INTERACTION_STRESS=1 FOX_SCROLL_WORKLOAD=1 \
+  swift test --jobs 1 --filter 'InteractionStressTests|ScrollWorkloadTests'
+```
+
 ## Multi-disk search and Liquid Glass · 2026-12-31
 
 Run these workloads separately on an idle Mac. The first command uses a temporary

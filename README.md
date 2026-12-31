@@ -54,7 +54,7 @@ Originals stay in place; the export does not attach full file contents automatic
 
 ![Native collection with fictional project materials](docs/assets/screenshots/collection-dark-en.png)
 
-The screenshots show the upstream 0.0.1 build 41 interface with fictional files and paths.
+These native screenshots show the compact interface with fictional files and paths.
 The current fork hides the conversation category until enabled. [Asset details](docs/assets/README.md).
 
 <details>
@@ -64,7 +64,8 @@ The current fork hides the conversation category until enabled. [Asset details](
 | --- | --- |
 | ![Light grid demo](docs/assets/screenshots/grid-light-en.png) | ![File actions demo](docs/assets/screenshots/actions-dark-en.png) |
 
-List/grid views, dark/light appearance and custom accents are available.
+Switch between list and grid in the toolbar. Open **Settings** at the bottom right
+to choose Light, Dark or System and adjust Liquid Glass intensity. Light is the default.
 Right-click a result or press **⌘K** for its available actions.
 
 </details>
