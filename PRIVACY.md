@@ -26,6 +26,14 @@ subject to your settings and macOS permissions. macOS can ask for Downloads,
 Documents or Desktop access. Full Disk Access is not required for basic use.
 Cloud placeholders are not downloaded automatically for content extraction.
 
+The optional **⌘ Space** shortcut is off by default. If you enable it and grant
+Accessibility access, a macOS session event tap receives key presses and releases.
+Pinfind checks key codes and the modifiers on Space to recognize this shortcut.
+The tap does not read typed text, save keystrokes or send them anywhere. Turning
+the option off or exiting Pinfind removes the tap. Your regular global shortcut
+works without this permission. You can revoke access in **System Settings →
+Privacy & Security → Accessibility**.
+
 Conversation copies are stored in `ai-topics/index.sqlite` inside that directory. They are
 compressed, **not encrypted**. Source databases and transcripts are read-only.
 Disabling a source stops its searches; **Turn off and clear local conversation
@@ -66,3 +74,5 @@ in a public issue. See the getting-started guide for uninstall instructions.
 受当前用户的文件权限保护。退出/删除 App 不会自动删除缓存，目录权限可在系统设置撤销。
 本地 AI 对话搜索默认关闭，开启后仅只读指定来源的本地可见消息；压缩副本不加密，
 可在设置中关闭并清除，原会话不受影响。复制内容会写入系统剪贴板。
+
+⌘ 空格接管默认关闭。开启并授权「辅助功能」后，Pinfind 通过 macOS 会话事件过滤器接收按键按下和松开事件，检查键码和空格键的修饰键来识别该组合键。过滤器不读取输入文字，不记录或上传按键。关闭开关或退出 Pinfind 即移除过滤器。普通全局快捷键无需此权限。你可以在「系统设置 → 隐私与安全性 → 辅助功能」撤销授权。

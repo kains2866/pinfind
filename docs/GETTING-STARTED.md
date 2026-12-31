@@ -25,6 +25,16 @@ On a narrow window, the arrow beside the categories opens the full list.
 
 Select an icon in the toolbar at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** lets you check for a stable release, turn off automatic checks and open the [release page](https://github.com/kains2866/fox-find/releases). See [how updates work](UPDATES.md).
 
+To open Pinfind with **⌘ Space** as well, turn on **Replace Spotlight on ⌘ Space**
+below **Global Shortcut** in **Settings → General**. Allow Pinfind in **System
+Settings → Privacy & Security → Accessibility**, then return to Pinfind. If the
+shortcut is paused, click **Retry**. If your global shortcut already uses ⌘ Space,
+choose a different one first.
+
+This option is off by default. Turning it off or quitting Pinfind restores the
+usual behavior of ⌘ Space, even if Pinfind quits unexpectedly. Pinfind leaves
+Spotlight settings and indexing unchanged.
+
 ![General settings with an example Option-Space shortcut](assets/screenshots/settings-light-en.png)
 
 The **Find** menu controls matching: Auto combines available sources;

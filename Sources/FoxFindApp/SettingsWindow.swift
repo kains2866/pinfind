@@ -6,6 +6,7 @@ import FoxFindCore
 
 final class SettingsModel: ObservableObject {
     let appearancePreferences: AppearancePreferences
+    let spotlightShortcut: SpotlightShortcut
     @Published private(set) var page: SettingsPage = .general
     private(set) var pages = [SettingsPage]()
     fileprivate func configurePages(hasContent: Bool) {
@@ -70,8 +71,10 @@ final class SettingsModel: ObservableObject {
     private var keyMonitor: Any?
     private var timer: Timer?
 
-    init(snapshotStore: IndexStore? = nil, snapshot: Bool = false, languageDefaults: UserDefaults = .standard, preferences: UserDefaults = .standard) {
+    init(snapshotStore: IndexStore? = nil, snapshot: Bool = false, languageDefaults: UserDefaults = .standard,
+         preferences: UserDefaults = .standard, spotlightShortcut: SpotlightShortcut? = nil) {
         self.snapshot = snapshot
+        self.spotlightShortcut = spotlightShortcut ?? SpotlightShortcut(defaults: preferences, activate: {})
         appearancePreferences = preferences === UserDefaults.standard && !snapshot ? .shared : AppearancePreferences(defaults: preferences)
         self.preferences = preferences
         self.languageDefaults = languageDefaults
@@ -110,6 +113,7 @@ final class SettingsModel: ObservableObject {
     }
     func stopRefreshing() { timer?.invalidate(); timer = nil; cancelRecording() }
     func refresh() {
+        spotlightShortcut.refresh()
         let wasGranted = granted
         let login = !snapshot && SMAppService.mainApp.status == .enabled
         if launchAtLogin != login { launchAtLogin = login }
@@ -237,6 +241,9 @@ final class SettingsModel: ObservableObject {
         let reset = event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete)
         let code = reset ? Shortcut.defaultKeyCode : UInt32(event.keyCode)
         let mask = reset ? Shortcut.defaultModifiers : HotKey.carbonModifiers(event.modifierFlags)
+        if spotlightShortcut.enabled && SpotlightShortcut.matches(code, mask) {
+            shortcutError = L10n.text("settings.spotlightReserved"); return
+        }
         guard mask & UInt32(cmdKey | controlKey | optionKey) != 0 else {
             shortcutError = L10n.text("settings.shortcutModifier"); onContentChange?(); return
         }
@@ -399,6 +406,9 @@ private struct SettingsForm: View {
                     }
                     if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
                 }.settingsRow()
+                SpotlightShortcutRow(shortcut: model.spotlightShortcut,
+                                     duplicate: SpotlightShortcut.matches(model.keyCode, model.modifiers))
+                    .id(model.language).disabled(model.recording).settingsRow()
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)) {
                         SettingsOptionLabel(L10n.text("settings.login"), symbol: "power")

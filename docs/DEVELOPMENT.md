@@ -94,6 +94,20 @@ bash scripts/build-app.sh --debug
   --state settings --appearance light --language zh --settings-glass 100
 ```
 
+## Command-Space checks
+
+`SpotlightShortcutTests` uses isolated preferences and simulated permissions, event
+taps and workspace notifications. Set `PINFIND_SHORTCUT_SNAPSHOTS` to an existing
+directory to save the bilingual General pane throughout the interaction test.
+These tests never request Accessibility access or send global keystrokes.
+
+For a live check, use a separate test session with Spotlight bound to ⌘ Space and
+a different global shortcut in Pinfind. Verify that each shortcut opens and closes
+the same panel exactly once and that no system search appears alongside it. Check
+that ⌘ Space opens system search after turning the option off, quitting, and force
+quitting the test process. Leave the system shortcut enabled throughout. Verify
+permission denial, revocation and reauthorization on the signed app before release.
+
 ## Modules
 
 | Directory | Responsibility |

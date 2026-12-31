@@ -148,11 +148,16 @@ struct SettingsShell<Content: View>: View {
     }
 }
 
-struct SettingsToggleStyle: ToggleStyle {
+struct SettingsToggleStyle<Accessory: View>: ToggleStyle {
+    private let accessory: Accessory
+    init() where Accessory == EmptyView { accessory = EmptyView() }
+    init(@ViewBuilder accessory: () -> Accessory) { self.accessory = accessory() }
+
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 0) {
             configuration.label.fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
             Spacer(minLength: Theme.Space.control)
+            accessory
             Toggle(isOn: configuration.$isOn) { configuration.label }
                 .labelsHidden().toggleStyle(.switch).controlSize(.regular).frame(minHeight: 28)
         }

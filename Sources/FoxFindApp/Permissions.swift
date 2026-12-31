@@ -3,6 +3,16 @@ import Darwin
 import FoxFindCore
 
 enum Permissions {
+    static func requestShortcutAccess() {
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
+    }
+
+    static func openShortcutSettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+        if !NSWorkspace.shared.open(url) { requestShortcutAccess() }
+    }
+
     private static var relaunch: PermissionRelaunch?
     private static var powerObserver: NSObjectProtocol?
     static func cancelRelaunch() { relaunch?.cancel(); relaunch = nil }

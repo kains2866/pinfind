@@ -24,6 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var localizedMenuItems: [(String, NSMenuItem)] = []
     private var languageObserver: NSObjectProtocol?
     private var hotKey: HotKey?
+    private lazy var spotlightShortcut = SpotlightShortcut { [weak self] in
+        guard let self else { return }
+        if let model = self.settingsController?.model, model.recording {
+            model.shortcutError = L10n.text("settings.spotlightReserved")
+            return
+        }
+        self.handleHotKey()
+    }
     private var manager: IndexManager?
     private var settingsController: SettingsWindowController?
     private var secondaryInstance = false
@@ -51,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let key = (defaults.object(forKey: "hotKeyCode") as? NSNumber)?.uint32Value ?? Shortcut.defaultKeyCode
         let modifiers = (defaults.object(forKey: "hotKeyModifiers") as? NSNumber)?.uint32Value ?? Shortcut.defaultModifiers
         hotKey = HotKey(keyCode: key, modifiers: modifiers) { [weak self] in self?.handleHotKey() }
+        spotlightShortcut.start()
         buildMenu(keyCode: key, modifiers: modifiers)
         UpdateManager.shared.blocker = { [weak self] in self?.updateBlocker }
         UpdateManager.shared.start()
@@ -206,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.hide(source: .settings)
         NSApp.activate(ignoringOtherApps: true)
         if settingsController == nil {
-            let model = SettingsModel(); model.manager = manager; model.aiTopics = aiTopics
+            let model = SettingsModel(spotlightShortcut: spotlightShortcut); model.manager = manager; model.aiTopics = aiTopics
             model.suspendHotKey = { [weak self] in self?.hotKey?.unregister(); self?.hotKey = nil }
             model.registerHotKey = { [weak self] code, mask in self?.registerHotKey(keyCode: code, modifiers: mask) ?? false }
             model.onConfigChange = { [weak self] in
@@ -323,7 +332,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for url in urls { appExtension?.handle(url) }
     }
     func applicationWillTerminate(_ notification: Notification) {
-        if !secondaryInstance { UpdateManager.shared.stop(); appExtension?.stop(); aiTopics.stop(); externalDrives.stop() }
+        if !secondaryInstance {
+            spotlightShortcut.stop()
+            UpdateManager.shared.stop(); appExtension?.stop(); aiTopics.stop(); externalDrives.stop()
+        }
         settingsController?.model.stopRefreshing(); permissionTimer?.invalidate(); hotKey?.unregister(); manager?.stop()
     }
     deinit { if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) } }

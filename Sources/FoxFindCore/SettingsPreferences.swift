@@ -14,6 +14,7 @@ public enum SettingsPreferences {
     public static func register(in defaults: UserDefaults = .standard) {
         defaults.register(defaults: [
             "hotKeyCode": Int(Shortcut.defaultKeyCode), "hotKeyModifiers": Int(Shortcut.defaultModifiers),
+            "useSpotlightShortcut": false,
             "previewWithSpace": true, "excludedExtensions": [String](), "pinyinEnabled": true, "userExcludedPaths": [String](), "skippedFullDiskAccess": false, "didFinishOnboarding": false,
             "indexDependencyDirs": true, "indexPackageContents": true, "indexUserLibrary": true, "indexSystemDirs": true,
             "sortKey": "relevance", "sortAscending": false
