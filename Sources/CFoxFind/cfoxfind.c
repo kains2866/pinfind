@@ -16,10 +16,10 @@ static inline uint8_t fold(uint8_t x) { return (uint8_t)(x | (((uint8_t)(x - 'A'
 static inline int eq(uint8_t a, uint8_t b, int cs) { return cs ? a == b : fold(a) == b; }
 
 #if defined(__aarch64__)
-static inline uint8x16_t folded(uint8x16_t x, int cs) {
-    if (cs) return x;
-    uint8x16_t upper = vcltq_u8(vsubq_u8(x, vdupq_n_u8('A')), vdupq_n_u8(26));
-    return vorrq_u8(x, vandq_u8(upper, vdupq_n_u8(0x20)));
+// For a lowercase ASCII needle byte, the only possible matches are that byte
+// and its uppercase counterpart. All other bytes require an exact comparison.
+static inline uint8x16_t case_mask(uint8_t target, int cs) {
+    return vdupq_n_u8(!cs && (uint8_t)(target - 'a') < 26 ? 0x20 : 0);
 }
 static inline uint64_t mask16(uint8x16_t x) {
     uint8x8_t y = vshrn_n_u16(vreinterpretq_u16_u8(x), 4);
@@ -32,10 +32,13 @@ long sift_find(const uint8_t *hay, size_t len, size_t from, const uint8_t *needl
     if (nlen > len - from) return -1;
     size_t last = len - nlen, i = from;
 #if defined(__aarch64__)
+    // Mirror eq(): the insensitive path expects an already folded needle.
+    if (!cs && (fold(needle[0]) != needle[0] || fold(needle[nlen-1]) != needle[nlen-1])) return -1;
     uint8x16_t first = vdupq_n_u8(needle[0]), tail = vdupq_n_u8(needle[nlen-1]);
+    uint8x16_t first_mask = case_mask(needle[0], cs), tail_mask = case_mask(needle[nlen-1], cs);
     while (i <= last && last - i >= 15) {
-        uint8x16_t x = folded(vld1q_u8(hay + i), cs);
-        uint8x16_t y = nlen == 1 ? x : folded(vld1q_u8(hay + i + nlen - 1), cs);
+        uint8x16_t x = vorrq_u8(vld1q_u8(hay + i), first_mask);
+        uint8x16_t y = nlen == 1 ? x : vorrq_u8(vld1q_u8(hay + i + nlen - 1), tail_mask);
         uint64_t mask = mask16(vandq_u8(vceqq_u8(x, first), vceqq_u8(y, tail)));
         while (mask) {
             unsigned bit = (unsigned)__builtin_ctzll(mask);

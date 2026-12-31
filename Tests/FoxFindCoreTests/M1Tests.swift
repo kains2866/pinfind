@@ -52,6 +52,26 @@ final class M1Tests: XCTestCase {
         XCTAssertEqual(find(Array("aBcDe".utf8),Array("bc".utf8),cs:1),-1)
         XCTAssertEqual(find(Array("abcdefgh".utf8),Array("zz".utf8)),-1)
     }
+    func testVectorSearchMatchesScalarFoldingForEveryByte() {
+        // A case bit separates some punctuation and UTF-8 bytes too. Only ASCII
+        // letters may match their opposite case, including at either endpoint.
+        for cs: Int32 in [0, 1] {
+            for byte in UInt8.min...UInt8.max {
+                let folded = cs == 0 && (65...90).contains(byte) ? byte + 32 : byte
+                for target in [byte, byte ^ 32] {
+                    let expected = folded == target ? 15 : -1
+                    let filler = target ^ 0x80
+                    var hay = [UInt8](repeating: filler, count: 49)
+                    hay[15] = byte
+                    XCTAssertEqual(find(hay, [target], cs: cs), expected)
+                    hay[16] = 46
+                    XCTAssertEqual(find(hay, [target, 46], cs: cs), expected)
+                    hay[15] = 46; hay[16] = byte
+                    XCTAssertEqual(find(hay, [46, target], from: 15, cs: cs), expected)
+                }
+            }
+        }
+    }
     func testT2ScanEntries() {
         let names = Array("abcaab".utf8); let off: [UInt32] = [0,2,4,6]
         var out = [UInt32](repeating:0,count:3), resume: UInt32 = 0
