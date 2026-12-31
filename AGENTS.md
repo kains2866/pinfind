@@ -16,7 +16,9 @@ upstream and third-party notices when modifying or distributing it.
   the maintainer explicitly requests an upstream contribution.
 - This fork uses `io.github.kains2866.fox-find` for its identity and storage, with
   `kains-fox-find` links. Keep the upstream updater disabled. Pinfind uses the fork's
-  stable GitHub releases. Only signed distribution builds embed Sparkle. See
+  stable GitHub releases. Standard distribution uses Apple Development signing,
+  Sparkle and a signed DMG without Apple notarization. Keep the first-launch
+  instructions in both READMEs. Only signed distribution builds embed Sparkle. See
   [updates](docs/UPDATES.md) and `scripts/verify-isolation.py` before changing this.
 
 ## Where to work

@@ -1,5 +1,15 @@
 # Get started
 
+## First launch
+
+Quit this fork's older Fox Find app. Open the [Pinfind DMG](https://github.com/kains2866/fox-find/releases), drag **Pinfind.app** to Applications and open it from there. Your indexes and shortcuts carry over.
+
+Pinfind uses an Apple Development signature and has not been notarized by Apple. If macOS cannot verify the developer, confirm that you trust the download, go to **System Settings → Privacy & Security** and click **Open Anyway** for Pinfind. Confirm when prompted. This option is usually available for about an hour after the launch attempt. macOS remembers the exception for this app. [Apple’s instructions](https://support.apple.com/en-us/102445)
+
+For subsequent releases, [check for updates](UPDATES.md) in **Settings → About**.
+
+## Guided tour
+
 Pinfind includes a native getting-started guide, replayable from the menu bar or Settings. See [guide details](ONBOARDING.md).
 
 ## Find a filename or open an app

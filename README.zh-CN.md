@@ -18,14 +18,13 @@
 
 **本分支的 Fox Find 已更名为 Pinfind。** 原有设置、快捷键、收集篮和索引继续使用。从 0.0.1 首次升级需要手动安装，打开 Pinfind 前先退出旧版。
 
-1. 从[版本页](https://github.com/kains2866/fox-find/releases)下载 DMG，打开后将 **Pinfind.app** 拖到「应用程序」。首个正式版发布前，可[本地构建](#build)并打开 `build/release/Pinfind.app`。按 **⌘⇧L** 开始搜索。
-2. 先试一个文件名。要搜文件里的文字，请在「设置 → 内容」添加文件夹，等待索引完成。
-3. 选中正文命中的文件后按 **⌘⇧Y** 查看文字或跳到 PDF 对应页。
+支持 Apple 芯片和 macOS 14 或更高版本，已在 macOS 27.0.1 上测试。分发包使用 Apple Development 签名，未经 Apple 公证。
+
+1. 从[版本页](https://github.com/kains2866/fox-find/releases)下载 DMG，打开后将 **Pinfind.app** 拖到「应用程序」，再从那里打开。首个正式版发布前也可[本地构建](#build)。
+2. 如果首次打开时 macOS 提示无法验证开发者，请先核实下载来源。确认可信后，到 **系统设置 → 隐私与安全性**，向下滚动到「安全性」，找到 Pinfind，点 **「仍要打开」** 并按提示确认。[Apple 的说明](https://support.apple.com/zh-cn/102445)
+3. 按 **⌘⇧L** 输入文件名。要搜文件里的文字，请在「设置 → 内容」添加文件夹，等待索引完成。选中正文命中的文件后按 **⌘⇧Y** 查看文字或跳到 PDF 对应页。
 
 菜单栏和「设置 → 关于」均可检查更新。默认在启动时检查 GitHub 正式版，每 24 小时最多一次。可关闭自动检查或跳过某一版。带更新器的版本会先验证下载，再由你确认退出、安装和重启。普通源码构建提供 DMG 下载。[更新说明](docs/UPDATES.md)
-
-支持 Apple 芯片和 macOS 14 以上版本。本次验证环境为 macOS 27.0.1。当前开发包使用 Apple Development 签名，**尚未完成 Apple 公证**，首次打开可能被系统拦截。
-详见 [Apple 安全说明](https://support.apple.com/zh-cn/102445)和[使用指南](docs/GETTING-STARTED.zh-CN.md)。
 
 <a id="in-use"></a>
 

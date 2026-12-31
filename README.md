@@ -18,14 +18,13 @@ Press **⌘⇧L** and type a filename. Name search works without extra models or
 
 **Pinfind is the new name for this fork of Fox Find.** It keeps the same settings, keyboard shortcut, collections and indexes. Quit Fox Find before opening Pinfind. The first upgrade from 0.0.1 is manual.
 
-1. Open the DMG from [Releases](https://github.com/kains2866/fox-find/releases) and drag **Pinfind.app** to Applications. Until the first release is published, [build locally](#build) and open `build/release/Pinfind.app`. Press **⌘⇧L**.
-2. Try a filename first. For words inside files, add a folder in **Settings → Content** and let indexing finish.
-3. Press **⌘⇧Y** on a content match to see its text or jump to the relevant PDF page.
+Requires Apple silicon and macOS 14 or later. Tested on macOS 27.0.1. The distribution package uses an Apple Development signature and has not been notarized by Apple.
+
+1. Open the DMG from [Releases](https://github.com/kains2866/fox-find/releases), drag **Pinfind.app** to Applications and open it from there. Until the first release is published, you can [build locally](#build).
+2. If macOS cannot verify the developer on first launch, check the download source. If you trust the copy, go to **System Settings → Privacy & Security**, scroll to Security, click **Open Anyway** for Pinfind and confirm. [Apple’s instructions](https://support.apple.com/en-us/102445)
+3. Press **⌘⇧L** and try a filename. For words inside files, add a folder in **Settings → Content** and let indexing finish. Press **⌘⇧Y** on a content match to see its text or jump to the relevant PDF page.
 
 Use **Check for Updates** in the menu bar or **Settings → About**. By default, Pinfind checks GitHub at launch up to once every 24 hours. You can turn this off or skip a version. Update-enabled builds verify the download and ask before quitting and reopening. Standard source builds offer the DMG instead. [How updates work](docs/UPDATES.md).
-
-Apple silicon, macOS 14+. Tested on macOS 27.0.1. The current development package is signed with Apple Development and **has not been notarized**. macOS may block the first launch. See [Apple's guidance](https://support.apple.com/en-us/102445)
-and the [getting-started guide](docs/GETTING-STARTED.md).
 
 <a id="in-use"></a>
 

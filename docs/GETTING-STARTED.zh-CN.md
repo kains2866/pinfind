@@ -1,5 +1,15 @@
 # 开始使用
 
+## 首次打开
+
+退出本分支的旧版 Fox Find。打开 [Pinfind DMG](https://github.com/kains2866/fox-find/releases)，将 **Pinfind.app** 拖到「应用程序」，从那里打开。原有索引和快捷键会保留。
+
+Pinfind 使用 Apple Development 签名，未经 Apple 公证。如果 macOS 无法验证开发者，核实来源后，在「系统设置 → 隐私与安全性」底部找到 Pinfind，点「仍要打开」并确认。这个选项通常在尝试打开后的一小时内可用。系统会记住对该应用的许可。[Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
+
+后续可在「设置 → 关于」[检查更新](UPDATES.md)。
+
+## 使用引导
+
 Pinfind 提供原生使用引导，可在菜单栏或设置中选择「使用引导…」重新查看。详见 [引导说明](ONBOARDING.md)。
 
 ## 找文件名或应用

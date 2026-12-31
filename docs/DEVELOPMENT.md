@@ -38,10 +38,14 @@ The app is written to `build/release/Pinfind.app`. Packaging creates an arm64 ZI
 and checksum file under `dist/`; it does not install, replace, or delete any app.
 `--debug` builds permit isolated `--snapshot` rendering; release builds do not.
 `PINFIND_SIGN_IDENTITY` selects a local identity. The older `LOCALFIND_SIGN_IDENTITY`
-is accepted for local builds. Named signatures enable Hardened Runtime, and a Developer ID
-Application identity requests a timestamp. No packaging script notarizes automatically.
-Use [signed distribution builds](UPDATES.md) to embed Sparkle and produce the DMG,
-signed ZIP and signed appcast. The default build offers manual DMG downloads.
+is accepted for local builds. Named signatures enable Hardened Runtime. The default
+source build offers manual DMG downloads.
+
+For the [standard distribution](UPDATES.md), run
+`PINFIND_SIGN_IDENTITY='Apple Development' bash scripts/build-updates.sh`.
+This embeds Sparkle, signs the app and DMG, and signs the ZIP and appcast with
+Pinfind's Sparkle key. This path requires no Developer ID or notarization credentials.
+Document the [first-launch approval](GETTING-STARTED.md#first-launch) with each download.
 
 `scripts/swift-environment.sh` pairs Swift with the SDK belonging to the same
 developer directory, within the current shell only. Build, package and screenshot

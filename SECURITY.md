@@ -10,7 +10,15 @@ contents, credentials, or an exploit that exposes another user's data.
 If private reporting is unavailable, open a generic issue asking the maintainer
 for a confidential channel, without technical or personal details.
 
-The local content database stores plaintext; see [privacy](PRIVACY.md). Preview
-builds are ad-hoc signed and not notarized. Download only from this repository's
-release page and check its published SHA-256. Checksums do not establish Apple
-notarization or protect against a compromised maintainer account.
+The local content database stores plaintext. See [privacy](PRIVACY.md).
+
+Pinfind distribution packages use Apple Development signing without Apple
+notarization. Local source builds default to ad-hoc signing. Download the DMG
+from [this repository's releases](https://github.com/kains2866/fox-find/releases)
+and compare its SHA-256 with the published digest. If macOS cannot verify the
+developer, use [Open Anyway for Pinfind](docs/GETTING-STARTED.md#first-launch)
+only after confirming the source. If macOS reports malware or damage, or the
+digest differs, stop and verify the package with the maintainer.
+
+[In-app updates](docs/UPDATES.md) require signed Sparkle metadata and a signed
+archive. The app carries Pinfind's public key. Keep the signing key private.
