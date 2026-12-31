@@ -13,6 +13,10 @@ Open **Settings** at the bottom right or press **⌘,**. Choose **Light**, **Dar
 a solid background. Reduce Transparency and Increase Contrast take precedence.
 On a narrow window, the arrow beside the categories opens the full list.
 
+Use the tabs at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** opens the repository and releases for manual updates.
+
+![General settings with an example Option-Space shortcut](assets/screenshots/settings-light-en.png)
+
 The **Find** menu controls matching: Auto combines available sources;
 Filenames searches names; File Contents searches indexed extracted content.
 It does **not** sort. Use **Sort** for name, date, size or relevance.
@@ -25,7 +29,7 @@ For `项目纪要.md`, try `xiangmujiyao` or `xmjy`.
 
 ## Search inside a document or image
 
-1. Open Settings → Content Search and add one folder you recognize.
+1. Open Settings → Content and add one folder you recognize.
 2. Allow that folder when macOS prompts. Wait for its indexed-file count to rise.
 3. Search a distinctive word visible in a supported PDF, text document or image.
 4. Right-click a result or press **⌘K** for available file operations.
@@ -54,7 +58,7 @@ reconnect any offline drives to extract their text again. Changing offline filen
 ## Description and similar-image search (experimental)
 
 1. Add a content folder containing suitable photos or documents.
-2. Enable **Local semantic search · Experimental** in Settings.
+2. Enable **Local semantic search · Experimental** in Settings → Content.
 3. Select **Download Local Models** (~865 MB); wait for model verification and
    some semantic segments to be indexed. An empty index cannot return matches.
 4. In Auto or File Contents, describe something that is actually in that folder.
@@ -69,7 +73,7 @@ coverage, indexing progress and model relevance; there is no guaranteed answer.
 
 ## Find an AI conversation
 
-1. In Settings → **AI Conversations**, enable local conversation search and select Codex, Claude Code or WorkBuddy.
+1. In Settings → **Chats**, enable local conversation search and select Codex, Claude Code or WorkBuddy.
 2. Select **AI Conversations** in the main window and enter words from the title or messages. Multiple words must all appear. The category may be under **…** on a narrow window.
 3. Press **Return** to open a supported desktop conversation. For CLI-only records, use **⌘K → Copy resume command** and run it yourself in Terminal.
 4. **⌘Y** displays a local text preview; Space previews a selected result too. In that window, **Open original** switches to the source app and **Copy content** copies Markdown with source information. CLI-only records offer **Copy resume command**. **Esc** or **⌘W** closes the preview.

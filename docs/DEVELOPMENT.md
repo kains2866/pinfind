@@ -74,6 +74,10 @@ To check native controls in the linked Debug app, add `--settings-glass 0`,
 `60` or `100` to a settings snapshot. This briefly activates the settings window
 with synthetic wallpaper. Capture requires existing access and a key window.
 The command fails if the window loses focus. It accepts no index argument.
+Use `--settings-page` with `general`, `index`, `scope`, `content`, `drives`, `chats` or
+`about`. `--settings-scroll` applies to the selected page. The shortcut example uses
+Option-Space without changing or registering a real shortcut. `FOX_PALETTE_CAPTURE`
+points to an existing output directory for the action menu wheel and drag test.
 
 ```sh
 bash scripts/build-app.sh --debug

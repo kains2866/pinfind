@@ -19,7 +19,7 @@
 这个分支使用独立配置和索引，已停用上游更新。按[构建说明](docs/DEVELOPMENT.md)准备依赖，运行 `bash scripts/package.sh` 生成本地 ZIP。
 
 1. 打开 `build/release` 中的 **Fox Find.app**，按 **⌘⇧L**。
-2. 先试一个文件名。要搜文件里的文字，请在「设置 → 内容搜索」添加文件夹，等待索引完成。
+2. 先试一个文件名。要搜文件里的文字，请在「设置 → 内容」添加文件夹，等待索引完成。
 3. 选中正文命中的文件后按 **⌘⇧Y** 查看文字或跳到 PDF 对应页。
 
 仅面向 Apple 芯片，最低部署目标为 macOS 14。本次验证环境是 macOS 27.0.1，其他 Mac
@@ -61,7 +61,7 @@
 | --- | --- |
 | ![浅色宫格演示](docs/assets/screenshots/grid-light-zh.png) | ![文件操作菜单演示](docs/assets/screenshots/actions-dark-zh.png) |
 
-工具栏可切换列表和宫格。打开右下角的**设置**，可选择浅色、深色或跟随系统，并调节液态玻璃强度。默认使用浅色。
+工具栏可切换列表和宫格。打开右下角的**设置**，在「通用」调整外观、语言和全局快捷键。默认使用浅色。「关于」提供[当前分支的版本下载入口](https://github.com/kains2866/fox-find/releases)，可手动查看更新。
 右键结果或按 **⌘K**，查看当前结果可用的操作。
 
 </details>
@@ -119,9 +119,7 @@ OCR、文档提取和可选语义计算都在 Mac 上完成，内容索引只处
 如果 Fox Find 帮你找回了东西，欢迎 Star 或分享一段实际体验，让更多人发现它。
 也欢迎[提交可复现的问题、参与开发](CONTRIBUTING.md)，测试其他 macOS 版本或改进翻译。
 
-Fox Find 帮你少找了一会儿文件？[请作者喝杯咖啡](https://afdian.com/a/livindesign)。
-爱发电档位为 **9.9 元/月**，支持一次可选择 1 个月，平台官方说明没有自动续费。
-赞助完全自愿，用于持续维护、兼容性测试和文档完善。[支持说明 / Support details](SUPPORT.md)。
+如想支持原作者 Livindesign 维护上游项目，可查看[支持说明](SUPPORT.md)。
 
 <a id="build"></a>
 
@@ -150,6 +148,6 @@ open 'build/release/Fox Find.app'
 
 感谢 [Oil Find](https://github.com/oil-oil/oil-find)、[DigUp](https://github.com/ARahim3/DigUp)、
 [llama.cpp](https://github.com/ggml-org/llama.cpp) 及其贡献者提供的基础与工具。
-Fox Find 由 Livindesign 与贡献者独立维护，持续打磨 Mac 上的搜索体验。
+本分支基于 Livindesign 与贡献者开发的 Fox Find。
 
 [MIT 许可](LICENSE) · [致谢与项目来源](NOTICE.md) · [组件许可](THIRD-PARTY-NOTICES.md)

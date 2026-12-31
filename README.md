@@ -20,7 +20,7 @@ This fork uses a separate profile and disables upstream updates. Follow the
 [build instructions](docs/DEVELOPMENT.md) and run `bash scripts/package.sh` to create the local ZIP.
 
 1. Open **Fox Find.app** from `build/release` and press **⌘⇧L**.
-2. Try a filename first. For words inside files, add a folder in **Settings → Content Search** and let indexing finish.
+2. Try a filename first. For words inside files, add a folder in **Settings → Content** and let indexing finish.
 3. Press **⌘⇧Y** on a content match to see its text or jump to the relevant PDF page.
 
 Apple silicon only; macOS 14 is the deployment target. This build was tested on
@@ -65,7 +65,8 @@ The current fork hides the conversation category until enabled. [Asset details](
 | ![Light grid demo](docs/assets/screenshots/grid-light-en.png) | ![File actions demo](docs/assets/screenshots/actions-dark-en.png) |
 
 Switch between list and grid in the toolbar. Open **Settings** at the bottom right
-to choose Light, Dark or System and adjust Liquid Glass intensity. Light is the default.
+and select **General** to adjust appearance, language and the global shortcut. Light is the default.
+The **About** tab links to [this fork's releases](https://github.com/kains2866/fox-find/releases) for manual updates.
 Right-click a result or press **⌘K** for its available actions.
 
 </details>
@@ -128,10 +129,7 @@ If Fox Find helped you find something, a star or a short demo helps others disco
 You can also [report a reproducible issue or contribute](CONTRIBUTING.md), test another
 macOS version or improve a translation.
 
-If Fox Find saved you a little searching, [buy me a coffee on Afdian](https://afdian.com/a/livindesign).
-The plan is **¥9.9/month**; select one month to support once. Afdian's official FAQ
-states there is no automatic renewal. Sponsorship is optional and supports maintenance,
-compatibility testing and documentation. [Support details / 支持说明](SUPPORT.md).
+See [Support details](SUPPORT.md) for ways to support Livindesign's work on the upstream project.
 
 <a id="build"></a>
 
@@ -162,6 +160,6 @@ The website is maintained separately and is not included in this source tree.
 Thank you to [Oil Find](https://github.com/oil-oil/oil-find),
 [DigUp](https://github.com/ARahim3/DigUp), [llama.cpp](https://github.com/ggml-org/llama.cpp)
 and their contributors for the foundations and tools that help make Fox Find possible.
-Fox Find is independently maintained by Livindesign and contributors.
+This fork builds on Fox Find by Livindesign and contributors.
 
 [MIT License](LICENSE) · [Acknowledgments and origins](NOTICE.md) · [Component licenses](THIRD-PARTY-NOTICES.md)
