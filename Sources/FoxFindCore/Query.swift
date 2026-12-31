@@ -10,7 +10,9 @@ public struct Query {
     public func scoped(to folder: String?, includingSubfolders: Bool = true) -> Query {
         guard let folder, !folder.isEmpty, folder != "/" || !includingSubfolders else { return self }
         var result = self
-        let path = URL(fileURLWithPath: folder).standardizedFileURL.path
+        // Foundation can rewrite /private/var to /var only while a folder is
+        // mounted. Keep the exact root spelling used by scans and offline indexes.
+        let path = ExcludedFolders.normalizedPath(folder)
         result.clauses.append(Clause(alternatives: [Atom(negated: false, matcher: .scope(path, recursive: includingSubfolders))]))
         result.raw += "\n[scope:" + path + (includingSubfolders ? "]" : ";direct]")
         return result

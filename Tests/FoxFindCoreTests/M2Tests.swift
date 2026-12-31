@@ -85,6 +85,66 @@ final class M2Tests: XCTestCase {
         }
         invariants(s)
     }
+    func testEquivalentUnicodePathsBeforeAndAfterHashBuild() throws {
+        let f = try Fixture()
+        try f.mkdir("re\u{301}sumé"); try f.file("re\u{301}sumé/leaf.txt")
+        let original = try f.scan()
+        let scoped = Query.parse("leaf.txt").scoped(to: f.root.path + "/re\u{301}sume\u{301}")
+        let direct = Query.parse("leaf.txt").scoped(to: f.root.path + "/docs/../résumé/.", includingSubfolders: false)
+        XCTAssertEqual(Searcher.search(direct, in: original)?.total, 1)
+        let composed = f.root.path + "/café.txt", decomposed = f.root.path + "/cafe\u{301}.txt"
+        let expected = try XCTUnwrap(original.resolve(path: composed))
+        XCTAssertEqual(original.resolve(path: decomposed), expected)
+        try original.save(to: f.db.path)
+        try f.remove("re\u{301}sumé")
+        XCTAssertEqual(scoped.raw, Query.parse("leaf.txt").scoped(to: f.root.path + "/résumé").raw)
+        let loaded = try XCTUnwrap(IndexStore.load(from: f.db.path))
+        XCTAssertFalse(loaded.hashReady)
+        XCTAssertTrue(loaded.containsPath(decomposed))
+        XCTAssertEqual(Searcher.search(scoped, in: loaded)?.total, 1)
+        loaded.write { loaded.buildHash() }
+        XCTAssertEqual(loaded.resolve(path: decomposed), expected)
+        XCTAssertEqual(Searcher.search(scoped, in: loaded)?.total, 1)
+        XCTAssertFalse(loaded.containsPath(f.root.path + "/cafe.txt"))
+        XCTAssertFalse(loaded.containsPath(f.root.path + "-other/cafe\u{301}.txt"))
+    }
+    func testUnicodeRootAndExclusionsSurviveNativeSpellingChanges() throws {
+        let f = try Fixture(), root = "cafe\u{301}"
+        try f.mkdir(root + "/privé"); try f.file(root + "/privé/not-indexed.txt")
+        try f.mkdir(root + "/privé-copy"); try f.file(root + "/privé-copy/visible.txt")
+        try f.file(root + "/before.txt")
+        f.config.rootPath = f.root.path + "/" + root
+        let physical = f.config.rootPath.precomposedStringWithCanonicalMapping
+        f.config.userExcludedPaths = [physical + "/prive\u{301}"]
+        let s = try f.scan(), updater = IndexUpdater(config: f.config)
+        XCTAssertEqual(Searcher.search(.parse("not-indexed"), in: s)?.total, 0)
+        XCTAssertTrue(s.containsPath(physical + "/privé-copy/visible.txt"))
+        try f.move(root + "/before.txt", root + "/après.txt")
+        let changes = [FSChange(path: physical + "/before.txt"), FSChange(path: f.root.path + "/" + root + "/apre\u{300}s.txt"),
+                       FSChange(path: physical + "/privé/not-indexed.txt")]
+        _ = updater.apply(changes, to: s)
+        XCTAssertEqual(Searcher.search(.parse("before.txt"), in: s)?.total, 0)
+        XCTAssertTrue(s.containsPath(physical + "/après.txt"))
+        XCTAssertEqual(Searcher.search(.parse("not-indexed"), in: s)?.total, 0)
+        try equalToScan(s, f)
+    }
+    func testEquivalentExclusionsReuseTheSameCatalog() throws {
+        let f = try Fixture()
+        func config(_ name: String) -> IndexConfig {
+            IndexConfig(rootPath: f.root.path, excludedPaths: [f.root.path + "/a/" + name],
+                        excludedNames: [name + "-hidden"], userExcludedPaths: [f.root.path + "/b/" + name], indexSystemDirs: true)
+        }
+        let composed = config("café"), decomposed = config("cafe\u{301}")
+        XCTAssertEqual(composed.fingerprint, decomposed.fingerprint)
+        XCTAssertEqual(composed.fingerprint(volumeUUID: "test"), decomposed.fingerprint(volumeUUID: "test"))
+        for dir in ["a/café", "b/café", "café-hidden", "café-visible"] {
+            try f.mkdir(dir); try f.file(dir + "/child.txt")
+        }
+        f.config = decomposed
+        let store = try f.scan()
+        let hits = try XCTUnwrap(Searcher.search(.parse("child.txt"), in: store))
+        XCTAssertEqual(hits.items.map { store.path($0) }, [f.root.path + "/café-visible/child.txt"])
+    }
     func testT21MutationsAndSweep() throws {
         let f = try Fixture(), s = try f.scan()
         s.write {

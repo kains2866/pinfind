@@ -55,10 +55,14 @@ public enum ExcludedFolders {
     // Lexical normalization preserves the spelling used by the scanner and FSEvents.
     public static func normalized(_ path: String) -> String? {
         guard path.hasPrefix("/") else { return nil }
+        return normalizedPath(path)
+    }
+    static func normalizedPath(_ path: String) -> String {
+        let absolute = path.hasPrefix("/") ? path : FileManager.default.currentDirectoryPath + "/" + path
         // Path comparisons must not construct an entire scanner configuration.
         // Its home-directory/URL allocations multiplied across millions of rows.
         var components: [Substring] = []
-        for part in path.split(separator: "/") {
+        for part in absolute.split(separator: "/") {
             if part == "." { continue }
             if part == ".." { if !components.isEmpty { components.removeLast() } }
             else { components.append(part) }

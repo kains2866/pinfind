@@ -91,7 +91,8 @@ extension IndexStore {
             guard coverageLength <= 200_000, addExpected(coverageLength) else { return nil }
             guard expected == data.count else { return nil }
             var pos = 256
-            let root = String(decoding: p[pos..<(pos+rootLen)], as: UTF8.self); pos += rootLen
+            let root = String(decoding: p[pos..<(pos+rootLen)], as: UTF8.self).precomposedStringWithCanonicalMapping
+            pos += rootLen
             let homeIndex = u32(104), deletedCount = u32(108)
             let caseSensitiveNames = p[112] == 1
             let s = IndexStore(rootPath: root, count: count, namesLen: namesLen, altCount: altCount, altLen: altLen, fingerprint: u64(48), homeIndex: homeIndex, finishedAt: u64(56), caseSensitiveNames: caseSensitiveNames)

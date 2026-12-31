@@ -2,9 +2,11 @@ import Foundation
 import CFoxFind
 
 public struct IndexConfig {
-    public var rootPath: String
+    // Scans and file events use NFC. Match that representation at configuration
+    // boundaries, before byte-based prefix checks and exclusion lookups.
+    public var rootPath: String { didSet { rootPath = ExcludedFolders.normalizedPath(rootPath) } }
     public var excludedPaths: [String] { didSet { rebuildExcludedBytes() } }
-    public var excludedNames: Set<String> { didSet { excludedNameBytes = excludedNames.map { Array($0.utf8) } } }
+    public var excludedNames: Set<String> { didSet { excludedNameBytes = excludedNames.map(Self.indexBytes) } }
     public var limitedMode: Bool
     public var userExcludedPaths: [String] { didSet { rebuildExcludedBytes() } }
     public var excludedExtensions: Set<String> { didSet { excludedExtensions = Set(Self.normalizeExtensions(excludedExtensions.sorted().joined(separator: " "))); rebuildExtensionKeys() } }
@@ -21,25 +23,18 @@ public struct IndexConfig {
     static func isDependencyDirectory(_ name: UnsafeBufferPointer<UInt8>) -> Bool {
         dependencyBytes.contains { name.elementsEqual($0) }
     }
-    private let userLibraryBytes = Array((NSHomeDirectory() + "/Library").utf8)
+    private let userLibraryBytes = IndexConfig.indexBytes(NSHomeDirectory() + "/Library")
     private static let systemBytes = Array("/System".utf8)
     private static let applicationsBytes = Array("/System/Applications".utf8)
     private static let systemRoots = ["/Library", "/usr", "/bin", "/sbin", "/private", "/opt"].map { Array($0.utf8) }
     var effectiveExcludedNames: Set<String> { indexDependencyDirs ? excludedNames : excludedNames.union(Self.dependencyNames) }
     private var excludedNameBytes: [[UInt8]]
-    private var excludedPathBytes: [[UInt8]]
-    private var userExcludedPathsBytes: [[UInt8]]
-    private let restrictedBytes = ["Containers", "Group Containers", "Daemon Containers", "Mobile Documents", "CloudStorage"].map { Array((NSHomeDirectory() + "/Library/" + $0).utf8) }
+    private var excludedPathBytes: [[UInt8]] = []
+    private var userExcludedPathsBytes: [[UInt8]] = []
+    private let restrictedBytes = ["Containers", "Group Containers", "Daemon Containers", "Mobile Documents", "CloudStorage"].map { IndexConfig.indexBytes(NSHomeDirectory() + "/Library/" + $0) }
     public init(rootPath: String = "/", excludedPaths: [String] = [], excludedNames: Set<String> = [], limitedMode: Bool = false, userExcludedPaths: [String] = [], indexDependencyDirs: Bool = false, indexPackageContents: Bool = false, indexUserLibrary: Bool = false, indexSystemDirs: Bool = false, excludedExtensions: Set<String> = []) {
         // Normalize components without Foundation's /private/var symlink rewriting.
-        let absolute = rootPath.hasPrefix("/") ? rootPath : FileManager.default.currentDirectoryPath + "/" + rootPath
-        var components: [Substring] = []
-        for part in absolute.split(separator: "/") {
-            if part == "." { continue }
-            if part == ".." { if !components.isEmpty { components.removeLast() } }
-            else { components.append(part) }
-        }
-        self.rootPath = "/" + components.joined(separator: "/")
+        self.rootPath = ExcludedFolders.normalizedPath(rootPath)
         self.excludedExtensions = Set(Self.normalizeExtensions(excludedExtensions.sorted().joined(separator: " ")))
         self.excludedPaths = excludedPaths
         self.excludedNames = excludedNames
@@ -47,9 +42,8 @@ public struct IndexConfig {
         self.userExcludedPaths = userExcludedPaths
         self.indexDependencyDirs = indexDependencyDirs; self.indexPackageContents = indexPackageContents
         self.indexUserLibrary = indexUserLibrary; self.indexSystemDirs = indexSystemDirs
-        self.excludedNameBytes = excludedNames.map { Array($0.utf8) }
-        self.excludedPathBytes = excludedPaths.map { Array($0.utf8) }
-        self.userExcludedPathsBytes = userExcludedPaths.map { Array($0.utf8) }
+        self.excludedNameBytes = excludedNames.map(Self.indexBytes)
+        rebuildExcludedBytes()
         rebuildExtensionKeys()
     }
     public static func standard(limited: Bool = false) -> IndexConfig {
@@ -65,7 +59,10 @@ public struct IndexConfig {
         var parts = [rootPath, limitedMode ? "1" : "0", indexDependencyDirs ? "1" : "0", indexPackageContents ? "1" : "0", indexUserLibrary ? "1" : "0", indexSystemDirs ? "1" : "0"] + excludedPaths.sorted() + ["|"] + excludedNames.sorted() + ["|"] + userExcludedPaths.sorted()
         // Keep existing catalogs valid when no file types are excluded.
         parts += (excludedExtensions.isEmpty ? [] : ["extensions"] + excludedExtensions.sorted())
-        for part in parts { for b in part.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }; h = (h ^ 0xff) &* 0x100000001b3 }
+        for part in parts {
+            for b in part.precomposedStringWithCanonicalMapping.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+            h = (h ^ 0xff) &* 0x100000001b3
+        }
         return h
     }
     public var scopeFingerprint: UInt64 {
@@ -241,8 +238,11 @@ public struct IndexConfig {
         (prefix == [47] && path.first == 47) || path.count >= prefix.count && path.prefix(prefix.count).elementsEqual(prefix)
             && (path.count == prefix.count || path[prefix.count] == 47)
     }
+    private static func indexBytes(_ path: String) -> [UInt8] {
+        Array(path.precomposedStringWithCanonicalMapping.utf8)
+    }
     private mutating func rebuildExcludedBytes() {
-        excludedPathBytes = excludedPaths.map { Array($0.utf8) }
-        userExcludedPathsBytes = userExcludedPaths.map { Array($0.utf8) }
+        excludedPathBytes = excludedPaths.map(Self.indexBytes)
+        userExcludedPathsBytes = userExcludedPaths.map(Self.indexBytes)
     }
 }

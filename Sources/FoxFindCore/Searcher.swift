@@ -185,26 +185,7 @@ private final class SearchPlan {
         return UnsafePointer(mask)
     }
     func scopeDirectory(store: IndexStore, path: String) -> UInt32? {
-        let root = store.rootPath == "/" ? "" : store.rootPath
-        guard path == store.rootPath || path.hasPrefix(root + "/") else { return nil }
-        var directory: UInt32?
-        if store.hashReady { directory = store.resolve(path: path) }
-        else {
-            // Serve cold indexes without building their hash or allocating a path per entry.
-            var current: UInt32? = 0
-            for component in path.dropFirst(root.count).split(separator: "/") {
-                guard let parent = current else { break }
-                let bytes = Array(component.utf8); current = nil
-                bytes.withUnsafeBufferPointer { name in
-                    for i in 1..<store.count where store.parent[i] == parent && store.isLive(UInt32(i)) {
-                        let candidate = store.nameBytes(UInt32(i))
-                        if sift_name_equal(candidate.baseAddress, candidate.count, name.baseAddress, name.count, store.caseSensitiveNames ? 1 : 0) != 0 { current = UInt32(i); break }
-                    }
-                }
-            }
-            directory = current
-        }
-        guard let directory, store.isLive(directory), store.flags[Int(directory)] & SiftFlag.dir != 0 else { return nil }
+        guard let directory = store.resolveIncludingColdIndex(path), store.flags[Int(directory)] & SiftFlag.dir != 0 else { return nil }
         return directory
     }
     deinit {
