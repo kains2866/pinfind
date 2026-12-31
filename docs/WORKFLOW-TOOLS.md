@@ -58,11 +58,11 @@ original-file search or a learned visual search engine.
 ## Isolated native preview
 
 Run `bash scripts/build-workflow-preview.sh`. Output:
-`build/workflow-preview/Fox Find Workflow Preview.app`.
+`build/workflow-preview/Pinfind Workflow Preview.app`.
 
 This debug-only app has its own bundle ID and preferences. Its index contains only
 six synthetic entries. It does not initialize the real content extension, disk
-scanner, watchers, OCR or models. It does not replace `/Applications/Fox Find.app`.
+scanner, watchers, OCR or models. It does not replace `/Applications/Pinfind.app`.
 The menu provides demo search, collection and demo conversation excerpts. All
 app-owned windows use the dark neutral-gray design contract. Use this preview to validate the UI and workflow before a real-library
 acceptance run. Cmd-Q exits the preview.

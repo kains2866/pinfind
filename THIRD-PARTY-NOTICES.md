@@ -17,8 +17,8 @@ DigUp-derived material includes `Sources/LlamaRuntime/`, the CLlama module map, 
 
 The local conversation adapters and index in `Sources/FoxFindApp/AITopics/` include
 Oil Find code from revision `e63c7150ccbd401a1375c08215d1386b56dd9471`, under the retained
-Oil Find MIT license. Provider artwork identifies Codex, Claude and WorkBuddy;
-it is not Fox Find artwork or licensed by Fox Find's MIT grant. Original artwork
+Oil Find MIT license. Provider artwork identifies Codex, Claude and WorkBuddy.
+The respective owners retain their rights. Pinfind's MIT license excludes this artwork. Original artwork
 sources and ownership notices are preserved in `TopicIcons/README.txt`
 inside the application resource bundle (source: `Sources/FoxFindApp/Resources/TopicIcons/README.txt`).
 
@@ -32,6 +32,6 @@ Weights are **not included** in source or application archives. Download starts 
 - File names, sizes and SHA-256 checks: `Sources/FoxFindSemanticCore/ModelFiles.swift`.
 - Text + media download: 864,676,480 bytes (about 865 MB).
 
-Their license is separate from Fox Find's MIT license. If you redistribute weights yourself, retain their applicable license and notices too.
+Their license is separate from Pinfind's MIT license. If you redistribute weights yourself, retain their applicable license and notices too.
 
 AppKit, SwiftUI, Vision, PDFKit, SQLite and other OS frameworks are supplied by macOS. This build does not bundle copies of macOS system frameworks.

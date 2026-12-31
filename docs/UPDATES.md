@@ -1,73 +1,53 @@
-# GitHub updates / GitHub 更新
+# Pinfind updates · 安装与更新
 
-## kains2866/fox-find
+Pinfind 0.0.2 (build 43) is the first build of this fork with Sparkle support. The older Fox Find 0.0.1 preview cannot install it automatically. Quit the old app and install **Pinfind.app** once from the verified DMG. Keep only one copy in use. The bundle identifier `io.github.kains2866.fox-find`, `kains-fox-find` links, shortcuts, preferences and storage locations are unchanged. macOS may ask for permissions again after a change of signing identity.
 
-在「设置 → 关于」打开[项目仓库](https://github.com/kains2866/fox-find)或[版本下载](https://github.com/kains2866/fox-find/releases)。本地构建只支持手动查看发布页。未发布版本时，发布页没有下载包。应用未配置更新公钥，不会自动检查、安装更新或清理安装备份。
+从本分支的 Fox Find 0.0.1 升级时，先退出旧版，再将 DMG 中的 Pinfind 拖入「应用程序」。现有设置、索引和收集篮继续使用。签名身份变化时，macOS 可能要求重新确认权限。不要同时运行两个版本。未发布正式版时，[版本页](https://github.com/kains2866/fox-find/releases)可能为空。
 
-Open Settings → About for this fork's repository and releases. Updates are manual. Local packaging produces a ZIP and SHA-256 checksums without signing a manifest or reading a release key. The app has no embedded update key and does not start the upstream updater or installer cleanup.
+## Checking and installing
 
-- Manifest `https://github.com/kains2866/fox-find/releases/latest/download/fox-find-update.json`
-- Archive `https://github.com/kains2866/fox-find/releases/download/vVERSION/Fox-Find-VERSION-macOS-arm64.zip`
-- [GitHub release asset links](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
+| 设置 → 关于 | Settings → About |
+| --- | --- |
+| ![自动检查与手动检查入口](assets/screenshots/about-dark-zh.png) | ![Automatic checks and manual update controls](assets/screenshots/about-dark-en.png) |
 
-`FoxUpdateTrust` and `scripts/sign-update.swift` use the same fork. The standalone signing tool reserves `~/Library/Application Support/io.github.kains2866.fox-find.release/ed25519.key` for a separate release identity. It requires a matching embedded public key. Enabling signed updates would require a separate release configuration, updated isolation checks and verification against published assets.
+- **Settings → About** and the menu bar share **Check for Updates**. Automatic checks run on launch when at least 24 hours have passed since the last automatic attempt. The time is recorded before the request, including when offline. Disabling the switch stops automatic checks. Closing an automatic offer skips that version. Manual checks ignore the interval, switch and skip record.
+- [PinfindRelease](../Sources/FoxFindApp/PinfindRelease.swift) uses an ephemeral, credential-free request with a 15-second timeout to `https://api.github.com/repos/kains2866/fox-find/releases/latest`. It validates the response origin, stable `pinfind-vX.Y.Z` tag, release page and unique uploaded nonempty DMG. Drafts, prereleases, malformed metadata and network failures cannot produce an up-to-date result. A 404 is reported separately.
+- When Sparkle is absent or either signed-update attachment is unavailable or invalid, the only download action is the validated DMG for that tag. Release text is displayed as plain text. The full release link is built from the tag. GitHub source archives are never used.
+- [UpdateManager](../Sources/FoxFindApp/UpdateManager.swift) owns one session. **Update Now** pins `appcast.xml` and the ZIP to the selected tag. [UpdateTransfer](../Sources/FoxFindApp/UpdateTransfer.swift) requires a signed full application item, the matching display version, an increasing integer build, and the exact ZIP URL and byte count. Sparkle 2.11.0 verifies feed signature, bundle identity, ZIP signature before extraction and application signature. Its own automatic checks, installs and profiling are disabled. The older JSON updater, installer and cleanup code remain disconnected.
+- Cancel during checking or downloading. During extraction, cancellation takes effect at the next safe callback. After verification, choose **Quit and Update** or cancel. Signing and network failures leave the current app in place. Retry through a fresh check or download the verified release's DMG manually.
 
-## 上游历史记录 / Upstream history
+「设置 → 关于」和菜单栏共用一个检查入口。默认在启动时检查，每 24 小时最多一次。关闭自动提示会跳过该版本，手动检查仍可看到。点「现在更新」后会下载并验证新版本，再由你确认退出和安装。验证失败会保留旧版。普通源码构建或缺少有效更新附件时，可下载同一版本的 DMG 手动安装。
 
-以下用户体验与发布状态仅记录原项目当时的行为，不适用于本地 Fork。
+## Before quitting
 
-### 用户体验
+The app checks again before consuming the install reply and when AppKit asks to terminate. Finish open sheets and shortcut edits, commit the exclusion field, and shorten any collection text that exceeds its saved limit. Wait for CSV, Markdown or file exports, external-drive preference writes, model downloads, indexing and conversation-cache cleanup. The panel can recheck after the work finishes. Clearing a blocker requires another confirmation. If installation was already scheduled, retry quitting when safe. Closing the progress window cannot silently approve a pending install.
 
-0.8.6 起，Fox Find 默认每天检查一次 GitHub Releases。首次检查至少延迟启动后 90 秒，
-后台检查不会打开窗口。菜单栏有「检查更新」，设置里可以关闭自动检查。
-发现新版本后，用户点击「下载并重启」才会下载安装；不会在使用中静默替换或退出。
-无需注册账号，无需个人服务器，搜索词和文件信息不会随更新请求发送。
+Main and external indexes use their ordinary stop and synchronous save path. Content and conversation caches are derived data. Search text is transient. This flow never edits the original conversation files. See [Privacy](../PRIVACY.md).
 
-更新仅接受内置 Ed25519 公钥验证通过的清单，以及清单绑定的 SHA-256、大小、版本和 GitHub 下载地址。
-下载直接写入临时文件，校验、解压和安装在后台执行。安装前保留旧应用；替换失败回退。
-重启辅助进程等待新应用确认启动；未确认则恢复旧版。首次确认后的备份清理也在后台进行。
-应用目录不可写时会显示错误并保留旧版，不申请管理员权限。
+## Build and verify locally
 
-### 发布状态
+The target is unsandboxed macOS 14+ on Apple silicon. [Development prerequisites](DEVELOPMENT.md) apply. The signed build pins the official SwiftPM binary and checksum in [Package.swift](../Package.swift). `scripts/embed-sparkle.sh` signs nested services, tools and the framework before the host. Ordinary `bash scripts/package.sh` uses no Sparkle signing key and creates a local preview ZIP with manual updates.
 
-2026-10-22：经维护者授权，仓库公开并发布 `v0.0.1`（build 42）供用户测试。
-下载包、SHA-256 校验文件和签名更新清单随同发布。旧 `v0.8.6` 和
-`v0.8.3-preview.1` 继续保留为草稿，不恢复下载。
-这是首个公开测试版本，使用 ad-hoc 签名，尚未完成 Apple 公证；发布不表示所有待验收项目已通过。
-已知限制和验证范围见 [build 41 报告](validation/2026-10-20-release-readiness-build41.md)，
-build 42 的增量验证见 [关于页与赞助入口记录](validation/2026-10-20-afdian-build42.md)。
-
-版本号重新从 0.0.1 开始，build 继续递增。旧 0.8.x 不会自动降级到 0.0.1，
-需手动安装一次；不修改版本比较规则来绕过防降级检查。重新公开仓库与发布是独立操作，
-本地构建、测试和提交不会自动触发两者。
-
-The maintainer authorized public source and the first public test release, 0.0.1
-(build 42), on 2026-10-22. Both older releases remain drafts. This build is ad-hoc
-signed and not Apple-notarized; outstanding validation remains documented above.
-Existing 0.8.x installations require one manual install because automatic downgrades remain blocked.
-
-### 上游维护者发布步骤
-
-1. 修改 `Resources/Info.plist` 的版本和递增 build；同步 `Resources/UpdateNotes.json` 与 `CHANGELOG.md`。
-2. 完成测试和原生界面验收，运行 `FOX_FIND_RELEASE_ID=0.0.1 bash scripts/package.sh`（替换版本）。
-3. 检查 ZIP、签名和清单，运行真实包安装/回退测试。测试只使用临时目录。
-4. 获得维护者发布指令后，在同一个 **正式 Release** 上传 ZIP、`SHA256SUMS.txt`、`fox-find-update.json`。
-   标签必须与清单 URL 一致，例如 `v0.0.1`。构建脚本不推送、不发布、不安装。
-5. 从 GitHub 下载最终清单与包，复核签名、哈希和版本，再验证旧版应用内更新到新版。
-
-Release 正文只写新增、改进和修复。维护者操作、许可和安装说明留在项目文档。
-`Tests/` 留在源码仓库，但不会复制进应用 ZIP；官网与内部推广材料独立保管，不进入本仓库。
-
-## Test a future signed release
-
-```sh
-FOX_TEST_UPDATE_ARCHIVE="$PWD/dist/Fox-Find-0.0.1-macOS-arm64.zip" \
-FOX_TEST_UPDATE_MANIFEST="$PWD/dist/fox-find-update.json" \
-FOX_TEST_UPDATE_PUBLIC_KEY="$(/usr/libexec/PlistBuddy -c 'Print :FoxUpdatePublicKey' Resources/Info.plist)" \
-nice -n 15 swift test --jobs 1 --filter FoxUpdateTests.testPackagedInstallAndRollbackInIsolatedDirectory
+```bash
+source scripts/swift-environment.sh
+bash scripts/build-llama.sh
+export PINFIND_SIGN_IDENTITY='Apple Development'
+PINFIND_SPARKLE=1 CI=true swift test --jobs 1
+python3 scripts/test_sparkle_update.py
+bash scripts/build-updates.sh
+python3 scripts/verify-updates.py dist/pinfind-v0.0.2
 ```
 
-The test authenticates the release manifest, installs its actual signed app archive
-into a temporary application directory, then verifies rollback to an older fixture.
-It does not replace `/Applications/Fox Find.app`. This is local installer acceptance;
-it does not claim GitHub publication or a completed remote upgrade.
+The disposable test requires a GUI session and a named signing identity. It builds two temporary hosts with the production driver, a random bundle identifier, a loopback feed and an ephemeral test key. It exercises bad feed and archive signatures, unrelated identifiers, downgrade, damaged app contents, interrupted downloads, two cancellation stages, blocked writes and drafts, and a denied quit. The upgrade case cancels a download, retries in the same process, then installs and restarts. The test checks request counts, the reopened path, preferences, the original sample file and signatures. It leaves the daily installation untouched.
+
+The release key lives in the signing machine's Keychain under the bundle identifier. The public key is in `SUPublicEDKey`. For a previously configured product, **never generate a replacement key** to fix a missing account. Restore the backed-up identity and check its public key with the pinned `generate_keys --account io.github.kains2866.fox-find -p` tool. Keep an encrypted backup outside the repository. A lost key requires a tested migration or another manually installed transition release. Never put a private key in source, build logs or release assets.
+
+## Publish a stable release
+
+1. Increment **both** `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`. Update `CHANGELOG.md`, check the previous public version, and verify the intended commit. Reserve a new tag for each release. Keep the old assets intact.
+2. Run the tests above and build into a new directory. The optional argument to `bash scripts/build-updates.sh` selects that directory. `scripts/verify-updates.py` compares the signed feed against the bundle ID, version, build, minimum OS, archive URL, size and signature, verifies nested code and compares app files in the ZIP and mounted DMG. Confirm the bundled licenses, launch and data continuity on an isolated Mac account before distribution.
+3. The development package is **not notarized**. For public Developer ID distribution, sign with a Developer ID Application identity, submit the signed app with `xcrun notarytool`, wait for acceptance, staple and validate it **before** the script creates the ZIP and disk image. The current script needs that extra stage for notarized distribution. Sign, notarize and staple the DMG separately. Reverify the final artifacts and refresh checksums. Never edit a signed XML or recompress the ZIP.
+4. Create a draft on `kains2866/fox-find` targeting the verified full commit SHA, with a changelog-only body. For version `0.0.2` the tag is `pinfind-v0.0.2` and the three assets are `Pinfind-0.0.2.dmg`, `Pinfind-0.0.2.zip` and `appcast.xml`. Compare filenames, sizes, uploaded state and hashes against `SHA256SUMS.txt`. The update URL always uses `/releases/download/pinfind-v0.0.2/`, never the temporary draft URL.
+5. After approval, mark the stable release as Latest. Verify the tag target and API metadata. Download all three assets into a fresh directory, check them against the original checksum file and run `python3 scripts/verify-updates.py <directory>`. Test upgrading the previous supported signed version in isolation. Confirm the reopened path, new build and preserved data.
+
+If a release is unusable, stop promoting it and publish a corrected higher version and build. For a manual recovery, quit Pinfind and restore a known-good signed app from a verified local archive. Preserve the application data directory. Do not bypass signature validation or overwrite an old tag.

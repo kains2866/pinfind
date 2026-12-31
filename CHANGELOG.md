@@ -1,5 +1,14 @@
 # Changelog
 
+## Pinfind 0.0.2 · build 43 · Unreleased
+
+- 应用更名为 Pinfind，采用新的定位针和放大镜图标，沿用本分支的索引、偏好与快捷键。
+- 新增正式版检查、跳过版本、签名更新和退出前的编辑与写入检查。
+- 降低大型文件名索引的内存占用，加快拼音和类型筛选，改善目录替换后的结果刷新。
+- Renamed the app to Pinfind with a new pin and lens icon. Existing settings, shortcuts and indexes carry over from this fork.
+- Added stable release checks, version skipping, signed in-app updates and safeguards for drafts and pending writes.
+- Reduced large-index memory use, accelerated pinyin and file filters, and improved results after directory replacement.
+
 ## 0.0.1 — 2026-10-22 · build 42
 
 ### 中文

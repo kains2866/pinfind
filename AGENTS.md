@@ -1,9 +1,9 @@
-# Fox Find
+# Pinfind
 
 Read [README.md](README.md), [NOTICE.md](NOTICE.md) and the [development guide](docs/DEVELOPMENT.md).
 If this checkout is inside `fox-find-workspace`, also read `../AGENTS.md` and
 the handoff it links. Standalone checkouts need only the repository documents.
-Fox Find derives from the MIT-licensed public Oil Find core. Preserve the
+Pinfind derives from the MIT-licensed public Oil Find core. Preserve the
 upstream and third-party notices when modifying or distributing it.
 
 ## Working on this fork
@@ -15,8 +15,8 @@ upstream and third-party notices when modifying or distributing it.
   reading and fetching changes. Keep issues and pull requests on the fork unless
   the maintainer explicitly requests an upstream contribution.
 - This fork uses `io.github.kains2866.fox-find` for its identity and storage, with
-  `kains-fox-find` links. Keep the upstream updater disabled. Local packaging signs
-  the app and checksums the ZIP without reading any upstream release key. See
+  `kains-fox-find` links. Keep the upstream updater disabled. Pinfind uses the fork's
+  stable GitHub releases. Only signed distribution builds embed Sparkle. See
   [updates](docs/UPDATES.md) and `scripts/verify-isolation.py` before changing this.
 
 ## Where to work
@@ -51,7 +51,7 @@ nice -n 15 env CI=true swift test --jobs 1 --filter M7SearchTests
 `M7SearchTests` is an example for filename queries. Substitute the affected suite.
 Report failures and skips separately. Reserve `CI=true swift test --jobs 1` for
 broader validation. Run benchmarks separately. Use `bash scripts/build-app.sh --debug`
-for `build/debug/Fox Find.app`. Omit `--debug` for the release build. Use
+for `build/debug/Pinfind.app`. Omit `--debug` for the release build. Use
 `bash scripts/package.sh` for a local arm64 archive and checksums in `dist/`.
 
 ## Project safeguards

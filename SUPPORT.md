@@ -1,4 +1,4 @@
-# Support Fox Find / 支持 Fox Find
+# Support upstream Fox Find / 支持上游 Fox Find
 
 ## 中文
 
@@ -7,8 +7,7 @@ Fox Find 免费使用，源码采用 MIT 许可。赞助完全自愿，用于持
 
 **[☕ 请作者喝杯咖啡 · 爱发电](https://afdian.com/a/livindesign)**
 
-赞助档位为 **9.9 元/月**。同一主页也可从 GitHub Sponsor 按钮与应用设置中的
-「关于 Fox Find」打开。
+赞助档位为 **9.9 元/月**。此链接属于上游作者 Livindesign。Pinfind 的「关于」页仅提供版本更新和项目链接。
 
 爱发电的赞助方案按月计价。只想支持一次时，选择 **1 个月** 即可；
 [平台官方说明](https://guide.afdian.com/faq/faq-for-users)表示没有自动续费或自动扣款。
@@ -30,8 +29,8 @@ without payment, subject to their technical requirements.
 
 **[☕ Buy me a coffee on Afdian](https://afdian.com/a/livindesign)**
 
-The sponsorship plan is **¥9.9/month**. The same page is linked from the GitHub
-Sponsor button and **About Fox Find** in the app's Settings.
+The sponsorship plan is **¥9.9/month**. The link belongs to upstream author Livindesign.
+Pinfind's About page provides updates and repository links only.
 
 Afdian plans are priced by month. To support once, select **one month**; its
 [official FAQ](https://guide.afdian.com/faq/faq-for-users) states that there is no

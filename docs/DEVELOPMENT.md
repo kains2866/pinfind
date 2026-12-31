@@ -34,14 +34,14 @@ fixtures for scheduling checks. Large result sets, real models and frame-time
 benchmarks belong in a separate acceptance session after resource pressure has
 settled; they are not routine checks after every edit.
 
-The app is written to `build/release/Fox Find.app`. Packaging creates an arm64 ZIP
+The app is written to `build/release/Pinfind.app`. Packaging creates an arm64 ZIP
 and checksum file under `dist/`; it does not install, replace, or delete any app.
 `--debug` builds permit isolated `--snapshot` rendering; release builds do not.
-`LOCALFIND_SIGN_IDENTITY` can select a local signing identity; default is ad-hoc.
-Setting that variable alone does not perform notarization.
-Named signing identities also enable Hardened Runtime and a secure timestamp for
-both executables. A Developer ID identity and an authenticated notarization profile
-are still required for a notarized distribution.
+`PINFIND_SIGN_IDENTITY` selects a local identity. The older `LOCALFIND_SIGN_IDENTITY`
+is accepted for local builds. Named signatures enable Hardened Runtime, and a Developer ID
+Application identity requests a timestamp. No packaging script notarizes automatically.
+Use [signed distribution builds](UPDATES.md) to embed Sparkle and produce the DMG,
+signed ZIP and signed appcast. The default build offers manual DMG downloads.
 
 `scripts/swift-environment.sh` pairs Swift with the SDK belonging to the same
 developer directory, within the current shell only. Build, package and screenshot
@@ -86,7 +86,7 @@ points to an existing output directory for the action menu wheel and drag test.
 
 ```sh
 bash scripts/build-app.sh --debug
-"build/debug/Fox Find.app/Contents/MacOS/FoxFind" --snapshot "$PWD/build/settings.png" \
+"build/debug/Pinfind.app/Contents/MacOS/FoxFind" --snapshot "$PWD/build/settings.png" \
   --state settings --appearance light --language zh --settings-glass 100
 ```
 
@@ -100,16 +100,18 @@ bash scripts/build-app.sh --debug
 | `Sources/FoxFindContent` | Content extraction, SQLite indexes, semantic integration |
 | `Sources/FoxFindSemanticCore`, `Sources/LlamaRuntime`, `Sources/SemanticWorker` | Shared model contracts and isolated embedding helper |
 
-The local fork keeps update code for provenance and tests. The shipping app disables
-the upstream updater and omits its public key. `scripts/verify-isolation.py` checks
-this boundary along with the app and data identity. [Updates](UPDATES.md) records
-the fork's manual release links and the original release process.
+`PinfindRelease` checks GitHub. `UpdateManager` coordinates the menu, panel and
+About settings. `UpdateTransfer` handles one verified installation with Sparkle.
+The earlier JSON updater and installer in the core remain disconnected from the app.
+Run `scripts/verify-isolation.py` to check the update source, settings and identity.
 
 ## Naming and upgrade compatibility
 
 The local app uses `io.github.kains2866.fox-find` for the bundle, preferences,
 Application Support and CLI cache directories. Its URL scheme is `kains-fox-find`.
-It builds fresh `.oilfind` indexes and never migrates or removes older profiles.
+Pinfind reuses this fork's `.oilfind` indexes and never migrates other products' profiles.
+The `FoxFind` binary and module names stay stable. Regenerate the app icon from
+`Resources/Pinfind.svg` with `bash scripts/render-icon.sh` using librsvg and iconutil.
 Upstream attribution remains in the licenses and notices.
 
 ## Repository contents

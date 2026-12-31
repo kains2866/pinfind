@@ -1,10 +1,10 @@
 # Get started
 
-Fox Find includes a native getting-started guide, replayable from the menu bar or Settings. See [guide details](ONBOARDING.md).
+Pinfind includes a native getting-started guide, replayable from the menu bar or Settings. See [guide details](ONBOARDING.md).
 
 ## Find a filename or open an app
 
-Open Fox Find, press **⌘⇧L**, and type a name. Use **Return** to open,
+Open Pinfind, press **⌘⇧L**, and type a name. Use **Return** to open,
 **⌘Return** to show in Finder, and **⌘Y** to preview. Switch to **Apps** to narrow
 to applications. Your global shortcut can be changed in Settings.
 
@@ -13,7 +13,7 @@ Open **Settings** at the bottom right or press **⌘,**. Choose **Light**, **Dar
 a solid background. Reduce Transparency and Increase Contrast take precedence.
 On a narrow window, the arrow beside the categories opens the full list.
 
-Select an icon in the toolbar at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** opens the repository and releases for manual updates.
+Select an icon in the toolbar at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** lets you check for a stable release, turn off automatic checks and open the [release page](https://github.com/kains2866/fox-find/releases). See [how updates work](UPDATES.md).
 
 ![General settings with an example Option-Space shortcut](assets/screenshots/settings-light-en.png)
 
@@ -84,7 +84,7 @@ not every ChatGPT/Claude web history. Conversations have their own category, sep
 from file type, folder and date filters. Supported routes open the conversation; precise
 message navigation depends on the source app. The local text viewer selects the first keyword.
 Long previews/copies have an explicit truncation notice. Disabling a source revokes cached
-content access; clearing local copies removes only Fox Find's derived cache.
+content access; clearing local copies removes only Pinfind's derived cache.
 
 ## Relevant PDF pages
 
@@ -118,10 +118,10 @@ queries, check EXIF/capture metadata; modification time is a different condition
 For semantic search, confirm the model and segment count. Try a filename to
 separate a filename-index problem from a content-index problem.
 
-## Remove Fox Find
+## Remove Pinfind
 
-Quit Fox Find and move **Fox Find.app** from Applications to Trash. Search data is
+Quit Pinfind and move **Pinfind.app** from Applications to Trash. Search data is
 kept unless you separately remove `~/Library/Application Support/io.github.kains2866.fox-find/`.
-That directory belongs to this fork, not Oil Find. Removing it deletes Fox Find
+That directory belongs to this fork, not Oil Find. Removing it deletes Pinfind
 indexes and catalogs, not your original documents. No upstream uninstall script
 is included in this repository.

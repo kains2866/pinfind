@@ -1,12 +1,12 @@
-<p align="center"><img src="docs/assets/icon.png" width="96" height="96" alt="Fox Find fox icon"></p>
-<h1 align="center">Fox Find</h1>
+<p align="center"><img src="docs/assets/icon.png" width="96" height="96" alt="Pinfind app icon"></p>
+<h1 align="center">Pinfind</h1>
 <p align="center"><strong>Fast local file search for Mac</strong><br>Find files by name, path, pinyin or initials. Search inside selected documents and screenshots.</p>
-<p align="center"><a href="#download">Build locally</a> · <a href="#in-use">See it in use</a> · <a href="docs/GETTING-STARTED.md">Get started</a> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="#download">Install and update</a> · <a href="#in-use">See it in use</a> · <a href="docs/GETTING-STARTED.md">Get started</a> · <a href="README.zh-CN.md">简体中文</a></p>
 <p align="center">Native macOS · Apple silicon · Local processing · MIT source</p>
 
 Press **⌘⇧L** and type a filename. Name search works without extra models or content folders.
 
-| What you want to do | How Fox Find helps |
+| What you want to do | How Pinfind helps |
 | --- | --- |
 | **Find a file whose name you forgot** | Search words inside indexed screenshots, PDFs and documents, or narrow results by name, folder and type. |
 | **Find a Chinese filename** | Try `项目纪要`, `xiangmujiyao` or `xmjy` for `项目纪要.md`. |
@@ -14,18 +14,17 @@ Press **⌘⇧L** and type a filename. Name search works without extra models or
 
 <a id="download"></a>
 
-## Try Fox Find
+## Try Pinfind
 
-This fork uses a separate profile and disables upstream updates. Follow the
-[build instructions](docs/DEVELOPMENT.md) and run `bash scripts/package.sh` to create the local ZIP.
+**Pinfind is the new name for this fork of Fox Find.** It keeps the same settings, keyboard shortcut, collections and indexes. Quit Fox Find before opening Pinfind. The first upgrade from 0.0.1 is manual.
 
-1. Open **Fox Find.app** from `build/release` and press **⌘⇧L**.
+1. Open the DMG from [Releases](https://github.com/kains2866/fox-find/releases) and drag **Pinfind.app** to Applications. Until the first release is published, [build locally](#build) and open `build/release/Pinfind.app`. Press **⌘⇧L**.
 2. Try a filename first. For words inside files, add a folder in **Settings → Content** and let indexing finish.
 3. Press **⌘⇧Y** on a content match to see its text or jump to the relevant PDF page.
 
-Apple silicon only; macOS 14 is the deployment target. This build was tested on
-macOS 27.0.1, with other Macs and older systems still to be checked. It is ad-hoc signed,
-**not Apple-notarized**; macOS may block the first launch. See [Apple's guidance](https://support.apple.com/en-us/102445)
+Use **Check for Updates** in the menu bar or **Settings → About**. By default, Pinfind checks GitHub at launch up to once every 24 hours. You can turn this off or skip a version. Update-enabled builds verify the download and ask before quitting and reopening. Standard source builds offer the DMG instead. [How updates work](docs/UPDATES.md).
+
+Apple silicon, macOS 14+. Tested on macOS 27.0.1. The current development package is signed with Apple Development and **has not been notarized**. macOS may block the first launch. See [Apple's guidance](https://support.apple.com/en-us/102445)
 and the [getting-started guide](docs/GETTING-STARTED.md).
 
 <a id="in-use"></a>
@@ -66,7 +65,7 @@ The current fork hides the conversation category until enabled. [Asset details](
 
 Switch between list and grid in the toolbar. Open **Settings** at the bottom right
 and select **General** to adjust appearance, language and the global shortcut. Light is the default.
-The **About** tab links to [this fork's releases](https://github.com/kains2866/fox-find/releases) for manual updates.
+The [About tab](docs/assets/screenshots/about-dark-en.png) includes the update preference and release links.
 Right-click a result or press **⌘K** for its available actions.
 
 </details>
@@ -102,7 +101,7 @@ is limited to folders you choose. No analytics SDK, account requirement or cloud
 is included. The local database holds **unencrypted extracted text** protected by user-only
 filesystem permissions. [Privacy details](PRIVACY.md).
 
-Optional model downloads use Hugging Face/CDN. Local builds of this fork disable upstream updates.
+Optional model downloads use Hugging Face and its CDN. Update checks contact GitHub without sending filenames or queries.
 Opening a web result or bookmark opens your browser. The update feed and installation behavior
 are described in [updates](docs/UPDATES.md).
 
@@ -118,14 +117,13 @@ Filename/ID queries use the index directly; filter-only searches skip the semant
 Content work yields while you type, scroll or preview. Thumbnail work is limited to visible
 items and cached, and background extraction has a shared concurrency budget.
 
-The [Release benchmark](docs/PERFORMANCE.md) covers 300,000 in-memory names and a separate
-3,000-file comparison with Spotlight's synchronous query API. It excludes window rendering.
+In an isolated native window with 4.62 million synthetic entries, the hidden process’s physical footprint fell from 263.7 to 166.8 MiB. RSS was nearly unchanged. The [benchmark report](docs/PERFORMANCE.md) covers query latency, coverage and disk activity. Actual usage depends on the index and system memory pressure.
 
 </details>
 
-## Help keep Fox Find useful
+## Help keep Pinfind useful
 
-If Fox Find helped you find something, a star or a short demo helps others discover it.
+If Pinfind helped you find something, a star or a short demo helps others discover it.
 You can also [report a reproducible issue or contribute](CONTRIBUTING.md), test another
 macOS version or improve a translation.
 
@@ -145,7 +143,7 @@ source scripts/swift-environment.sh
 bash scripts/build-llama.sh
 CI=true swift test --jobs 1
 bash scripts/build-app.sh
-open 'build/release/Fox Find.app'
+open 'build/release/Pinfind.app'
 ```
 
 See [development](docs/DEVELOPMENT.md) for packaging and module layout.
@@ -159,7 +157,7 @@ The website is maintained separately and is not included in this source tree.
 
 Thank you to [Oil Find](https://github.com/oil-oil/oil-find),
 [DigUp](https://github.com/ARahim3/DigUp), [llama.cpp](https://github.com/ggml-org/llama.cpp)
-and their contributors for the foundations and tools that help make Fox Find possible.
+and their contributors for the foundations and tools that help make Pinfind possible.
 This fork builds on Fox Find by Livindesign and contributors.
 
 [MIT License](LICENSE) · [Acknowledgments and origins](NOTICE.md) · [Component licenses](THIRD-PARTY-NOTICES.md)

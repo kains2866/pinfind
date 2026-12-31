@@ -1,12 +1,12 @@
-<p align="center"><img src="docs/assets/icon.png" width="96" height="96" alt="Fox Find 狐狸图标"></p>
-<h1 align="center">Fox Find</h1>
+<p align="center"><img src="docs/assets/icon.png" width="96" height="96" alt="Pinfind 应用图标"></p>
+<h1 align="center">Pinfind</h1>
 <p align="center"><strong>在 Mac 上快速找文件</strong><br>按文件名、路径、全拼或首字母查找，也能在选定目录中搜索文档正文和截图文字。</p>
-<p align="center"><a href="#download">本地构建</a> · <a href="#in-use">看看怎么用</a> · <a href="docs/GETTING-STARTED.zh-CN.md">开始使用</a> · <a href="README.md">English</a></p>
+<p align="center"><a href="#download">安装与更新</a> · <a href="#in-use">看看怎么用</a> · <a href="docs/GETTING-STARTED.zh-CN.md">开始使用</a> · <a href="README.md">English</a></p>
 <p align="center">原生 macOS · Apple 芯片 · 本机处理 · MIT 源码</p>
 
 按 **⌘⇧L** 输入一部分文件名即可查找，无需下载模型或添加内容文件夹。
 
-| 你想做什么 | Fox Find 怎么帮你 |
+| 你想做什么 | Pinfind 怎么帮你 |
 | --- | --- |
 | **忘了文件名，找回那份文件** | 搜索已索引的截图、PDF 和文档里的文字，也能按名称、目录和类型缩小范围。 |
 | **按拼音找中文文件** | 输入 `项目纪要`、`xiangmujiyao` 或 `xmjy`，都可以找到 `项目纪要.md`。 |
@@ -16,14 +16,15 @@
 
 ## 开始体验
 
-这个分支使用独立配置和索引，已停用上游更新。按[构建说明](docs/DEVELOPMENT.md)准备依赖，运行 `bash scripts/package.sh` 生成本地 ZIP。
+**本分支的 Fox Find 已更名为 Pinfind。** 原有设置、快捷键、收集篮和索引继续使用。从 0.0.1 首次升级需要手动安装，打开 Pinfind 前先退出旧版。
 
-1. 打开 `build/release` 中的 **Fox Find.app**，按 **⌘⇧L**。
+1. 从[版本页](https://github.com/kains2866/fox-find/releases)下载 DMG，打开后将 **Pinfind.app** 拖到「应用程序」。首个正式版发布前，可[本地构建](#build)并打开 `build/release/Pinfind.app`。按 **⌘⇧L** 开始搜索。
 2. 先试一个文件名。要搜文件里的文字，请在「设置 → 内容」添加文件夹，等待索引完成。
 3. 选中正文命中的文件后按 **⌘⇧Y** 查看文字或跳到 PDF 对应页。
 
-仅面向 Apple 芯片，最低部署目标为 macOS 14。本次验证环境是 macOS 27.0.1，其他 Mac
-和较早系统仍待验证。目前为 ad-hoc 签名，**尚未完成 Apple 公证**，首次打开可能被系统拦截。
+菜单栏和「设置 → 关于」均可检查更新。默认在启动时检查 GitHub 正式版，每 24 小时最多一次。可关闭自动检查或跳过某一版。带更新器的版本会先验证下载，再由你确认退出、安装和重启。普通源码构建提供 DMG 下载。[更新说明](docs/UPDATES.md)
+
+支持 Apple 芯片和 macOS 14 以上版本。本次验证环境为 macOS 27.0.1。当前开发包使用 Apple Development 签名，**尚未完成 Apple 公证**，首次打开可能被系统拦截。
 详见 [Apple 安全说明](https://support.apple.com/zh-cn/102445)和[使用指南](docs/GETTING-STARTED.zh-CN.md)。
 
 <a id="in-use"></a>
@@ -61,7 +62,7 @@
 | --- | --- |
 | ![浅色宫格演示](docs/assets/screenshots/grid-light-zh.png) | ![文件操作菜单演示](docs/assets/screenshots/actions-dark-zh.png) |
 
-工具栏可切换列表和宫格。打开右下角的**设置**，在「通用」调整外观、语言和全局快捷键。默认使用浅色。「关于」提供[当前分支的版本下载入口](https://github.com/kains2866/fox-find/releases)，可手动查看更新。
+工具栏可切换列表和宫格。打开右下角的**设置**，在「通用」调整外观、语言和全局快捷键。默认使用浅色。[「关于」](docs/assets/screenshots/about-dark-zh.png)提供更新开关和版本下载入口。
 右键结果或按 **⌘K**，查看当前结果可用的操作。
 
 </details>
@@ -96,7 +97,7 @@ OCR、文档提取和可选语义计算都在 Mac 上完成，内容索引只处
 无需账号，没有集成统计 SDK 或云端推理。本地数据库保存**未加密的提取文字**，
 通过当前用户专属文件权限保护。详见[隐私说明](PRIVACY.md)。
 
-下载模型会连接 Hugging Face/CDN。本地 Fork 已停用上游自动和手动更新。
+下载模型会连接 Hugging Face 及其 CDN。检查更新会连接 GitHub，不发送文件名和搜索词。
 打开网页结果或书签时会唤起浏览器。[更新说明](docs/UPDATES.md)介绍下载与安装行为。
 
 文档提取有大小和页数上限，加密文档、未下载的云文件和部分格式不支持。
@@ -109,14 +110,13 @@ OCR、文档提取和可选语义计算都在 Mac 上完成，内容索引只处
 文件名和编号直接查询索引，纯筛选跳过语义模型。输入、滚动和预览期间，后台内容处理让出资源；
 缩略图按可见区域加载并复用缓存，后台提取共用并发预算。
 
-[Release 实测](docs/PERFORMANCE.md)记录了 30 万条内存文件名查询，以及同目录 3000 个文件
-与聚焦搜索同步接口的对照。两组测量均未计入窗口渲染时间。
+在约 462 万条合成记录的隔离原生窗口中，隐藏后的 Physical footprint 从 263.7 降至 166.8 MiB，RSS 基本不变。实际占用受索引和系统内存压力影响。[性能报告](docs/PERFORMANCE.md)还记录了查询延迟、路径覆盖和磁盘读取。
 
 </details>
 
-## 一起把 Fox Find 打磨好
+## 一起把 Pinfind 打磨好
 
-如果 Fox Find 帮你找回了东西，欢迎 Star 或分享一段实际体验，让更多人发现它。
+如果 Pinfind 帮你找回了东西，欢迎 Star 或分享一段实际体验，让更多人发现它。
 也欢迎[提交可复现的问题、参与开发](CONTRIBUTING.md)，测试其他 macOS 版本或改进翻译。
 
 如想支持原作者 Livindesign 维护上游项目，可查看[支持说明](SUPPORT.md)。
@@ -134,7 +134,7 @@ source scripts/swift-environment.sh
 bash scripts/build-llama.sh
 CI=true swift test --jobs 1
 bash scripts/build-app.sh
-open 'build/release/Fox Find.app'
+open 'build/release/Pinfind.app'
 ```
 
 [开发文档](docs/DEVELOPMENT.md)介绍打包和模块划分。

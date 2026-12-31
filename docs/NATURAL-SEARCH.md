@@ -2,7 +2,7 @@
 
 ## Current behavior — 0.0.1 build 33 candidate
 
-Fox Find first resolves supported Chinese expressions into exact filters, then
+Pinfind first resolves supported Chinese expressions into exact filters, then
 uses the remaining words for filename/content search and optional semantic search.
 The conditions below the search field show what was understood.
 

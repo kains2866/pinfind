@@ -1,6 +1,6 @@
-# Fox Find architecture
+# Pinfind architecture
 
-Fox Find is a native AppKit/SwiftUI macOS application, with a filename search core
+Pinfind is a native AppKit/SwiftUI macOS application, with a filename search core
 derived from Oil Find's public MIT source and independently maintained content features.
 See [NOTICE](../NOTICE.md) and [third-party notices](../THIRD-PARTY-NOTICES.md) for provenance.
 
@@ -50,8 +50,9 @@ backup of original files. Semantic results are experimental and depend on indexe
 ## Updates and delivery
 
 The local fork has its own preferences, application data directory and CLI cache under
-`io.github.kains2866.fox-find`. The upstream [update workflow](UPDATES.md) is disabled.
-Local packaging creates an app ZIP and SHA-256 checksum without signing an update manifest.
+`io.github.kains2866.fox-find`. [Pinfind updates](UPDATES.md) use the fork's GitHub
+Releases API for discovery. Eligible builds pass a tag-specific signed appcast to
+Sparkle after user consent. The ordinary source build links to a validated DMG.
 
 Packaging never installs the application or publishes a release. Private keys, indexes,
 models, local build output, website files and internal marketing drafts are excluded
