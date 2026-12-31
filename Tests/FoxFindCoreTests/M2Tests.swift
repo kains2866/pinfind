@@ -140,6 +140,38 @@ final class M2Tests: XCTestCase {
             _ = updater.apply(f.changes(paths, id: id), to: s); id += 1; try equalToScan(s, f)
         }
     }
+    func testDirectoryReplacementWithoutChildEvents() throws {
+        for flags in [kFSEventStreamEventFlagItemRenamed,
+                      kFSEventStreamEventFlagItemRemoved | kFSEventStreamEventFlagItemCreated] {
+            let f = try Fixture(), s = try f.scan(), updater = IndexUpdater(config: f.config)
+            try f.move("docs", "old")
+            try f.mkdir("docs/nested"); try f.file("docs/nested/项目纪要.md")
+            let summary = updater.apply(f.changes(["old", "docs"], flags: UInt32(flags)), to: s)
+            XCTAssertNil(s.resolve(path: f.root.path + "/docs/readme.md"))
+            XCTAssertNotNil(s.resolve(path: f.root.path + "/old/readme.md"))
+            XCTAssertEqual(summary.scannedDirs, 2)
+            for query in ["项目纪要", "xiangmujiyao", "xmjy"] {
+                let hits = try XCTUnwrap(Searcher.search(Query.parse(query), in: s))
+                XCTAssertEqual(hits.items.map(s.path), [f.root.path + "/docs/nested/项目纪要.md"])
+            }
+            try equalToScan(s, f)
+            try s.save(to: f.db.path)
+            XCTAssertEqual(contents(try XCTUnwrap(IndexStore.load(from: f.db.path))), contents(s))
+            let metadata = updater.apply(f.changes(["docs"], flags: UInt32(kFSEventStreamEventFlagItemInodeMetaMod)), to: s)
+            XCTAssertEqual(metadata.scannedDirs, 0)
+        }
+    }
+    func testFileReplacedByExcludedDirectory() throws {
+        let f = try Fixture(); f.config.indexDependencyDirs = false
+        try f.file("node_modules")
+        let s = try f.scan(), updater = IndexUpdater(config: f.config)
+        XCTAssertNotNil(s.resolve(path: f.root.path + "/node_modules"))
+        try f.remove("node_modules"); try f.mkdir("node_modules"); try f.file("node_modules/private.txt")
+        let summary = updater.apply(f.changes(["node_modules"]), to: s)
+        XCTAssertEqual(summary.removed, 1); XCTAssertEqual(summary.scannedDirs, 0)
+        XCTAssertNil(s.resolve(path: f.root.path + "/node_modules"))
+        try equalToScan(s, f)
+    }
     func testT24Idempotence() throws {
         let f = try Fixture(), s = try f.scan(), updater = IndexUpdater(config: f.config)
         try f.mkdir("fresh/a"); try f.file("fresh/a/项目.txt"); try f.remove("docs/readme.md")

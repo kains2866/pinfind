@@ -131,10 +131,9 @@ public final class IndexUpdater {
             if path.utf8.contains(where: { $0 >= 128 }) { path = path.precomposedStringWithCanonicalMapping }
             let bytes = Array(path.utf8)
             let accepted = bytes.withUnsafeBufferPointer { span in
-                if allowed(span) { return true }
-                // Only a terminal excluded directory name needs a type check. File
-                // deletions have no disk attrs and still need to reach the hash lookup.
-                return allowed(span, isDirectory: false) && attrs(bytes)?.type != 1
+                // A file can be replaced by an excluded directory at the same path.
+                // Keep the event so the previous file can be removed below.
+                allowed(span) || allowed(span, isDirectory: false)
             }
             if accepted { paths[path, default: 0] |= change.flags }
             else if skippedPaths.insert(path).inserted {
@@ -161,6 +160,10 @@ public final class IndexUpdater {
                     if raw.contains(where: { $0 >= 128 }) { bytes.append(contentsOf: String(decoding: raw, as: UTF8.self).precomposedStringWithCanonicalMapping.utf8) }
                     else { bytes.append(contentsOf: raw) }
                 }
+            }
+            if attributes?.type == 1 && !bytes.withUnsafeBufferPointer({ allowed($0) }) {
+                bytes.withUnsafeBufferPointer { if let reason = config.exclusionReason(path: $0) { coverage.record(reason, path: $0) } }
+                return DiskChange(bytes: bytes, flags: paths[path]!, attrs: nil, nameStart: nameStart)
             }
             return DiskChange(bytes: bytes, flags: paths[path]!, attrs: attributes, nameStart: nameStart)
         }
@@ -216,7 +219,15 @@ public final class IndexUpdater {
                     if let i = store.lookup(parent: p, name: name) {
                         let n = update(i, name: name, attrs: attrs); changed = true
                         if n != i { summary.inserted += 1; sweep = true; if attrs.type == 1 { requests.append(ScanRequest(change: ordinal, end: path.count, reconcile: false)) } }
-                        else { summary.updated += 1 }
+                        else {
+                            summary.updated += 1
+                            // FSEvents can coalesce a replacement into a single event at
+                            // the old path, without reporting any of either tree's children.
+                            let replacement = UInt32(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved)
+                            if attrs.type == 1 && change.flags & replacement != 0 {
+                                requests.append(ScanRequest(change: ordinal, end: path.count, reconcile: true))
+                            }
+                        }
                     } else {
                         _ = store.insert(parent: p, name: name, attrs: attrs); summary.inserted += 1; changed = true
                         if attrs.type == 1 { requests.append(ScanRequest(change: ordinal, end: path.count, reconcile: false)) }
