@@ -32,7 +32,9 @@ ditto "$app" "$stage/image/Pinfind.app"
 ln -s /Applications "$stage/image/Applications"
 dmg="$stage/files/Pinfind-$version.dmg"
 hdiutil create -quiet -volname Pinfind -format UDZO -srcfolder "$stage/image" "$dmg"
-codesign --sign "$PINFIND_SIGN_IDENTITY" "$dmg"
+dmg_sign=(codesign --sign "$PINFIND_SIGN_IDENTITY")
+if [[ $PINFIND_SIGN_IDENTITY == 'Developer ID Application'* ]]; then dmg_sign+=(--timestamp); fi
+"${dmg_sign[@]}" "$dmg"
 python3 scripts/verify-updates.py "$stage/files"
 (cd "$stage/files" && shasum -a 256 *.dmg *.zip appcast.xml > SHA256SUMS.txt)
 mv "$stage/files" "$dest"

@@ -1,4 +1,4 @@
-Provider icons identify the original applications; they are not Oil Find artwork.
+Provider icons identify the original applications; they are not Pinfind artwork.
 
 Claude: extracted at 128px from Claude.app/Contents/Resources/electron.icns,
 Claude desktop 2.37337.1, bundle ID com.anthropic.claudefordesktop.

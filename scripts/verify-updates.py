@@ -12,9 +12,23 @@ def require(condition, detail):
         raise SystemExit(detail)
 
 
-def verify_app(app, info):
+def signing_identity(target):
+    output = subprocess.check_output(['codesign', '-dvv', str(target)], stderr=subprocess.STDOUT, text=True)
+    authorities = [line.split('=', 1)[1].strip() for line in output.splitlines() if line.startswith('Authority=')]
+    team = next((line.split('=', 1)[1].strip() for line in output.splitlines() if line.startswith('TeamIdentifier=')), '')
+    require(authorities and team and team != 'not set', f'Unsigned or ad-hoc signature on {target}')
+    return (authorities[0], team)
+
+
+def verify_app(app, info, expected_identity=None):
     run('codesign', '--verify', '--deep', '--strict', '--all-architectures', app)
+    identity = signing_identity(app)
+    if expected_identity is not None:
+        require(identity == expected_identity, f'Mismatched signing identity on {app}: {identity} != {expected_identity}')
     contents = app / 'Contents'
+    for nested in ['Helpers/foxfind-semantic-worker', 'Frameworks/Sparkle.framework']:
+        nested_id = signing_identity(contents / nested)
+        require(nested_id == identity, f'Mismatched signing identity on {nested}: {nested_id} != {identity}')
     require(plistlib.loads((contents / 'Info.plist').read_bytes()) == info, 'Unexpected application metadata')
     for name in ['MacOS/FoxFind', 'Helpers/foxfind-semantic-worker', 'Frameworks/Sparkle.framework/Sparkle']:
         require('arm64' in run('lipo', '-archs', contents / name).split(), name)
@@ -51,18 +65,19 @@ def verify(folder):
     signature, = [v for k, v in file.attrib.items() if k.endswith('}edSignature')]
     run(tools / 'sign_update', '--account', account, '--verify', archive, signature)
     run('codesign', '--verify', '--strict', dmg)
+    dmg_identity = signing_identity(dmg)
     run('hdiutil', 'verify', '-quiet', dmg)
     with tempfile.TemporaryDirectory(prefix='pinfind-verify-') as temp:
         unpacked, mount = Path(temp) / 'zip', Path(temp) / 'mount'
         run('ditto', '-x', '-k', archive, unpacked)
         app, = unpacked.glob('*.app')
         require(app.name == 'Pinfind.app', 'Unexpected ZIP layout')
-        files = verify_app(app, info)
+        files = verify_app(app, info, expected_identity=dmg_identity)
         mount.mkdir()
         run('hdiutil', 'attach', '-readonly', '-nobrowse', '-mountpoint', mount, dmg)
         try:
             require((mount / 'Applications').readlink() == Path('/Applications'), 'Missing Applications link')
-            require(verify_app(mount / app.name, info) == files, 'DMG and ZIP contain different apps')
+            require(verify_app(mount / app.name, info, expected_identity=dmg_identity) == files, 'DMG and ZIP contain different apps')
         finally:
             run('hdiutil', 'detach', mount)
     print(f'PASS Pinfind {version} build {info["CFBundleVersion"]}, signed feed, archive and matching DMG ({len(files)} files)')

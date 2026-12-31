@@ -37,8 +37,8 @@ Spotlight settings and indexing unchanged.
 
 ![General settings with an example Option-Space shortcut](assets/screenshots/settings-light-en.png)
 
-The **Find** menu controls matching: Auto combines available sources;
-Filenames searches names; File Contents searches indexed extracted content.
+The **Find** menu controls matching: Automatic combines available sources;
+Filenames searches names; Contents searches indexed extracted content.
 It does **not** sort. Use **Sort** for name, date, size or relevance.
 Clearing the query clears its results.
 
@@ -81,9 +81,9 @@ reconnect any offline drives to extract their text again. Changing offline filen
 2. Enable **Local semantic search · Experimental** in Settings → Content.
 3. Select **Download Local Models** (~865 MB); wait for model verification and
    some semantic segments to be indexed. An empty index cannot return matches.
-4. In Auto or File Contents, describe something that is actually in that folder.
+4. In Automatic or Contents, describe something that is actually in that folder.
    A similar candidate is labeled as possibly related; verify it in preview.
-5. For an image stored on this Mac, right-click → **Find Similar Images**. Or
+5. For an image stored on this Mac, right-click → **Find Images Like This**. Or
    use the search toolbar's More menu to choose a reference image from disk.
 6. Edit/clear the query or use the reference-image exit control to leave similarity search.
 
@@ -94,7 +94,7 @@ coverage, indexing progress and model relevance; there is no guaranteed answer.
 ## Find an AI conversation
 
 1. In Settings → **Chats**, enable local conversation search and select Codex, Claude Code or WorkBuddy.
-2. Select **AI Conversations** in the main window and enter words from the title or messages. Multiple words must all appear. The category may be under **…** on a narrow window.
+2. Select **AI Conversations** in the main window and enter words from the title or messages. Multiple words must all appear. On a narrow window, open the arrow beside the categories to find it.
 3. Press **Return** to open a supported desktop conversation. For CLI-only records, use **⌘K → Copy resume command** and run it yourself in Terminal.
 4. **⌘Y** displays a local text preview; Space previews a selected result too. In that window, **Open original** switches to the source app and **Copy content** copies Markdown with source information. CLI-only records offer **Copy resume command**. **Esc** or **⌘W** closes the preview.
 5. Clear the input to clear results, or enter `*` to list recent conversations.

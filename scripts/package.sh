@@ -6,6 +6,7 @@ if [[ "$(uname -m)" != arm64 ]]; then
   echo 'This preview package requires an Apple silicon Mac.' >&2
   exit 1
 fi
+export PINFIND_SPARKLE=0
 bash scripts/build-app.sh
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
 RELEASE_ID="${FOX_FIND_RELEASE_ID:-$VERSION-preview.1}"

@@ -2,6 +2,7 @@
 set -euo pipefail
 TASK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$TASK_ROOT"
+export PINFIND_SPARKLE=0
 source scripts/swift-environment.sh
 if [[ "${1:-}" != --skip-build ]]; then
   bash scripts/build-llama.sh
