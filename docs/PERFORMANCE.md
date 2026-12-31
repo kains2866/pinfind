@@ -1,5 +1,32 @@
 # Performance / 性能实测
 
+## Recovery after FSEvents overflow · 2026-12-31
+
+A separate root event stream reported 54 `MustScanSubDirs | UserDropped`
+notifications in four adjacent one-second buckets during a filesystem test.
+The previous desktop build completed three full scans in a 125-second observation
+window covering this activity. A process sample showed directory enumeration
+under `IndexManager.beginRescan()`. Each stream can drop events independently,
+so the observer cannot tell us which notifications reached that app.
+
+The [recovery tests](../Tests/FoxFindCoreTests/M7LiveTests.swift) inject 54 root
+losses 55 ms apart into a small private catalog. This interval lets each scan
+finish before the next signal. The original implementation started 54 scans.
+The updated manager started one and matched an independent scan. It waits for
+400 ms without another drop and caps the scheduled delay at four seconds from
+the first report. A busy queue may delay execution further. Root changes and
+wrapped event IDs still trigger immediate recovery. Loss during an active scan
+requests one follow-up scan. A saved catalog marked incomplete keeps its offline
+entries and requires a fresh scan on the next online start.
+
+```sh
+source scripts/swift-environment.sh
+nice -n 15 env -u CI swift test --jobs 1 --filter 'M7LiveTests.testDroppedEventBurst|M7LiveTests.testContinuousLoss|M7LiveTests.testStopDuringDropped|M7LiveTests.testT73'
+```
+
+This measures scheduling and recovery correctness. CPU and energy savings on
+a full desktop catalog still require an extended run of the updated app.
+
 ## Native file selection with 4.6 million synthetic entries · 2026-12-31
 
 The [Release panel benchmark](../Tests/FoxFindUITests/ResultMergeBenchmarkTests.swift)

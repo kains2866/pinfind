@@ -26,6 +26,7 @@ public final class IndexManager {
     internal var onBufferedEvents: (([FSChange]) -> Void)?
     internal var onUpdaterCreated: ((IndexUpdater) -> Void)?
     private var recoveryRescanPending = false
+    private var delayedRecovery: (work: DispatchWorkItem, limit: DispatchTime)?
     private var updater: IndexUpdater?
     private weak var savedStore: IndexStore?
     private var savedVersion: UInt64 = 0
@@ -250,6 +251,7 @@ public final class IndexManager {
                 self.handleEvents(buffered, mustRescanAll: false)
                 if self.bufferedRescan { self.recoveryRescanPending = true }; self.bufferedRescan = false
             } else { self.startWatcher(s, token: token) }
+            if self.recoveryRescanPending { self.invalidateJournal(s) }
             self.saveNow(); self.startTimer()
             self.scanLatestConfigIfNeeded()
             self.startPendingRecovery()
@@ -273,8 +275,13 @@ public final class IndexManager {
     }
     private func handleEvents(_ changes: [FSChange], mustRescanAll: Bool) {
         if mustRescanAll {
-            if isRescanning { recoveryRescanPending = true }
-            else { beginRescan() }
+            if let store { invalidateJournal(store) }
+            if isRescanning { recoveryRescanPending = true; return }
+            let dropped = UInt32(kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped)
+            let reset = UInt32(kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged)
+            if changes.contains(where: { $0.flags & dropped != 0 }) && !changes.contains(where: { $0.flags & reset != 0 }) {
+                scheduleDropRecovery()
+            } else { beginRescan() }
             return
         }
         guard !changes.isEmpty, let store = self.store, let updater = locked({ self.updater }) else { return }
@@ -289,6 +296,24 @@ public final class IndexManager {
             let compact = store.read { store.compacted() }
             locked { currentStore = compact }; notifyIndex(replaced: true)
         } else { notifyIndex(replaced: false) }
+    }
+    // A clean shutdown can save the old catalog while a recovery is pending.
+    // Keep its offline entries, but never resume a journal with a known gap.
+    private func invalidateJournal(_ store: IndexStore) {
+        store.write {
+            guard !store.fsEventsUUID.isEmpty else { return }
+            store.fsEventsUUID = ""; store.snapshotVersion &+= 1
+        }
+    }
+    // FSEvents can report the same overflow repeatedly while writers are busy.
+    // Wait for a short quiet period, bounded even under continuous pressure.
+    private func scheduleDropRecovery() {
+        let now = DispatchTime.now(), limit = delayedRecovery?.limit ?? now + 4
+        guard now < limit else { beginRescan(); return }
+        delayedRecovery?.work.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.beginRescan() }
+        delayedRecovery = (work, limit)
+        eventQueue.asyncAfter(deadline: min(now + .milliseconds(400), limit), execute: work)
     }
     public func explain(path: String) -> CoverageExplanation {
         let config = DispatchQueue.getSpecific(key: eventKey) == true ? self.config : eventQueue.sync { self.config }
@@ -312,6 +337,7 @@ public final class IndexManager {
         if store?.configFingerprint != fingerprint(config) { beginRescan() }
     }
     private func beginRescan() {
+        delayedRecovery?.work.cancel(); delayedRecovery = nil
         let token: Int? = locked {
             guard active && !offline && currentState == .ready && !rescanning else { return nil }
             rescanning = true; return generation
@@ -390,6 +416,7 @@ public final class IndexManager {
             }
             pending.0?.cancel(); pending.1?.cancel()
             self.recoveryRescanPending = false
+            self.delayedRecovery?.work.cancel(); self.delayedRecovery = nil
             self.watcher?.stop(); self.watcher = nil
             self.scanWatcher?.stop(); self.scanWatcher = nil; self.bufferingToken = nil; self.bufferedEvents.removeAll(); self.bufferedRescan = false
             self.timer?.cancel(); self.timer = nil; self.pendingNotification?.cancel(); self.pendingNotification = nil

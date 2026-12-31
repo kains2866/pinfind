@@ -91,6 +91,73 @@ final class M7LiveTests: XCTestCase {
         XCTAssertEqual(contents(try XCTUnwrap(manager.store)), contents(try f.scan()))
         print("T73 loss during rescan: recovery scans=2 apply=0")
     }
+    func testDroppedEventBurstUsesOneRecoveryScan() throws {
+        try skipIfCI("Checks real event queue timing during a burst of lost events.")
+        let f = try Fixture(), manager = IndexManager(config: f.config, dbURL: f.db, settingsDefaults: nil)
+        let lock = NSLock()
+        var starts = 0
+        manager.onRescanStart = { lock.lock(); starts += 1; lock.unlock() }
+        func scans() -> Int { lock.lock(); defer { lock.unlock() }; return starts }
+        manager.start(); defer { manager.stop() }
+        XCTAssertTrue(eventually { manager.state == .ready })
+        let flags = UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped)
+        // The host delivered 54 root-loss reports over roughly three seconds.
+        // Space them evenly so the tiny fixture can finish a scan between reports.
+        let start = ProcessInfo.processInfo.systemUptime
+        for i in 0..<54 {
+            if i == 52 { try f.file("last.txt") }
+            manager.injectEvents(f.events([""], flags: flags), mustRescanAll: true)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.055))
+        }
+        XCTAssertTrue(eventually { scans() > 0 && !manager.isRescanning })
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        print("FOX_RECOVERY reports=54 scans=\(scans()) elapsed_s=\(elapsed)")
+        XCTAssertEqual(scans(), 1)
+        XCTAssertEqual(contents(try XCTUnwrap(manager.store)), contents(try f.scan()))
+    }
+    func testContinuousLossCannotPostponeRecoveryIndefinitely() throws {
+        try skipIfCI("Checks the maximum delay of the live recovery timer.")
+        let f = try Fixture(), manager = IndexManager(config: f.config, dbURL: f.db, settingsDefaults: nil)
+        manager.start(); defer { manager.stop() }
+        XCTAssertTrue(eventually { manager.state == .ready })
+        let started = DispatchSemaphore(value: 0), start = ProcessInfo.processInfo.systemUptime
+        manager.onRescanStart = { started.signal() }
+        let flags = UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagKernelDropped)
+        repeat {
+            manager.injectEvents(f.events([""], flags: flags), mustRescanAll: true)
+            if started.wait(timeout: .now() + 0.1) == .success {
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                print("FOX_RECOVERY continuous_loss_start_s=\(elapsed)")
+                XCTAssertGreaterThanOrEqual(elapsed, 3.9)
+                return
+            }
+        } while ProcessInfo.processInfo.systemUptime - start < 5
+        XCTFail("Continuous losses kept pushing back the recovery scan")
+    }
+    func testStopDuringDroppedEventRecoveryForcesFreshScanOnRestart() throws {
+        let f = try Fixture(), manager = IndexManager(config: f.config, dbURL: f.db, settingsDefaults: nil)
+        manager.start(); defer { if manager.state != .idle { manager.stop() } }
+        XCTAssertTrue(eventually { manager.state == .ready })
+        let initial = try XCTUnwrap(manager.store)
+        let gate = DispatchSemaphore(value: 0)
+        manager.onScannerCreated = { _ in _ = gate.wait(timeout: .now() + 3) }
+        let flags = UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagKernelDropped)
+        manager.injectEvents(f.events([""], flags: flags), mustRescanAll: true)
+        // Drain the event queue, then stop before a replacement can be published.
+        _ = manager.explain(path: f.root.path)
+        manager.stop(); gate.signal()
+        let saved = try XCTUnwrap(IndexStore.load(from: f.db.path))
+        XCTAssertTrue(saved.fsEventsUUID.isEmpty)
+        XCTAssertEqual(contents(saved), contents(initial))
+        try f.file("after-stop.txt")
+        let next = IndexManager(config: f.config, dbURL: f.db, settingsDefaults: nil)
+        let scanned = DispatchSemaphore(value: 0)
+        next.onScannerCreated = { _ in scanned.signal() }
+        next.start(); defer { next.stop() }
+        XCTAssertTrue(eventually { next.state == .ready })
+        XCTAssertEqual(scanned.wait(timeout: .now()), .success)
+        XCTAssertEqual(contents(try XCTUnwrap(next.store)), contents(try f.scan()))
+    }
     func testT74Phase2InvalidatesCacheAndNarrowing() throws {
         let f = try Fixture(); try f.file("leaf-old.txt")
         let s = try f.scan(), updater = IndexUpdater(config: f.config), options = SearchOptions()
