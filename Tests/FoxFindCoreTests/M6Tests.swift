@@ -193,6 +193,31 @@ final class M6Tests: XCTestCase {
             }
         }
     }
+    func testSingleFilterMatchesCompoundEvaluationIncludingScoresAndOrdering() throws {
+        try withTree { root in
+            try FileManager.default.createDirectory(at: root.appendingPathComponent("folder.PNG"), withIntermediateDirectories: true)
+            for (i, name) in ["z.PNG", "a.jpg", "b.pNg", ".dot.png", "plain.xyz", "gone.png", "note.pdf"].enumerated() {
+                try Data(repeating: 42, count: i + 1).write(to: root.appendingPathComponent(name))
+            }
+            let store = try scan(IndexConfig(rootPath: root.path))
+            store.buildHash()
+            store.remove(try XCTUnwrap(store.resolve(path: root.path + "/gone.png")))
+            for filter in ["kind:image", "ext:png", "ext:xyz", "!kind:image", "!ext:png", "ext:png;jpg"] {
+                let query = Query.parse(filter)
+                XCTAssertEqual(query.clauses.count, 1)
+                let compound = Query(clauses: query.clauses + query.clauses, raw: filter + " " + filter)
+                for sort in [SortKey.relevance, .name, .size, .modified] {
+                    for kind: UInt8? in [nil, 1, 4] {
+                        let options = SearchOptions(sort: sort, ascending: true, kind: kind)
+                        let single = try XCTUnwrap(Searcher.search(query, options: options, in: store))
+                        let reference = try XCTUnwrap(Searcher.search(compound, options: options, in: store))
+                        XCTAssertEqual(single.items, reference.items, filter)
+                        XCTAssertEqual(single.scores, reference.scores, filter)
+                    }
+                }
+            }
+        }
+    }
     func testT56HashCapacityRebuildAndSearchWithoutHash() throws {
         try withTree { root in
             for i in 0..<900 { try Data().write(to: root.appendingPathComponent("item-\(i).txt")) }

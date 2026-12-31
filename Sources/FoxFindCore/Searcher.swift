@@ -547,13 +547,28 @@ public enum Searcher {
                 } else if plan.hasFastFilter || options.kind != nil {
                     guard let scanOut = scratch.scanOut else { cancelled = true; return }
                     let kindMask = options.kind.map { plan.allowedKinds & (1 << $0) } ?? plan.allowedKinds
+                    // The batch already excludes deleted rows and applies both kind
+                    // masks. A single positive extension still needs an exact key.
+                    let single = clauses.count == 1 && atoms.count == 1 && !atoms[0].negated
+                    let kindOnly = single && atoms[0].tag == .kind
+                    let extKey = single && atoms[0].tag == .ext && atoms[0].extCount == 1 ? atoms[0].extKeys?.pointee : nil
                     var start = e0
                     while start < e1 {
                         if start > e0 && isCancelled() { cancelled = true; break }
                         let end = min(start + 4096, e1)
                         let count = sift_filter_entries(UInt32(start), UInt32(end), store.flags, store.kind, kindMask, plan.requiredPath, scanOut)
-                        for j in 0..<count {
-                            if let entry = evaluateHot(id: scanOut[j], atoms: atoms.baseAddress!, clauses: clauses.baseAddress!, clauseCount: clauses.count, plan: plan, options: options, store: store, now: now, scratch: scratch, isCancelled: isCancelled) { scratch.ranked.append(entry) }
+                        if kindOnly || extKey != nil {
+                            for j in 0..<count {
+                                let id = scanOut[j]
+                                if let extKey, Classifier.extensionKey(store.nameBytes(id)) != extKey { continue }
+                                scratch.ranked.append(options.sort == .relevance
+                                    ? adjustedScore(id, base: nil, needleLength: 0, store: store, now: now)
+                                    : Ranked(id: id, score: 0))
+                            }
+                        } else {
+                            for j in 0..<count {
+                                if let entry = evaluateHot(id: scanOut[j], atoms: atoms.baseAddress!, clauses: clauses.baseAddress!, clauseCount: clauses.count, plan: plan, options: options, store: store, now: now, scratch: scratch, isCancelled: isCancelled) { scratch.ranked.append(entry) }
+                            }
                         }
                         start = end
                     }
