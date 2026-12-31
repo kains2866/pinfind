@@ -573,6 +573,28 @@ private struct GuidedSettingsContent: View {
 }
 
 final class SettingsWindow: NSWindow {
+    func insetWindowButtons() {
+        guard let close = standardWindowButton(.closeButton) else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowButtonsDidMove),
+            name: NSView.frameDidChangeNotification, object: close)
+        alignWindowButtons()
+    }
+    @objc private func windowButtonsDidMove() {
+        // AppKit lays out the buttons one at a time when the title changes.
+        DispatchQueue.main.async { [weak self] in self?.alignWindowButtons() }
+    }
+    private func alignWindowButtons() {
+        guard let close = standardWindowButton(.closeButton), close.window === self else { return }
+        let center = close.convert(close.bounds, to: nil).midX
+        let rtl = windowTitlebarLayoutDirection == .rightToLeft
+        let inset = Theme.Space.page - (rtl ? frame.width - center : center)
+        guard inset > 0 else { return }
+        // Keep AppKit's vertical alignment and spacing, including on older macOS.
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = standardWindowButton(kind) else { continue }
+            button.setFrameOrigin(button.frame.offsetBy(dx: rtl ? -inset : inset, dy: 0).origin)
+        }
+    }
     #if DEBUG
     override func sendEvent(_ event: NSEvent) {
         if settingsModel?.previewGlass == true {
@@ -658,6 +680,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         }
         model.onContentChange = { [weak self] in self?.resizeToContent() }
         resizeToContent()
+        window.insetWindowButtons()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func present(page: SettingsPage = .general) {

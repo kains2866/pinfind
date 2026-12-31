@@ -51,6 +51,36 @@ final class SettingsAppearanceTests: XCTestCase {
         }
     }
 
+    func testWindowButtonsClearTheGlassCornerAfterTitleChangesAndReopening() throws {
+        _ = NSApplication.shared
+        let controller = SettingsWindowController(model: SettingsModel(snapshot: true))
+        let window = try XCTUnwrap(controller.window)
+        defer { window.close() }
+        let buttons = try [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].map {
+            try XCTUnwrap(window.standardWindowButton($0))
+        }
+        func frames() -> [NSRect] {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+            return buttons.map { $0.convert($0.bounds, to: nil) }
+        }
+        controller.present()
+        let initial = frames(), close = initial[0]
+        let leading = window.windowTitlebarLayoutDirection == .rightToLeft ? window.frame.width - close.midX : close.midX
+        XCTAssertGreaterThanOrEqual(leading, Theme.Space.page)
+        XCTAssertEqual(initial[1].midX - close.midX, initial[2].midX - initial[1].midX, accuracy: 0.5)
+        XCTAssertTrue(initial.allSatisfy { $0.midY == close.midY && $0.minY > window.contentLayoutRect.maxY })
+        for title in ["Fox Find Settings", "Fox Find 设置"] {
+            window.title = title
+            XCTAssertEqual(frames(), initial)
+        }
+        window.close(); controller.present(page: .about)
+        XCTAssertEqual(frames(), initial)
+        let root = try XCTUnwrap(window.contentView?.superview)
+        XCTAssertTrue(root.hitTest(NSPoint(x: close.midX, y: close.midY)) === buttons[0])
+        buttons[0].performClick(nil)
+        XCTAssertFalse(window.isVisible)
+    }
+
     func testSettingsWindowAndShellShareTheSameViewport() throws {
         _ = NSApplication.shared
         let controller = SettingsWindowController(model: SettingsModel(snapshot: true))
