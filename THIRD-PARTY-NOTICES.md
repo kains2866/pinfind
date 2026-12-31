@@ -11,6 +11,7 @@ Complete notices are retained in `LICENSES/` and copied into every app package b
 | rotate-bits bundled with llama.cpp | [MIT](LICENSES/llama.cpp-hash-rotate.txt) |
 | SHA-256 bundled with llama.cpp | [Public-domain notice](LICENSES/llama.cpp-hash-sha256.txt) |
 | xxHash bundled with llama.cpp | [BSD 2-Clause](LICENSES/llama.cpp-hash-xxhash.txt) |
+| [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) in update-enabled builds | The framework's full `LICENSE` is distributed as `Contents/Resources/Sparkle-LICENSE` |
 
 DigUp-derived material includes `Sources/LlamaRuntime/`, the CLlama module map, `Sources/FoxFindSemanticCore/ModelFiles.swift`, the llama build script and patch, and image fixtures in `Tests/FoxFindContentTests/Fixtures/`. Integration changes and surrounding Fox Find code are not attributed to DigUp.
 

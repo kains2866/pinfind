@@ -176,6 +176,9 @@ final class SettingsModel: ObservableObject {
         previewWithSpace = enabled
         preferences.set(enabled, forKey: "previewWithSpace")
     }
+    var hasPendingChanges: Bool {
+        recording || excludedExtensionsText != (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
+    }
     func commitExcludedExtensions() {
         excludedExtensionsText = SettingsPreferences.setExcludedExtensions(excludedExtensionsText, in: preferences)
     }
@@ -313,32 +316,36 @@ private struct LanguagePicker: NSViewRepresentable {
 }
 
 struct AboutSettingsView: View {
-    static let repositoryURL = FoxUpdateTrust.repository
+    static let repositoryURL = PinfindRelease.repository
+    @ObservedObject var updates: UpdateManager
     @Environment(\.openURL) private var openURL
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                if let icon = FunctionalIcons.art("fox-original") {
+                if let icon = FunctionalIcons.art("pinfind") {
                     Image(nsImage: icon).resizable().scaledToFit().frame(width: 44, height: 44)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.controlRadius))
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Fox Find").font(.system(size: 16, weight: .semibold))
-                    Text("\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.1") · MIT")
+                    Text("Pinfind").font(.system(size: 16, weight: .semibold))
+                    Text("\(updates.runningVersion) · MIT")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                Spacer()
+                Button(L10n.text("update.check")) { updates.check() }.accessibilityIdentifier("settings.checkUpdates")
             }
+            Toggle(isOn: $updates.automatic) {
+                SettingsOptionLabel(L10n.text("update.auto"), symbol: "arrow.triangle.2.circlepath", note: L10n.text("about.updateHint"))
+            }.accessibilityIdentifier("settings.autoUpdates")
             HStack(spacing: 12) {
                 Button { openURL(Self.repositoryURL) } label: {
                     Label(L10n.text("about.repository"), systemImage: "arrow.up.right.square")
                 }.accessibilityIdentifier("settings.repository")
-                Button { openURL(FoxUpdateTrust.releases) } label: {
+                Button { openURL(PinfindRelease.releases) } label: {
                     Label(L10n.text("about.releases"), systemImage: "arrow.down.circle")
                 }.accessibilityIdentifier("settings.releases")
             }
-            Text(L10n.text("about.updateHint")).font(.footnote).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        }.buttonStyle(SettingsButtonStyle())
     }
 }
 
@@ -365,7 +372,9 @@ private struct SettingsForm: View {
                     appExtension?.offlineDriveSettings
                 case .chats:
                     if let topics = model.aiTopics { SettingsGroup(L10n.text("topicsTitle")) { AITopicSettings(manager: topics) } }
-                case .about: SettingsGroup(L10n.text("about.title")) { AboutSettingsView().id(model.language) }
+                case .about: SettingsGroup(L10n.text("about.title")) {
+                    AboutSettingsView(updates: model.snapshot ? UpdateManager(snapshot: true) : .shared).id(model.language)
+                }
                 }
             }
             .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.small).padding(.bottom, Theme.Space.page)

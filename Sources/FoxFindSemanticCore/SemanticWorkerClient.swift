@@ -54,7 +54,7 @@ public final class SemanticWorkerClient {
     }
     private func start(cancelled: () -> Bool) throws {
         close()
-        guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw SemanticError.unavailable("Semantic helper is missing; reinstall Fox Find.") }
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw SemanticError.unavailable("Semantic helper is missing; reinstall Pinfind.") }
         let p = Process(), stdinPipe = Pipe(), stdoutPipe = Pipe()
         p.executableURL = executable; p.arguments = textOnly ? ["--text-only"] : []
         var env = ProcessInfo.processInfo.environment

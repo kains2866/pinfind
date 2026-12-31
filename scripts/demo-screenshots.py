@@ -10,7 +10,7 @@ def tool(name, *args):
     return ['bash', '-c', 'source scripts/swift-environment.sh; exec "$@"', 'foxfind-tool', name, *args]
 
 subprocess.run(['bash', 'scripts/build-app.sh', '--debug'], cwd=root, check=True)
-app = root / 'build/debug/Fox Find.app/Contents/MacOS/FoxFind'
+app = root / 'build/debug/Pinfind.app/Contents/MacOS/FoxFind'
 binary = Path(subprocess.check_output(tool('swift', 'build', '--show-bin-path'), cwd=root, text=True).strip())
 output = root / 'docs/assets/screenshots'
 output.mkdir(parents=True, exist_ok=True)

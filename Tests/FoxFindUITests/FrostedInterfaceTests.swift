@@ -192,7 +192,7 @@ final class FrostedInterfaceTests: XCTestCase {
             XCTAssertEqual(FunctionalIcons.image(name)?.isValid, true, name)
             XCTAssertEqual(FunctionalIcons.image(name)?.isTemplate, true, name)
         }
-        for art in ["fox-original", "01-search", "02-actions", "03-content"] { XCTAssertEqual(FunctionalIcons.art(art)?.isValid, true, art) }
+        for art in ["pinfind", "01-search", "02-actions", "03-content"] { XCTAssertEqual(FunctionalIcons.art(art)?.isValid, true, art) }
     }
     func testScrollIndicatorAppearsDuringScrollAndFadesAfterIdle() {
         let scroll = ResultScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 200))

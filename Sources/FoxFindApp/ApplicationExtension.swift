@@ -48,6 +48,7 @@ public protocol ApplicationExtension: AnyObject {
     var onSearchSourcesChange: (() -> Void)? { get set }
     var settingsMenuItem: ApplicationMenuItem? { get }
     var onSettingsMenuItemChange: (() -> Void)? { get set }
+    var isBusyForUpdate: Bool { get }
     func stop()
     func languageDidChange(chinese: Bool)
     func handle(_ url: URL)
@@ -60,6 +61,7 @@ public protocol ApplicationExtension: AnyObject {
 }
 
 public extension ApplicationExtension {
+    var isBusyForUpdate: Bool { false }
     func handleLaunch(arguments: [String]) -> Int32? { nil }
     func attachExternalDrives(_ catalog: ExternalDriveCatalogReading) { }
     var offlineDriveSettings: AnyView? { nil }

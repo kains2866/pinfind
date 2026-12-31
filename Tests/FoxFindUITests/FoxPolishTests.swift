@@ -221,15 +221,15 @@ final class FoxPolishTests: XCTestCase {
     }
     func testArtworkDecodeBudgetAndMenuIcon() throws {
         var bytes = 0
-        for name in ["fox-original", "01-search", "02-actions", "03-content"] {
+        for name in ["pinfind", "01-search", "02-actions", "03-content"] {
             let image = try XCTUnwrap(FunctionalIcons.art(name))
             let cg = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
-            XCTAssertLessThanOrEqual(max(cg.width, cg.height), name == "fox-original" ? 64 : 640)
+            XCTAssertLessThanOrEqual(max(cg.width, cg.height), name == "pinfind" ? 64 : 640)
             bytes += cg.bytesPerRow * cg.height
         }
         print("GUIDE_DECODE_BYTES \(bytes)")
         XCTAssertLessThan(bytes, 4_000_000)
-        XCTAssertTrue(try XCTUnwrap(FunctionalIcons.image("status-fox")).isTemplate)
+        XCTAssertTrue(try XCTUnwrap(FunctionalIcons.image("status-pinfind")).isTemplate)
     }
     func testCompactActionsPreserveNavigationAndExecutionWithoutSearchField() {
         for chinese in [true, false] {

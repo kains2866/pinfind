@@ -1,6 +1,14 @@
 import AppKit
 import UniformTypeIdentifiers
 
+// Count queued exports too. Closing the source window does not complete a file copy.
+@MainActor enum PendingExports {
+    private static var count = 0
+    static var active: Bool { count > 0 }
+    static func begin() { count += 1 }
+    static func end() { count -= 1 }
+}
+
 enum WorkflowTextKeys {
     /// Native Open/Save panels dispatch editing through the app menu, including
     /// their out-of-process path fields. Accessory apps otherwise have no Edit menu.
@@ -9,7 +17,7 @@ enum WorkflowTextKeys {
         guard !menu.items.contains(where: { $0.identifier?.rawValue == "workflow.edit" || $0.submenu?.items.contains(where: { $0.action == #selector(NSText.paste(_:)) }) == true }) else { return }
         if menu.items.isEmpty {
             let appItem = NSMenuItem(), appMenu = NSMenu()
-            let quit = NSMenuItem(title: L10n.local("退出 Fox Find", "Quit Fox Find"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            let quit = NSMenuItem(title: L10n.local("退出 Pinfind", "Quit Pinfind"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             appMenu.addItem(quit); MenuIcons.decorate(appMenu); appItem.submenu = appMenu; menu.addItem(appItem)
         }
         let item = NSMenuItem(title: L10n.local("编辑", "Edit"), action: nil, keyEquivalent: "")
@@ -88,7 +96,7 @@ class WorkflowWindow: NSWindowController, NSWindowDelegate {
         panel.backgroundColor = .clear
         let surface = PanelSurface(snapshot: snapshot); panel.contentView = surface
         body.frame = surface.bounds; body.autoresizingMask = [.width, .height]; surface.addSubview(body)
-        heading.stringValue = "Fox Find"; pageTitle.stringValue = title; status.lineBreakMode = .byTruncatingTail
+        heading.stringValue = "Pinfind"; pageTitle.stringValue = title; status.lineBreakMode = .byTruncatingTail
         for view in [heading, pageTitle, subtitle, divider, status] { body.addSubview(view) }; panel.center()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -189,6 +197,7 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
     var offlineSources: () -> Set<String> = { [] }
     var pasteboard = NSPasteboard.general
     private var busy = false
+    var hasDraft: Bool { titleField.stringValue != store.value.title || notes.string != store.value.instructions }
     private var reloading = false
     init(store: WorkCollectionStore, snapshot: Bool = false) {
         self.store = store
@@ -292,7 +301,7 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
         reloading = true
         store.edit(title: titleField.stringValue, instructions: notes.string)
         reloading = false
-        if store.value.instructions != notes.string || store.value.title != titleField.stringValue {
+        if hasDraft {
             showStatus(L10n.local("名称最多 160 字、要求最多 8000 字；超出部分未保存。", "Title limit: 160 characters; notes: 8,000. Excess text is not saved."))
         }
         preview.textStorage?.setAttributedString(WorkflowPreview.render(store.value))
@@ -325,9 +334,11 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
         guard !busy else { return }
         cancellation.cancel(); let token = WorkflowCancellation(); cancellation = token
         busy = true; updateButtons(); showStatus(L10n.local("正在检查本地文件… 关闭窗口可取消。", "Checking local files… Close this window to cancel."))
+        PendingExports.begin()
         queue.async { [weak self] in
             let result = Result { try work(token) }
             DispatchQueue.main.async {
+                PendingExports.end()
                 guard let self, self.cancellation === token else { return }
                 self.busy = false; self.updateButtons()
                 if token.cancelled { return }
@@ -358,7 +369,7 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
     }
     private func saveMarkdown() {
         guard let window else { return }; commitNotes()
-        let panel = NSSavePanel(); panel.nameFieldStringValue = "Fox Find Context.md"; panel.allowedContentTypes = [.plainText]
+        let panel = NSSavePanel(); panel.nameFieldStringValue = "Pinfind Context.md"; panel.allowedContentTypes = [.plainText]
         let text = store.value.markdown
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }

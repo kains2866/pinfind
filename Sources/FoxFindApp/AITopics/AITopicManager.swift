@@ -152,7 +152,7 @@ final class AITopicManager: ObservableObject {
         syncQueue = AITopicSyncQueue(); failedProviders.removeAll()
         onAvailabilityChange?()
         guard usable else { indexing = false; failed = false; onChange?(); return }
-        // Enabled installations may create their data directory after Fox Find starts.
+        // Enabled installations may create their data directory after Pinfind starts.
         var roots: [String] = []
         if providers.contains(.codex) { roots.append(locations.codex.path) }
         if providers.contains(.claude) { roots.append(contentsOf: [locations.claude.path] + locations.claudeDesktopRoots.map(\.path)) }
@@ -333,7 +333,7 @@ final class AITopicManager: ObservableObject {
     }
     private static func reportFailure(_ error: Error, provider: AITopicProvider, stage: String) {
         #if DEBUG
-        NSLog("Fox Find topic sync: provider=%@ stage=%@ error=%@", provider.rawValue, stage, error.localizedDescription)
+        NSLog("Pinfind topic sync: provider=%@ stage=%@ error=%@", provider.rawValue, stage, error.localizedDescription)
         #endif
     }
     func search(_ text: String, provider: AITopicProvider?, limit: Int = 100, completion: @escaping (Result<AITopicSearchResult, Error>) -> Void) {

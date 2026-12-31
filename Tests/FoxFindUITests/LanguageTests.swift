@@ -113,7 +113,7 @@ final class LanguageTests: XCTestCase {
         settle(window)
         XCTAssertEqual(model.language, .english)
         XCTAssertEqual(AppLanguage.load(from: store), .english)
-        XCTAssertEqual(window.title, "Fox Find Settings")
+        XCTAssertEqual(window.title, "Pinfind Settings")
         XCTAssertTrue(picker.itemTitles.contains("Follow System"))
         XCTAssertEqual(recorder.title, "⌥ Space")
         XCTAssertEqual(navigation.items.first?.label, "General")
@@ -175,7 +175,7 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(search.searchField.text, "row")
     }
 
-    func testSearchAndUpdateWindowChangeLanguageWithoutRestrictingSearch() throws {
+    @MainActor func testSearchAndUpdateWindowChangeLanguageWithoutRestrictingSearch() throws {
         _ = NSApplication.shared
         let store = defaults(), original = L10n.language, snapshot = L10n.snapshotChinese
         L10n.snapshotChinese = nil

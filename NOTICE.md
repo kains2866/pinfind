@@ -1,4 +1,6 @@
-# Fox Find — provenance and attribution
+# Pinfind — provenance and attribution
+
+Pinfind is an independently maintained fork of [Fox Find](https://github.com/Livindesign/fox-find). The Pinfind name, pin-and-lens artwork, release channel and integration are maintained separately. The original project credits follow.
 
 Fox Find is an independently maintained derivative of the **MIT-licensed public Oil Find core**, not an official Oil Find product.
 

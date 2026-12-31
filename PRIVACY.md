@@ -1,6 +1,6 @@
 # Privacy / 隐私
 
-Fox Find processes filenames and selected file contents on your Mac. This build
+Pinfind processes filenames and selected file contents on your Mac. This build
 has no analytics SDK, account login or cloud inference.
 
 ## What stays locally
@@ -15,7 +15,7 @@ has no analytics SDK, account login or cloud inference.
   output, and does not connect to providers to fetch cloud histories.
 
 App data uses `~/Library/Application Support/io.github.kains2866.fox-find/`.
-The fork starts with its own preferences and does not import other installations' indexes.
+Pinfind reuses this fork's Fox Find profile. Other products' indexes stay separate.
 The content database contains **plaintext extracted
 content**. Its folder/file permissions are restricted to the current user;
 the database is not separately encrypted. Other software with access to your
@@ -29,14 +29,21 @@ Cloud placeholders are not downloaded automatically for content extraction.
 Conversation copies are stored in `ai-topics/index.sqlite` inside that directory. They are
 compressed, **not encrypted**. Source databases and transcripts are read-only.
 Disabling a source stops its searches; **Turn off and clear local conversation
-copies** removes Fox Find's derived conversation cache, leaving original chats
+copies** removes Pinfind's derived conversation cache, leaving original chats
 untouched. Opening a conversation launches its original app; that app's own
 network behavior applies. Copying content places the selected conversation in
 the system clipboard, where other clipboard applications may access it.
 
 ## Network activity
 
-- This local fork disables the upstream updater and ships without its signing key.
+- At launch, Pinfind checks the public GitHub Releases API for `kains2866/fox-find`
+  at most once per 24 hours by default. Turn off **Settings → About → Check for
+  Updates Automatically** to check manually only. Requests expose your IP address
+  and normal network metadata. They carry no search queries, indexed files or chat
+  data. The check uses an ephemeral session without cookies or credentials.
+  Choosing **Update Now** contacts GitHub and its download CDN for the signed
+  appcast and archive. Sparkle system profiling is disabled. Release links and
+  manual DMG downloads open in your browser.
 
 - Selecting **Download Local Models** connects to Hugging Face and its CDN to
   download pinned model files (~865 MB). Requests reveal normal connection data
@@ -55,7 +62,7 @@ deleting caches; they explain what is removed. Search data is not a backup of
 your original files. Never include private file paths, OCR text or database files
 in a public issue. See the getting-started guide for uninstall instructions.
 
-文件与查询在本机处理。本地版本已停用上游更新，手动下载模型时联网。内容缓存保存未加密文字，
+文件与查询在本机处理。默认在启动时向 GitHub 检查 Pinfind 正式版，每 24 小时最多一次，可在「设置 → 关于」关闭。检查不会发送搜索内容、文件或对话。确认下载更新或本地模型时会联网，服务方可见 IP 地址。内容缓存保存未加密文字，
 受当前用户的文件权限保护。退出/删除 App 不会自动删除缓存，目录权限可在系统设置撤销。
 本地 AI 对话搜索默认关闭，开启后仅只读指定来源的本地可见消息；压缩副本不加密，
 可在设置中关闭并清除，原会话不受影响。复制内容会写入系统剪贴板。

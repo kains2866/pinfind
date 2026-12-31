@@ -31,7 +31,7 @@ enum Snapshot {
                 throw SnapshotError.failed("Live settings require a synthetic settings snapshot and existing capture access")
             }
         }
-        guard ["conversations", "conversation-actions", "conversation-preview", "guide", "results", "idle", "recent", "empty", "indexing", "welcome", "toast", "settings", "content-preview", "actions", "menu", "no-access", "diagnostic", "syntax", "update-available", "update-downloading", "update-failed", "update-latest"].contains(state) else { throw SnapshotError.failed("Invalid state: \(state)") }
+        guard ["conversations", "conversation-actions", "conversation-preview", "guide", "results", "idle", "recent", "empty", "indexing", "welcome", "toast", "settings", "content-preview", "actions", "menu", "no-access", "diagnostic", "syntax", "update-available", "update-downloading", "update-failed", "update-latest", "update-ready", "update-blocked"].contains(state) else { throw SnapshotError.failed("Invalid state: \(state)") }
         let appearance = values["--appearance"] ?? "light"
         guard ["light", "dark"].contains(appearance) else { throw SnapshotError.failed("Invalid appearance: \(appearance)") }
         let filter = values["--filter"] ?? "all"
@@ -75,17 +75,20 @@ enum Snapshot {
             return
         }
         if state.hasPrefix("update-") {
-            var manifest = try UpdateManifest.parse(Data(#"{"version":"0.8.6","build":23,"url":"\#(FoxUpdateTrust.releases.absoluteString)/download/v0.8.6/Fox-Find-0.8.6-macOS-arm64.zip","size":1,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","minimumSystemVersion":"14.0","published":"2026-10-04","notes":{"zh":["应用内检查更新：有新版本时提示，一键下载、校验并重启到新版本。","引导说明保持稳定，优化列表和网格滚动体验。"],"en":["Built-in updates: Fox Find tells you when a new version is out, then downloads, verifies and restarts into it.","Steadier guidance and smoother list and grid interactions."]}}"#.utf8))
-            if let text = values["--update-notes"] {
-                guard let count = Int(text), (1...20).contains(count) else { throw SnapshotError.failed("Invalid update note count") }
-                var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest)) as! [String: Any]
-                object["notes"] = ["zh": (0..<count).map { manifest.notes.zh[$0 % 2] }, "en": (0..<count).map { manifest.notes.en[$0 % 2] }]
-                manifest = try UpdateManifest.parse(JSONSerialization.data(withJSONObject: object))
+            let count = Int(values["--update-notes"] ?? "2") ?? 0
+            guard (1...20).contains(count) else { throw SnapshotError.failed("Invalid update note count") }
+            let notes = [L10n.local("优化大型文件索引的内存占用。", "Reduces the memory used by large file indexes."),
+                         L10n.local("加快了文件名、拼音和类型筛选的搜索速度。", "Speeds up filename searches, pinyin and file type filters.")]
+            let release = PinfindRelease(version: "0.0.3", download: PinfindRelease.releases, notes: PinfindRelease.releases,
+                summary: (0..<count).map { notes[$0 % 2] }.joined(separator: "\n\n"),
+                installation: .init(version: "0.0.3", feed: PinfindRelease.releases, archive: PinfindRelease.releases, length: 1))
+            let states: [String: UpdateState] = ["update-available": .available, "update-downloading": .transfer(.downloading(0.42)),
+                "update-failed": .failed, "update-latest": .latest, "update-ready": .transfer(.ready), "update-blocked": .transfer(.blocked(.draft))]
+            let controller = MainActor.assumeIsolated {
+                let model = UpdateManager(snapshot: true)
+                model.prepareSnapshot(states[state]!, manifest: state == "update-latest" ? nil : release)
+                return UpdateWindowController(model: model)
             }
-            let model = UpdateManager(snapshot: true, current: state == "update-latest" ? UpdateManager.current : UpdateVersion("0.8.5", build: 20)!)
-            let states: [String: UpdateState] = ["update-available": .available, "update-downloading": .downloading(0.42), "update-failed": .failed(.signature), "update-latest": .latest]
-            model.prepareSnapshot(states[state]!, manifest: state == "update-latest" ? nil : manifest)
-            let controller = UpdateWindowController(model: model)
             guard let window = controller.window, let view = window.contentView else { throw SnapshotError.failed("Cannot create update view") }
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))

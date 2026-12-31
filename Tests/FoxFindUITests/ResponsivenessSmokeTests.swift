@@ -27,7 +27,7 @@ final class ResponsivenessSmokeTests: XCTestCase {
         let window = NSWindow(contentRect: surface.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = surface
         window.isOpaque = false; window.backgroundColor = .clear
-        window.title = "Fox Find small synthetic interaction check"
+        window.title = "Pinfind small synthetic interaction check"
         defer { window.orderOut(nil); window.close() }
         window.orderFront(nil); results.show(SearchPresentation(found))
         surface.layoutSubtreeIfNeeded(); surface.displayIfNeeded()

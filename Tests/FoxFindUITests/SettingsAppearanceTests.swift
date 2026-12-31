@@ -69,7 +69,7 @@ final class SettingsAppearanceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(leading, Theme.Space.page)
         XCTAssertEqual(initial[1].midX - close.midX, initial[2].midX - initial[1].midX, accuracy: 0.5)
         XCTAssertTrue(initial.allSatisfy { $0.midY == close.midY && $0.minY > window.contentLayoutRect.maxY })
-        for title in ["Fox Find Settings", "Fox Find 设置"] {
+        for title in ["Pinfind Settings", "Pinfind 设置"] {
             window.title = title
             XCTAssertEqual(frames(), initial)
         }

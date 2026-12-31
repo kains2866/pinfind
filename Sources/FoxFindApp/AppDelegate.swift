@@ -52,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let modifiers = (defaults.object(forKey: "hotKeyModifiers") as? NSNumber)?.uint32Value ?? Shortcut.defaultModifiers
         hotKey = HotKey(keyCode: key, modifiers: modifiers) { [weak self] in self?.handleHotKey() }
         buildMenu(keyCode: key, modifiers: modifiers)
+        UpdateManager.shared.blocker = { [weak self] in self?.updateBlocker }
+        UpdateManager.shared.start()
         panel.searchController.supplementaryProvider = appExtension?.supplementarySearchProvider
         panel.searchController.additionalSources = { [weak self] in (self?.externalDrives.searchSources() ?? []) + (self?.appExtension?.searchSources() ?? []) }
         let sourcesChanged: () -> Void = { [weak self] in
@@ -136,9 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func buildMenu(keyCode: UInt32, modifiers: UInt32) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = FunctionalIcons.image("status-fox")!; image.size = NSSize(width: 22, height: 16); image.isTemplate = true
+        let image = FunctionalIcons.image("status-pinfind")!; image.size = NSSize(width: 18, height: 18); image.isTemplate = true
         statusItem?.button?.image = image
-        statusItem?.button?.setAccessibilityLabel("Fox Find")
+        statusItem?.button?.setAccessibilityLabel("Pinfind")
         statusItem?.menu = makeMenu(keyCode: keyCode, modifiers: modifiers, hotKeyAvailable: hotKey != nil)
     }
     private static func menuIcon(_ name: String) -> NSImage? {
@@ -154,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let value = NSMenuItem(title: L10n.text(key), action: action, keyEquivalent: equivalent)
             let symbols = ["menu.hotkeyFailed": "menu.shield", "menu.open": "search", "menu.indexing": "menu.index",
                            "menu.limited": "menu.shield", "menu.rescan": "menu.refresh", "menu.loginItem": "menu.login",
-                           "menu.settings": "settings", "guide.menu": "menu.guide", "menu.quit": "menu.power"]
+                           "menu.settings": "settings", "guide.menu": "menu.guide", "menu.quit": "menu.power", "update.check": "menu.update"]
             value.image = Self.menuIcon(symbols[key]?.replacingOccurrences(of: "menu.", with: "menu-") ?? "settings")
             value.target = self; value.isEnabled = action != nil; menu.addItem(value)
             localizedMenuItems.append((key, value)); return value
@@ -173,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsItem = item("menu.settings", #selector(showSettings), ",")
         refreshExtensionMenu()
         _ = item("guide.menu", #selector(replayGuide))
+        _ = item("update.check", #selector(checkUpdates))
         menu.addItem(.separator()); _ = item("menu.quit", #selector(quit), "q")
         appExtension?.onSettingsMenuItemChange = { [weak self] in self?.refreshExtensionMenu() }
         if languageObserver == nil {
@@ -301,10 +304,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem?.state = .off
         (loginItem?.view as? MenuSwitchRow)?.update(title: L10n.text("menu.loginItem"), enabled: SMAppService.mainApp.status == .enabled)
     }
+    @MainActor @objc private func checkUpdates() { UpdateManager.shared.check() }
+    @MainActor private var updateBlocker: UpdateBlocker? {
+        if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) ||
+            settingsController?.model.hasPendingChanges == true || panel.searchController.hasCollectionDraft { return .draft }
+        if PendingExports.active || externalDrives.writingPreferences || aiTopics.clearing { return .writing }
+        if manager?.state == .scanning || manager?.isRescanning == true || externalDrives.isBuildingCatalog ||
+            aiTopics.indexing || appExtension?.isBusyForUpdate == true { return .indexing }
+        return nil
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !secondaryInstance else { return .terminateNow }
+        guard UpdateManager.shared.permitTermination() else { return .terminateCancel }
+        return .terminateNow
+    }
     @objc private func quit() { Permissions.cancelRelaunch(); NSApp.terminate(nil) }
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls { appExtension?.handle(url) }
     }
-    func applicationWillTerminate(_ notification: Notification) { if !secondaryInstance { appExtension?.stop(); aiTopics.stop(); externalDrives.stop() }; settingsController?.model.stopRefreshing(); permissionTimer?.invalidate(); hotKey?.unregister(); manager?.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        if !secondaryInstance { UpdateManager.shared.stop(); appExtension?.stop(); aiTopics.stop(); externalDrives.stop() }
+        settingsController?.model.stopRefreshing(); permissionTimer?.invalidate(); hotKey?.unregister(); manager?.stop()
+    }
     deinit { if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) } }
 }

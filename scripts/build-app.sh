@@ -5,7 +5,7 @@ cd "$PROJECT_DIR"
 source scripts/swift-environment.sh
 CONFIGURATION=release
 if [[ "${1:-}" == --debug ]]; then CONFIGURATION=debug; fi
-OUTPUT_PATH="$PROJECT_DIR/build/$CONFIGURATION/Fox Find.app"
+OUTPUT_PATH="$PROJECT_DIR/build/$CONFIGURATION/Pinfind.app"
 BUILD_JOBS="${FOX_BUILD_JOBS:-1}"
 if ! [[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then echo 'FOX_BUILD_JOBS must be a positive integer' >&2; exit 1; fi
 bash scripts/build-llama.sh
@@ -17,26 +17,33 @@ done
 mkdir -p "$(dirname "$OUTPUT_PATH")"
 STAGING_DIR="$(mktemp -d "$PROJECT_DIR/build/$CONFIGURATION/.app-staging.XXXXXX")"
 trap 'rm -rf "$STAGING_DIR"' EXIT
-APP_PATH="$STAGING_DIR/Fox Find.app"
+APP_PATH="$STAGING_DIR/Pinfind.app"
 mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources" "$APP_PATH/Contents/Helpers"
 cp "$BINARY_DIR/foxfind-semantic-worker" "$APP_PATH/Contents/Helpers/foxfind-semantic-worker"
 cp "$BINARY_DIR/FoxFind" "$APP_PATH/Contents/MacOS/FoxFind"
 if [[ "$CONFIGURATION" == release ]]; then strip -S "$APP_PATH/Contents/MacOS/FoxFind"; fi
 cp Resources/Info.plist "$APP_PATH/Contents/Info.plist"
 cp -R "$BINARY_DIR/FoxFind_FoxFindApp.bundle" "$APP_PATH/Contents/Resources/"
-cp Resources/LocalFind.icns "$APP_PATH/Contents/Resources/AppIcon.icns"
+cp Resources/Pinfind.icns "$APP_PATH/Contents/Resources/AppIcon.icns"
 cp LICENSE "$APP_PATH/Contents/Resources/LICENSE-Oil-Find.txt"
 cp NOTICE.md "$APP_PATH/Contents/Resources/NOTICE.md"
 cp -R LICENSES "$APP_PATH/Contents/Resources/"
 cp THIRD-PARTY-NOTICES.md "$APP_PATH/Contents/Resources/THIRD-PARTY-NOTICES.md"
-SIGN_ARGS=(--force --sign "${LOCALFIND_SIGN_IDENTITY:--}")
-if [[ "${LOCALFIND_SIGN_IDENTITY:--}" != - ]]; then
-  SIGN_ARGS+=(--options runtime --timestamp)
+identity=${PINFIND_SIGN_IDENTITY:-${LOCALFIND_SIGN_IDENTITY:--}}
+SIGN_ARGS=(--force --sign "$identity")
+if [[ "$identity" != - ]]; then
+  SIGN_ARGS+=(--options runtime)
+  if [[ "$identity" == 'Developer ID Application'* ]]; then SIGN_ARGS+=(--timestamp); fi
+fi
+if [[ ${PINFIND_SPARKLE:-0} == 1 ]]; then
+  PINFIND_SIGN_IDENTITY="$identity" bash scripts/embed-sparkle.sh "$APP_PATH"
+elif otool -L "$APP_PATH/Contents/MacOS/FoxFind" | grep -F 'Sparkle.framework' >/dev/null; then
+  echo 'Unexpected Sparkle dependency in a manual build' >&2; exit 1
 fi
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Contents/Info.plist")"
 codesign "${SIGN_ARGS[@]}" --identifier "$BUNDLE_ID.semantic" "$APP_PATH/Contents/Helpers/foxfind-semantic-worker"
 codesign "${SIGN_ARGS[@]}" --identifier "$BUNDLE_ID" "$APP_PATH"
-codesign --verify --deep --strict "$APP_PATH"
+codesign --verify --deep --strict --all-architectures "$APP_PATH"
 # Replace only the generated bundle after validation. Never merge old SwiftPM
 # resource bundles into a new build, or touch the installed application here.
 if [[ -e "$OUTPUT_PATH" ]]; then mv "$OUTPUT_PATH" "$STAGING_DIR/previous.app"; fi

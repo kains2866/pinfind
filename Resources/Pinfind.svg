@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" x2=".64" y1="0" y2="1">
+      <stop stop-color="#51efcc"/><stop offset=".46" stop-color="#0ac1bd"/><stop offset="1" stop-color="#0072ae"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1"><stop stop-color="#edfff7"/><stop offset=".55" stop-color="#6df2f0"/><stop offset="1" stop-color="#044a90"/></linearGradient>
+    <linearGradient id="pearl" x2=".52" y2="1"><stop stop-color="white"/><stop offset=".64" stop-color="#f2fffe"/><stop offset="1" stop-color="#afe3f9"/></linearGradient>
+    <radialGradient id="lens" cx=".74" cy=".84" r=".88"><stop stop-color="#60f7d0"/><stop offset=".52" stop-color="#0ac0c2"/><stop offset="1" stop-color="#075595"/></radialGradient>
+    <linearGradient id="glint" x2=".7" y2="1"><stop stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#d4feff" stop-opacity="0"/></linearGradient>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
+    <path id="plate" d="M512 100C683 100 778 93 851 166C924 239 924 337 924 512C924 687 924 785 851 858C778 931 683 924 512 924C341 924 246 931 173 858C100 785 100 687 100 512C100 337 100 239 173 166C246 93 341 100 512 100Z"/>
+    <path id="pin" d="M467 216C323 216 213 326 213 465C213 584 327 718 437 808Q467 833 497 808C607 718 721 584 721 465C721 326 611 216 467 216Z"/>
+    <path id="grip" d="M617 615L774 772" stroke-width="101" stroke-linecap="round"/>
+  </defs>
+  <use href="#plate" fill="#002b51" opacity=".26" transform="translate(0 21)" filter="url(#shadow)"/>
+  <use href="#plate" fill="url(#tile)" stroke="url(#edge)" stroke-width="6"/>
+  <g transform="translate(0 24)" filter="url(#shadow)" opacity=".44"><use href="#grip" stroke="#003161"/><use href="#pin" fill="#003161"/></g>
+  <use href="#grip" stroke="#76bada" transform="translate(0 9)"/>
+  <use href="#grip" stroke="url(#pearl)"/>
+  <use href="#pin" fill="#98d9f4" transform="translate(0 9)"/>
+  <use href="#pin" fill="url(#pearl)" stroke="white" stroke-width="5"/>
+  <circle cx="467" cy="466" r="161" fill="url(#lens)" stroke="#c8ecf3" stroke-width="5"/>
+  <path fill="url(#glint)" d="M327 475A140 140 0 0 1 564 365Q509 468 327 475Z"/>
+  <path d="M356 418Q380 361 443 351" fill="none" stroke="white" stroke-opacity=".86" stroke-width="18" stroke-linecap="round"/>
+</svg>

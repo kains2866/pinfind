@@ -87,8 +87,8 @@ struct GuideCard: View {
         let shape = RoundedRectangle(cornerRadius: compact ? Theme.Surface.sectionRadius : Theme.Surface.windowRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if !compact { HStack(spacing: 8) {
-                if let logo = FunctionalIcons.art("fox-original") { Image(nsImage: logo).resizable().frame(width: 27, height: 27).clipShape(RoundedRectangle(cornerRadius: 7)) }
-                Text("Fox Find").font(.system(size: 12, weight: .medium))
+                if let logo = FunctionalIcons.art("pinfind") { Image(nsImage: logo).resizable().frame(width: 27, height: 27).clipShape(RoundedRectangle(cornerRadius: 7)) }
+                Text("Pinfind").font(.system(size: 12, weight: .medium))
                 Spacer()
                 closeButton
             } }

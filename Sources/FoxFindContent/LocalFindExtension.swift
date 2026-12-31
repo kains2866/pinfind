@@ -136,6 +136,10 @@ public final class LocalFindExtension: ApplicationExtension {
     public var settingsMenuItem: ApplicationMenuItem? {
         ApplicationMenuItem(title: settings.text("内容搜索设置…", "Content Search…")) { [weak self] in self?.showSettings?() }
     }
+    public var isBusyForUpdate: Bool {
+        settings.running || settings.semanticRunning || semanticModels.downloading ||
+            offlineManagers.values.contains { $0.state == .scanning || $0.isRescanning }
+    }
     public func stop() {
         timer?.invalidate(); timer = nil; engine?.stop(); semanticEngine?.stop(); provider?.semantic?.close(); semanticModels.cancel()
         for manager in offlineManagers.values { manager.stop() }

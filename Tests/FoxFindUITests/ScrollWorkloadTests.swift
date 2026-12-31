@@ -31,7 +31,7 @@ final class ScrollWorkloadTests: XCTestCase {
             surface.addSubview(view)
             let window = NSWindow(contentRect: surface.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false; window.isOpaque = false; window.backgroundColor = .clear
-            window.contentView = surface; window.title = "Fox Find synthetic scrolling verification"
+            window.contentView = surface; window.title = "Pinfind synthetic scrolling verification"
             window.setFrameOrigin(NSPoint(x: 60, y: 80)); window.orderFront(nil)
             let start = CACurrentMediaTime()
             view.gridMode = grid; view.show(result); surface.layoutSubtreeIfNeeded(); surface.displayIfNeeded()

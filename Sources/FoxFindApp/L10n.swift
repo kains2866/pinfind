@@ -22,7 +22,7 @@ enum L10n {
         guard let pair = strings[key] else {
             // Missing UI copy must not take down a recovery screen. Source-key
             // regression checks catch omissions before packaging.
-            NSLog("Fox Find missing localization key: %@", key)
+            NSLog("Pinfind missing localization key: %@", key)
             return chinese ? "暂不可用" : "Unavailable"
         }
         return String(format: chinese ? pair.0 : pair.1, arguments: arguments)
@@ -45,10 +45,10 @@ enum L10n {
         }
     }
     private static let strings: [String: (String, String)] = [
-        "about.title": ("关于 Fox Find", "About Fox Find"),
+        "about.title": ("关于 Pinfind", "About Pinfind"),
         "about.repository": ("项目仓库", "GitHub Repository"),
         "about.releases": ("版本下载", "GitHub Releases"),
-        "about.updateHint": ("此版本不会自动更新。请在 GitHub 发布页查看并下载新版本。", "This build uses manual updates. Visit GitHub Releases to check for new versions and download them."),
+        "about.updateHint": ("启动时向 GitHub 检查正式版，每 24 小时最多一次。安装前会请你确认。", "Checks GitHub at launch, at most once every 24 hours. You decide when to install."),
         "action.retry": ("重试", "Retry"),
         "topicsPlaceholder": ("搜索 AI 对话与对话内容", "Search AI topics and conversations"),
         "topicsTitle": ("AI 对话", "AI Conversations"),
@@ -271,24 +271,24 @@ enum L10n {
         "source.offline": ("未连接", "Not connected"),
         "source.unavailable": ("「%@」未连接，连接后才能打开。", "“%@” is not connected. Connect it to open this file."),
         "update.check": ("检查更新…", "Check for Updates…"),
-        "update.available.title": ("Fox Find %@ 可以更新了", "Fox Find %@ Is Available"),
+        "update.available.title": ("Pinfind %@ 可以更新了", "Pinfind %@ Is Available"),
         "update.available.current": ("你现在用的是 %@。", "You have %@."),
         "update.install": ("现在更新", "Update Now"),
         "update.later": ("稍后", "Later"),
         "update.skip": ("跳过此版本", "Skip This Version"),
         "update.latest.title": ("暂无可用更新", "No Updates Available"),
-        "update.latest.body": ("当前使用 Fox Find %@，暂未发现可用的新版本。", "You are using Fox Find %@. No newer release is available."),
+        "update.latest.body": ("当前使用 Pinfind %@，暂未发现可用的新版本。", "You are using Pinfind %@. No newer release is available."),
         "update.downloading": ("正在下载更新… %@", "Downloading Update… %@"),
         "update.installing": ("正在安装…", "Installing…"),
         "update.failed": ("更新没有完成：%@。可以到官网下载新版本。", "The update didn't finish: %@. You can download the new version from the website."),
         "update.openWebsite": ("打开官网", "Open Website"),
         "update.menuAvailable": ("安装更新 %@…", "Install Update %@…"),
         "update.auto": ("自动检查更新", "Check for Updates Automatically"),
-        "update.autoHint": ("每天从 GitHub 检查一次。有新版本时，可在应用内下载并重启更新。", "Checks GitHub daily. Download a new version and restart to update from within the app."),
+        "update.autoHint": ("启动时检查 GitHub 正式版，每 24 小时最多一次。", "Checks GitHub on launch at most once every 24 hours."),
         "update.reason.network": ("网络连接失败", "the network connection failed"),
         "update.reason.integrity": ("下载的文件校验没有通过", "the downloaded file didn't pass verification"),
-        "update.reason.signature": ("新版本的签名不是 Fox Find 的", "the new version isn't signed by Fox Find"),
-        "update.reason.permission": ("没有权限替换当前的应用", "Fox Find can't replace the current app"),
+        "update.reason.signature": ("新版本的签名不是 Pinfind 的", "the new version isn't signed by Pinfind"),
+        "update.reason.permission": ("没有权限替换当前的应用", "Pinfind can't replace the current app"),
         "update.reason.other": ("发生了意外错误", "something unexpected happened"),
         "settings.previewSpace": ("按空格预览", "Preview with Space"),
         "settings.previewSpaceHint": ("用方向键或鼠标选中结果后，按空格预览。打字时空格照常输入。", "After selecting a result with the arrow keys or the mouse, press Space to preview it. While typing, Space still types a space."),
@@ -309,7 +309,7 @@ enum L10n {
         "explain.indexed": ("已在索引中，可以搜到。", "It's in the index and can be found."),
         "explain.scope": ("被「%@」范围排除。在上面打开这个开关后就能搜到。", "Excluded by the \"%@\" scope. Turn it on above to include it."),
         "explain.userExcluded": ("在你排除的路径「%@」里。", "It's inside a path you excluded: %@."),
-        "explain.noAccess": ("Fox Find 没有权限读取它所在的文件夹。授予完全磁盘访问权限后会自动补上。", "Fox Find can't read the folder it's in. It'll be added once you grant Full Disk Access."),
+        "explain.noAccess": ("Pinfind 没有权限读取它所在的文件夹。授予完全磁盘访问权限后会自动补上。", "Pinfind can't read the folder it's in. It'll be added once you grant Full Disk Access."),
         "explain.volume": ("它在外置磁盘或网络卷上，不在索引范围内。", "It's on an external or network volume, which isn't indexed."),
         "explain.cloud": ("它在仅存于云端的文件夹里，下载到这台 Mac 后才能搜到。", "It's in a folder that's only in the cloud. Download it to this Mac to search it."),
         "explain.pending": ("还没有进入索引，稍后会自动加入。", "It isn't indexed yet. It'll be added shortly."),
@@ -345,7 +345,7 @@ enum L10n {
         "welcome.changeHotkey": ("更改快捷键…", "Change Shortcut…"),
         "welcome.permission": ("完全磁盘访问权限", "Full Disk Access"),
         "welcome.permission.caption": ("不授权也能用，只是搜不到邮件和其他应用的数据。", "Optional. Without it, Mail and other apps' data can't be searched."),
-        "welcome.permission.waiting": ("在列表里打开 Fox Find 的开关，系统会提示重新打开应用。", "Turn on Fox Find in the list. macOS will ask to reopen the app."),
+        "welcome.permission.waiting": ("在列表里打开 Pinfind 的开关，系统会提示重新打开应用。", "Turn on Pinfind in the list. macOS will ask to reopen the app."),
         "welcome.permission.open": ("打开系统设置", "Open System Settings"),
         "welcome.permission.granted": ("已授权", "Granted"),
         "welcome.start": ("开始使用", "Get Started"),
@@ -362,11 +362,11 @@ enum L10n {
         "menu.limited": ("未获得完全磁盘访问权限…", "Full Disk Access not granted…"),
         "menu.hotkeyFailed": ("快捷键已被其他应用占用", "Shortcut is in use by another app"),
         "menu.loginItem": ("开机启动", "Launch at Login"), "menu.settings": ("设置…", "Settings…"),
-        "menu.quit": ("退出 Fox Find", "Quit Fox Find"),
+        "menu.quit": ("退出 Pinfind", "Quit Pinfind"),
         "ctx.open": ("打开", "Open"), "ctx.reveal": ("在访达中显示", "Show in Finder"),
         "ctx.preview": ("快速查看", "Quick Look"), "ctx.copyPath": ("拷贝路径", "Copy Path"),
         "ctx.copyName": ("拷贝名称", "Copy Name"), "ctx.trash": ("移到废纸篓", "Move to Trash"),
-        "settings.title": ("Fox Find 设置", "Fox Find Settings"),
+        "settings.title": ("Pinfind 设置", "Pinfind Settings"),
         "settings.general": ("通用", "General"),
         "settings.language": ("语言", "Language"),
         "settings.language.system": ("跟随系统", "Follow System"),

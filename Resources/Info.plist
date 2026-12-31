@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Fox Find</string>
+	<string>Pinfind</string>
 	<key>CFBundleExecutable</key>
 	<string>FoxFind</string>
 	<key>CFBundleIconFile</key>
@@ -11,11 +11,27 @@
 	<key>CFBundleIdentifier</key>
 	<string>io.github.kains2866.fox-find</string>
 	<key>CFBundleName</key>
-	<string>Fox Find</string>
+	<string>Pinfind</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.0.1</string>
+	<string>0.0.2</string>
+	<key>PinfindUpdateFeedURL</key>
+	<string>https://api.github.com/repos/kains2866/fox-find/releases/latest</string>
+	<key>SUPublicEDKey</key>
+	<string>1NLwd+K89B7qkuFZp9xRY9PTL4AlxWj29PlJ57Wp3Xk=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableSystemProfiling</key>
+	<false/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -28,7 +44,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>42</string>
+	<string>43</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
@@ -36,11 +52,11 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Fox Find 读取文件名，以及你选择的文件夹中的文件内容，在本机建立搜索索引。</string>
+	<string>Pinfind 读取文件名，以及你选择的文件夹中的文件内容，在本机建立搜索索引。</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Fox Find 读取文件名，以及你选择的文件夹中的文件内容，在本机建立搜索索引。</string>
+	<string>Pinfind 读取文件名，以及你选择的文件夹中的文件内容，在本机建立搜索索引。</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Fox Find 读取文件名，以及你选择的文件夹中的文件内容，在本机建立搜索索引。</string>
+	<string>Pinfind 读取文件名，以及你选择的文件夹中的文件内容，在本机建立搜索索引。</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

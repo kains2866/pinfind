@@ -235,7 +235,7 @@ final class ResultScrollView: NSScrollView {
     // the stationary viewport mask is safe for compositor-driven scrolling.
     override class var isCompatibleWithResponsiveScrolling: Bool { true }
     // macOS reapplies its preferred legacy style when attaching a window. Keep this
-    // viewport's explicitly requested overlay behavior local to Fox Find.
+    // viewport's explicitly requested overlay behavior local to Pinfind.
     override var scrollerStyle: NSScroller.Style {
         get { super.scrollerStyle }
         set { super.scrollerStyle = .overlay }

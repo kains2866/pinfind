@@ -265,7 +265,7 @@ public final class IndexManager {
             self.handleEvents(changes, mustRescanAll: rescan)
         }
         watcher = w
-        if !w.start() { fputs("Fox Find: cannot start FSEvents\n", stderr) }
+        if !w.start() { fputs("Pinfind: cannot start FSEvents\n", stderr) }
     }
     // Test injection and FSEvents share the event-queue implementation.
     internal func injectEvents(_ changes: [FSChange], mustRescanAll: Bool) {
@@ -399,7 +399,7 @@ public final class IndexManager {
             // The saved version is captured under the same read lock as the file snapshot.
             let saved = try s.saveSnapshot(to: dbURL.path)
             savedStore = s; savedVersion = saved
-        } catch { fputs("Fox Find: save failed: \(error)\n", stderr) }
+        } catch { fputs("Pinfind: save failed: \(error)\n", stderr) }
     }
     public func saveNow() {
         if DispatchQueue.getSpecific(key: saveKey) == true { saveChanged() }

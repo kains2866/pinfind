@@ -19,12 +19,12 @@ public enum Application {
 #if DEBUG
     var arguments = arguments
     do { try externalDrives.prepareArguments(&arguments); try appExtension?.prepareArguments(&arguments) }
-    catch { fputs("Fox Find arguments: \(error)\n", stderr); exit(1) }
+    catch { fputs("Pinfind arguments: \(error)\n", stderr); exit(1) }
     if arguments.contains("--snapshot") {
         // Drive rows in snapshots are display fixtures. Attaching the content
         // provider would try to load the offline sample from the app profile.
         do { try Snapshot.run(arguments, appExtension: appExtension, externalDrives: externalDrives); exit(0) }
-        catch { fputs("Fox Find snapshot: \(error)\n", stderr); exit(1) }
+        catch { fputs("Pinfind snapshot: \(error)\n", stderr); exit(1) }
     }
 
 #endif

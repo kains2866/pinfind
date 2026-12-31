@@ -125,6 +125,10 @@ public final class UpdatePreferences {
         get { defaults.object(forKey: "foxUpdates.lastCheck") as? Date }
         set { defaults.set(newValue, forKey: "foxUpdates.lastCheck") }
     }
+    public var skippedVersion: String? {
+        get { defaults.string(forKey: "skippedUpdateVersion") }
+        set { defaults.set(newValue, forKey: "skippedUpdateVersion"); defaults.removeObject(forKey: "skippedUpdateBuild") }
+    }
     public func skip(_ manifest: UpdateManifest) {
         defaults.set(manifest.version, forKey: "skippedUpdateVersion")
         defaults.set(manifest.build, forKey: "skippedUpdateBuild")

@@ -252,7 +252,7 @@ final class AppearanceLayoutTests: XCTestCase {
         let search = SearchField(frame: NSRect(x: 0, y: 0, width: 900, height: Theme.searchHeight))
         for width: CGFloat in [900, 800, 900] {
             search.frame.size.width = width
-            for text in ["", "看看", "Fox Find 2026", "很长的输入文字".repeating(20)] {
+            for text in ["", "看看", "Pinfind 2026", "很长的输入文字".repeating(20)] {
                 search.text = text; search.layoutSubtreeIfNeeded(); search.layout()
                 XCTAssertEqual(search.clear.frame.midY, search.bounds.midY, accuracy: 0.5)
                 XCTAssertEqual(search.input.frame.midY, search.bounds.midY, accuracy: 0.5)

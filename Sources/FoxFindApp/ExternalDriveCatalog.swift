@@ -186,12 +186,21 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
         }
         reconcile()
     }
+    private var writesQueued = 0
+    var writingPreferences: Bool { writesQueued > 0 }
+    var isBuildingCatalog: Bool {
+        withSessions { sessions.values.contains { $0.index.state == .scanning || ($0.index as? IndexManager)?.isRescanning == true } }
+    }
     private func persist() {
         #if DEBUG
         if snapshot { return }
         #endif
         let preferences = self.preferences, persistence = self.persistence
-        ioQueue.async { persistence.save(preferences) }
+        writesQueued += 1
+        ioQueue.async { [weak self] in
+            persistence.save(preferences)
+            DispatchQueue.main.async { [weak self] in self?.writesQueued -= 1 }
+        }
     }
     func setEnabled(_ value: Bool) {
         guard ready, value != enabled else { return }

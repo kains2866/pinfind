@@ -61,7 +61,7 @@ enum WorkflowFiles {
             return try inspect(file, offline: offline)
         }
         guard stamps.reduce(Int64(0), { $0 + $1.size }) <= maximumExportBytes else { throw WorkflowFailure.limit }
-        let root = parent.appendingPathComponent("Fox Find Collection-" + UUID().uuidString.prefix(8))
+        let root = parent.appendingPathComponent("Pinfind Collection-" + UUID().uuidString.prefix(8))
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
         var committed = false

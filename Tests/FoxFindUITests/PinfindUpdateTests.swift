@@ -1,0 +1,188 @@
+import XCTest
+import AppKit
+import FoxFindCore
+@testable import FoxFindApp
+
+final class PinfindUpdateTests: XCTestCase {
+    @MainActor func testSkipButtonDismissesOnlyThisOffer() throws {
+        _ = NSApplication.shared
+        let model = UpdateManager(snapshot: true)
+        model.prepareSnapshot(.available, manifest: try PinfindRelease.parse(response(), current: "1.0.9"))
+        let controller = UpdateWindowController(model: model)
+        defer { controller.close() }
+        let window = try XCTUnwrap(controller.window)
+        let content = try XCTUnwrap(window.contentView)
+        window.makeKeyAndOrderFront(nil)
+        content.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        // The lower left action is Skip in both languages. Deliver events only to this panel.
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let click = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: NSPoint(x: 67, y: 41),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(click)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertNil(model.release)
+    }
+    @MainActor func testUpdateWindowFitsOfferAndConfirmationInSameSession() throws {
+        _ = NSApplication.shared
+        let release = try PinfindRelease.parse(response(), current: "1.0.9")
+        let model = UpdateManager(snapshot: true)
+        model.prepareSnapshot(.checking, manifest: nil)
+        let panel = UpdateWindowController(model: model)
+        let window = try XCTUnwrap(panel.window)
+        defer { window.close() }
+        for (phase, height) in [(UpdateState.available, 406.0), (.transfer(.ready), 270.0)] {
+            model.prepareSnapshot(phase, manifest: release)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(window.contentView?.bounds.size, NSSize(width: 440, height: height))
+        }
+    }
+    @MainActor func testLaunchIntervalManualOverrideAndSkip() async throws {
+        let suite = "PinfindChecks." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = UpdatePreferences(defaults: defaults)
+        let now = Date()
+        let result = try PinfindRelease.parse(response(), current: "1.0.9")
+        var calls = 0
+        func instance() -> UpdateManager {
+            UpdateManager(preferences: prefs) { _ in
+                calls += 1
+                XCTAssertEqual(prefs.lastCheck, now)
+                return result
+            }
+        }
+        let first = instance()
+        first.start(now: now); first.start(now: now)
+        await Task.yield()
+        XCTAssertEqual(first.state, .available)
+        first.dismiss()
+        XCTAssertEqual(prefs.skippedVersion, "1.0.10")
+        let second = instance()
+        second.start(now: now.addingTimeInterval(86_399))
+        XCTAssertEqual(second.state, .idle)
+        second.automatic = false
+        second.check(); second.check()
+        await Task.yield()
+        XCTAssertEqual(second.state, .available)
+        XCTAssertEqual(calls, 2)
+        second.skip()
+        let third = instance()
+        third.start(now: now.addingTimeInterval(86_400))
+        XCTAssertEqual(third.state, .idle)
+        third.automatic = true
+        let fourth = UpdateManager(preferences: prefs) { _ in result }
+        fourth.start(now: now.addingTimeInterval(86_400))
+        await Task.yield()
+        XCTAssertEqual(fourth.state, .idle)
+        XCTAssertEqual(prefs.lastCheck, now.addingTimeInterval(86_400))
+    }
+    @MainActor func testCancelledRequestCannotPublishAfterRetry() async throws {
+        let suite = "PinfindRetry." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var calls = 0
+        var suspended: CheckedContinuation<PinfindRelease?, Never>?
+        let manager = UpdateManager(preferences: UpdatePreferences(defaults: defaults)) { _ in
+            calls += 1
+            switch calls {
+            case 1: return await withCheckedContinuation { suspended = $0 }
+            case 2: throw PinfindRelease.Failure.network
+            case 3: throw PinfindRelease.Failure.unavailable
+            default: return nil
+            }
+        }
+        manager.check(); await Task.yield()
+        manager.cancel(); XCTAssertEqual(manager.state, .idle)
+        manager.check(); await Task.yield(); XCTAssertEqual(manager.state, .failed)
+        try XCTUnwrap(suspended).resume(returning: nil)
+        await Task.yield(); XCTAssertEqual(manager.state, .failed)
+        manager.check(); await Task.yield(); XCTAssertEqual(manager.state, .unpublished)
+        manager.check(); await Task.yield(); XCTAssertEqual(manager.state, .latest)
+    }
+    @MainActor func testPendingExportsAndUncommittedDrafts() {
+        _ = NSApplication.shared
+        let suite = "PinfindDraft." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = SettingsModel(snapshot: true, languageDefaults: defaults, preferences: defaults)
+        settings.excludedExtensionsText = "temp tmp"
+        XCTAssertTrue(settings.hasPendingChanges)
+        settings.commitExcludedExtensions()
+        XCTAssertFalse(settings.hasPendingChanges)
+        let window = WorkCollectionWindow(store: WorkCollectionStore(defaults: defaults), snapshot: true)
+        defer { window.close() }
+        window.notes.string = String(repeating: "x", count: 8001)
+        window.textDidChange(Notification(name: NSText.didChangeNotification))
+        XCTAssertTrue(window.hasDraft)
+        window.notes.string = "saved"
+        window.textDidChange(Notification(name: NSText.didChangeNotification))
+        XCTAssertFalse(window.hasDraft)
+        PendingExports.begin(); PendingExports.begin(); PendingExports.end()
+        XCTAssertTrue(PendingExports.active)
+        PendingExports.end(); XCTAssertFalse(PendingExports.active)
+    }
+    private let base = "https://github.com/kains2866/fox-find/releases"
+    private func response(_ version: String = "1.0.10", change: (inout [String: Any], inout [[String: Any]]) -> Void = { _, _ in }) throws -> Data {
+        let tag = "pinfind-v" + version
+        var json: [String: Any] = ["tag_name": tag, "draft": false, "prerelease": false, "html_url": base + "/tag/" + tag, "body": "New version"]
+        var assets: [[String: Any]] = ["Pinfind-\(version).dmg", "appcast.xml", "Pinfind-\(version).zip"].map {
+            ["name": $0, "browser_download_url": base + "/download/" + tag + "/" + $0, "state": "uploaded", "size": 100]
+        }
+        change(&json, &assets)
+        json["assets"] = assets
+        return try JSONSerialization.data(withJSONObject: json)
+    }
+    func testStableReleaseAndPinnedArchive() throws {
+        let release = try XCTUnwrap(PinfindRelease.parse(response(), current: "1.0.9"))
+        let item = try XCTUnwrap(release.installation)
+        XCTAssertEqual(item.feed.absoluteString, base + "/download/pinfind-v1.0.10/appcast.xml")
+        XCTAssertTrue(item.accepts(version: "1.0.10", build: "44", current: "43", url: item.archive, bytes: 100))
+        for build in ["43", "42", "044", "-1", "44a"] {
+            XCTAssertFalse(item.accepts(version: "1.0.10", build: build, current: "43", url: item.archive, bytes: 100))
+        }
+        XCTAssertFalse(item.accepts(version: "1.0.11", build: "44", current: "43", url: item.archive, bytes: 100))
+        XCTAssertFalse(item.accepts(version: "1.0.10", build: "44", current: "43", url: release.download, bytes: 100))
+        XCTAssertFalse(item.accepts(version: "1.0.10", build: "44", current: "43", url: item.archive, bytes: 99))
+        for version in ["1.0.10", "1.0.9"] { XCTAssertNil(try PinfindRelease.parse(response(version), current: "1.0.10")) }
+        for version in ["1.01.2", "1.0.1-rc", "1.0", "0.0.2+1", "1.2.3.4"] {
+            XCTAssertThrowsError(try PinfindRelease.parse(response(version), current: "0.0.1"))
+        }
+    }
+    func testInvalidOriginOrMissingDiskImageFailsClosed() throws {
+        for key in ["draft", "prerelease", "tag_name", "html_url"] {
+            let data = try response { entry, _ in entry[key] = key == "draft" || key == "prerelease" ? true : "https://example.org" as Any }
+            XCTAssertThrowsError(try PinfindRelease.parse(data, current: "1.0.0"))
+        }
+        for status in [404, 403, 503, 200] {
+            let http = HTTPURLResponse(url: status == 200 ? URL(string: "https://example.org")! : PinfindRelease.endpoint, statusCode: status, httpVersion: nil, headerFields: nil)!
+            XCTAssertThrowsError(try PinfindRelease.validate(response(), response: http, current: "1.0.0"))
+        }
+        XCTAssertThrowsError(try PinfindRelease.parse(response { _, assets in assets.removeFirst() }, current: "1.0.0"))
+    }
+    func testIncompleteInstallationOnlyAllowsValidatedDMG() throws {
+        for i in 0...2 {
+            for problem in 0...4 {
+                let data = try response { _, files in
+                    switch problem {
+                    case 0: files[i]["size"] = 0
+                    case 1: files[i]["state"] = "starter"
+                    case 2: files[i]["browser_download_url"] = "https://example.org"
+                    case 3: files.append(files[i])
+                    default: files.remove(at: i)
+                    }
+                }
+                if i == 0 { XCTAssertThrowsError(try PinfindRelease.parse(data, current: "1.0.0")) }
+                else {
+                    let release = try XCTUnwrap(PinfindRelease.parse(data, current: "1.0.0"))
+                    XCTAssertNil(release.installation)
+                    XCTAssertEqual(release.download.absoluteString, base + "/download/pinfind-v1.0.10/Pinfind-1.0.10.dmg")
+                }
+            }
+        }
+    }
+}

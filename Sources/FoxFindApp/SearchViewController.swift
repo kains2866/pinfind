@@ -23,6 +23,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var conversationWindow: AIConversationWindow?
     let workCollection: WorkCollectionStore
     private var workCollectionWindow: WorkCollectionWindow?
+    var hasCollectionDraft: Bool { workCollectionWindow?.hasDraft == true }
     private var originalCandidatesWindow: OriginalCandidatesWindow?
     private var conversationQuery = ""
     var openConversationClient: (AITopic, @escaping (AITopicActions.OpenResult) -> Void) -> Void = AITopicActions.open
@@ -1445,12 +1446,14 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func exportResults() {
         guard !results.actionsSuspended, let result = results.result, result.count > 0, let window = view.window else { return }
-        let panel = NSSavePanel(); panel.allowedContentTypes = [.commaSeparatedText]; panel.nameFieldStringValue = "Fox-Find-results.csv"
+        let panel = NSSavePanel(); panel.allowedContentTypes = [.commaSeparatedText]; panel.nameFieldStringValue = "Pinfind-results.csv"
         let count = min(result.count, 10_000)
         panel.message = L10n.local("导出当前已列出的 \(count) 项（总命中 \(result.total) 项）。", "Export \(count) listed items (\(result.total) total matches).")
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
+            PendingExports.begin()
             self.queue.async {
+                defer { DispatchQueue.main.async { PendingExports.end() } }
                 let formatter = ISO8601DateFormatter()
                 var rows = [["name", "path", "source", "online", "size_bytes", "modified_utc", "matched_text"]]
                 for i in 0..<count {

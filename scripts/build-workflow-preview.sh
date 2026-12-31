@@ -9,16 +9,16 @@ if [[ "${1:-}" != --skip-build ]]; then
 fi
 TASK_BIN="$(swift build -c debug --show-bin-path)"
 fox_verify_product_sdk "$TASK_BIN/FoxFind"
-TASK_APP="$TASK_ROOT/build/workflow-preview/Fox Find Workflow Preview.app"
+TASK_APP="$TASK_ROOT/build/workflow-preview/Pinfind Workflow Preview.app"
 mkdir -p "$TASK_APP/Contents/MacOS" "$TASK_APP/Contents/Resources"
 cp "$TASK_BIN/FoxFind" "$TASK_APP/Contents/MacOS/FoxFindCore"
 cp -R "$TASK_BIN/FoxFind_FoxFindApp.bundle" "$TASK_APP/Contents/Resources/"
-cp Resources/LocalFind.icns "$TASK_APP/Contents/Resources/AppIcon.icns"
+cp Resources/Pinfind.icns "$TASK_APP/Contents/Resources/AppIcon.icns"
 cp Resources/Info.plist "$TASK_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier app.localfind.workflow-preview' "$TASK_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable FoxFindCore' "$TASK_APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleName Fox Find Workflow Preview' "$TASK_APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Fox Find Workflow Preview' "$TASK_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleName Pinfind Workflow Preview' "$TASK_APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Pinfind Workflow Preview' "$TASK_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.0.1-dev' "$TASK_APP/Contents/Info.plist"
 # Inherit the current build number from Info.plist instead of presenting an old
 # preview build as the latest candidate.
