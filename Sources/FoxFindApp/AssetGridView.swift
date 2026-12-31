@@ -5,6 +5,7 @@ import ImageIO
 
 private final class AssetTile: FlippedView {
     let image = NSImageView(), name = Theme.label(12.5, .medium, .labelColor), detail = Theme.label(10.5, .regular, .secondaryLabelColor)
+    let location = Theme.label(11, .regular, Theme.Ink.glassDetail)
     let star = FavoriteStarButton(frame: .zero)
     let actions = ToolbarButton(symbol: "ellipsis")
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
@@ -15,22 +16,25 @@ private final class AssetTile: FlippedView {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         layer?.cornerRadius = Theme.Surface.sectionRadius; layer?.cornerCurve = .continuous
         image.imageScaling = .scaleProportionallyUpOrDown
+        name.lineBreakMode = .byTruncatingMiddle; location.lineBreakMode = .byTruncatingHead
         actions.iconOnly = true; actions.title = L10n.text("hint.actions")
         actions.toolTip = L10n.text("workspace.actions"); actions.setAccessibilityLabel(L10n.text("hint.actions"))
         actions.onPress = { [weak self] in
             guard let self else { return }
             self.menuProvider?()?.popUp(positioning: nil, at: NSPoint(x: 0, y: 30), in: self.actions)
         }
-        [image, name, detail, star, actions].forEach(addSubview)
+        [image, name, detail, location, star, actions].forEach(addSubview)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layout() {
         super.layout()
-        Theme.place(image, NSRect(x: 12, y: 12, width: bounds.width - 24, height: 104))
-        Theme.place(name, NSRect(x: 12, y: 124, width: bounds.width - 24, height: 18))
-        Theme.place(detail, NSRect(x: 12, y: 145, width: bounds.width - 24, height: 16))
-        Theme.place(star, NSRect(x: 8, y: 8, width: 32, height: 32))
-        Theme.place(actions, NSRect(x: bounds.width - 40, y: 8, width: 32, height: 32))
+        let width = bounds.width - 24
+        Theme.place(image, NSRect(x: 12, y: 10, width: width, height: 94))
+        Theme.place(name, NSRect(x: 12, y: 110, width: width, height: 18))
+        Theme.place(location, NSRect(x: 12, y: 130, width: width - 64, height: 16))
+        Theme.place(detail, NSRect(x: 12, y: 147, width: width - 64, height: 16))
+        Theme.place(star, NSRect(x: bounds.width - 72, y: 130, width: 32, height: 32))
+        Theme.place(actions, NSRect(x: bounds.width - 40, y: 130, width: 32, height: 32))
     }
     override var wantsUpdateLayer: Bool { true }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
@@ -57,7 +61,15 @@ private final class AssetGridItem: NSCollectionViewItem {
     var tile: AssetTile { view as! AssetTile }
     override func loadView() { view = AssetTile(frame: NSRect(x: 0, y: 0, width: 200, height: 174)) }
     override var isSelected: Bool { didSet { tile.selected = isSelected } }
-    override func prepareForReuse() { super.prepareForReuse(); cancelPreview(); imageItem = nil; hasThumbnail = false; tile.image.image = nil }
+    func clear() {
+        cancelPreview(); imageItem = nil; hasThumbnail = false; displayedFavorite = false
+        tile.image.image = nil; tile.toolTip = nil; tile.setAccessibilityLabel(nil)
+        tile.name.stringValue = ""; tile.location.stringValue = ""; tile.detail.stringValue = ""
+        tile.location.toolTip = nil; tile.detail.toolTip = nil
+        tile.star.onPress = nil; tile.onOpen = nil; tile.menuProvider = nil
+        tile.star.isFavorite = false; tile.star.isEnabled = false; tile.actions.isEnabled = false
+    }
+    override func prepareForReuse() { super.prepareForReuse(); clear() }
 }
 
 private final class AssetCollection: NSCollectionView {
@@ -121,8 +133,8 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
     }
     func refreshVisibleItems() {
         for indexPath in collection.indexPathsForVisibleItems() {
-            guard let cell = collection.item(at: indexPath) as? AssetGridItem, let file = item?(indexPath.item) else { continue }
-            configure(cell, file: file, at: indexPath)
+            guard let cell = collection.item(at: indexPath) as? AssetGridItem else { continue }
+            configure(cell, at: indexPath)
         }
     }
     func suspendPreviews() {
@@ -146,10 +158,11 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { count }
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let cell = collectionView.makeItem(withIdentifier: .init("asset"), for: indexPath) as! AssetGridItem
-        if let file = item?(indexPath.item) { configure(cell, file: file, at: indexPath) }
+        configure(cell, at: indexPath)
         return cell
     }
-    private func configure(_ cell: AssetGridItem, file: ResultItem, at indexPath: IndexPath) {
+    private func configure(_ cell: AssetGridItem, at indexPath: IndexPath) {
+        guard let file = item?(indexPath.item) else { cell.clear(); return }
         let favorite = isFavorite?(file) ?? false
         if cell.displayedItem?.sameDisplay(as: file) == true, cell.displayedFavorite == favorite { return }
         // Cancelling work during a gesture must not discard an already loaded image.
@@ -165,15 +178,29 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         let primary = file.source.isOnline ? (semantic ?? caption) : L10n.text("source.offline")
         let displayCaption = primary + (page.map { " · " + $0 } ?? "")
         cell.tile.name.stringValue = file.name; cell.tile.detail.stringValue = displayCaption
-        cell.tile.detail.toolTip = nil
+        cell.tile.location.stringValue = Presentation.abbreviate(path: file.parentPath, home: NSHomeDirectory())
+        cell.tile.location.toolTip = file.parentPath
+        cell.tile.detail.lineBreakMode = page == nil ? .byTruncatingTail : .byTruncatingHead
+        cell.tile.detail.toolTip = displayCaption
         cell.tile.toolTip = (file.detail?.detail).map { $0 + "\n" + file.path } ?? file.path; cell.tile.setAccessibilityLabel(file.name)
+        cell.tile.star.isEnabled = true; cell.tile.actions.isEnabled = true
         cell.tile.star.isFavorite = favorite
-        cell.tile.star.onPress = { [weak self] in self?.onSelect?(indexPath.item); self?.onFavorite?(file) }
-        cell.tile.onOpen = { [weak self] in self?.onSelect?(indexPath.item); self?.onOpen?() }
-        cell.tile.menuProvider = { [weak self] in
-            guard let self, let current = self.item?(indexPath.item), current.path == file.path,
+        // A live result may disappear or change sources between drawing and clicking.
+        let selectCurrent = { [weak self] () -> ResultItem? in
+            guard let self, (self.superview as? ResultsView)?.actionsSuspended != true,
+                  indexPath.item < self.count, let current = self.item?(indexPath.item),
+                  current.id == file.id, current.path == file.path, current.source.id == file.source.id,
                   current.source.store === file.source.store else { return nil }
-            self.onSelect?(indexPath.item); return self.onMenu?(indexPath.item)
+            self.onSelect?(indexPath.item)
+            return current
+        }
+        cell.tile.star.onPress = { [weak self] in
+            if let current = selectCurrent() { self?.onFavorite?(current) }
+        }
+        cell.tile.onOpen = { [weak self] in if selectCurrent() != nil { self?.onOpen?() } }
+        cell.tile.menuProvider = { [weak self] in
+            guard selectCurrent() != nil else { return nil }
+            return self?.onMenu?(indexPath.item)
         }
         cell.preview?.cancel(); cell.preview = nil
         cell.metadataWork?.cancel(); cell.metadataWork = nil
@@ -199,11 +226,11 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
             DispatchQueue.main.async {
                 guard let self, self.generation == currentGeneration, let cell, cell.token == token else { return }
                 if page == nil && semantic == nil && !info.caption.isEmpty { cell.tile.detail.stringValue = info.caption }
-                cell.tile.detail.toolTip = info.caption
+                cell.tile.detail.toolTip = page == nil && !info.caption.isEmpty ? info.caption : displayCaption
             }
         }
         cell.metadataWork = details; metadataWork.addOperation(details)
-        guard !cell.hasThumbnail else { return }
+        guard !cell.hasThumbnail, Self.shouldGenerateThumbnail(for: file.name) else { return }
         let receive: (NSImage?) -> Void = { [weak self, weak cell] image in
             guard let self, let image else { return }
             let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -224,6 +251,13 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
             }
             cell.preview = operation; imageWork.addOperation(operation)
         } else { quickLook() }
+    }
+    static func shouldGenerateThumbnail(for name: String) -> Bool {
+        // Quick Look often renders an empty viewport for script-driven pages.
+        switch (name as NSString).pathExtension.lowercased() {
+        case "html", "htm", "xhtml": return false
+        default: return true
+        }
     }
     func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) { if let row = indexPaths.first?.item { onSelect?(row) } }
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {

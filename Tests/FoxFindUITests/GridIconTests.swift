@@ -6,6 +6,82 @@ import FoxFindCore
 @testable import FoxFindApp
 
 final class GridIconTests: XCTestCase {
+    func testGridKeepsWebPageIconsWithoutDisablingDocumentThumbnails() {
+        for page in ["canvas.html", "index.HTM", "index.xhtml"] {
+            XCTAssertFalse(AssetGridView.shouldGenerateThumbnail(for: page))
+        }
+        for name in ["canvas.html.png", "flyer.pdf", "book.docx"] {
+            XCTAssertTrue(AssetGridView.shouldGenerateThumbnail(for: name))
+        }
+    }
+    func testGridKeepsPreviewFilenameAndActionsSeparate() throws {
+        try fixture { root, store in
+            let item = file("项目展示-A very long canvas export 2026-12-31.html", root: root, store: store)
+            let grid = AssetGridView(frame: NSRect(x: 0, y: 0, width: 960, height: 518))
+            let window = NSWindow(contentRect: grid.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.contentView = grid
+            defer { window.close() }
+            grid.item = { _ in item }
+            var favorites = [String](), menus = [Int]()
+            grid.onFavorite = { favorites.append($0.path) }
+            grid.onMenu = { menus.append($0); return nil }
+            grid.reload(count: 1, selection: 0); grid.layoutSubtreeIfNeeded()
+            let tile = try XCTUnwrap(grid.collection.item(at: IndexPath(item: 0, section: 0))).view
+            let preview = try XCTUnwrap(tile.subviews.compactMap { $0 as? NSImageView }.first)
+            let star = try XCTUnwrap(tile.subviews.compactMap { $0 as? FavoriteStarButton }.first)
+            let actions = try XCTUnwrap(tile.subviews.compactMap { $0 as? ToolbarButton }.first)
+            let labels = tile.subviews.compactMap { $0 as? NSTextField }
+            let name = try XCTUnwrap(labels.first { $0.stringValue == item.name })
+            XCTAssertEqual(name.lineBreakMode, .byTruncatingMiddle)
+            let folder = try XCTUnwrap(labels.first { $0.stringValue == Presentation.abbreviate(path: item.parentPath, home: NSHomeDirectory()) })
+            XCTAssertEqual(folder.lineBreakMode, .byTruncatingHead)
+            XCTAssertEqual(folder.toolTip, item.parentPath)
+            XCTAssertEqual(tile.toolTip, item.path)
+            for width in [194, 224, 272] {
+                tile.setFrameSize(NSSize(width: width, height: 174)); tile.layoutSubtreeIfNeeded()
+                XCTAssertGreaterThanOrEqual(name.frame.width, CGFloat(width) - 28)
+                for button in [star, actions] as [NSButton] {
+                    XCTAssertTrue(tile.bounds.contains(button.frame))
+                    XCTAssertGreaterThanOrEqual(button.frame.width, 30)
+                    XCTAssertFalse(preview.frame.intersects(button.frame))
+                    XCTAssertFalse(labels.contains { $0.frame.intersects(button.frame) })
+                    let center = tile.convert(NSPoint(x: button.frame.midX, y: button.frame.midY), to: tile.superview)
+                    XCTAssertTrue(tile.hitTest(center) === button)
+                }
+                XCTAssertFalse(star.frame.intersects(actions.frame))
+            }
+            star.performClick(nil); actions.performClick(nil)
+            XCTAssertEqual(favorites, [item.path]); XCTAssertEqual(menus, [0])
+        }
+    }
+
+    func testMissingGridItemCannotActOnAnOldFile() throws {
+        try fixture { root, store in
+            let grid = AssetGridView(frame: NSRect(x: 0, y: 0, width: 960, height: 518))
+            let window = NSWindow(contentRect: grid.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.contentView = grid
+            defer { window.close() }
+            var item: ResultItem? = file("First.html", root: root, store: store)
+            grid.item = { _ in item }
+            grid.isFavorite = { _ in true }
+            var favorites: [String] = []
+            grid.onFavorite = { favorites.append($0.name) }
+            grid.reload(count: 1, selection: 0); grid.layoutSubtreeIfNeeded()
+            let cell = try XCTUnwrap(grid.collection.item(at: IndexPath(item: 0, section: 0)))
+            let star = try XCTUnwrap(cell.view.subviews.compactMap { $0 as? FavoriteStarButton }.first)
+            let more = try XCTUnwrap(cell.view.subviews.compactMap { $0 as? ToolbarButton }.first)
+            item = file("Second.html", root: root, store: store)
+            star.performClick(nil); XCTAssertTrue(favorites.isEmpty)
+            item = nil; grid.refreshVisibleItems()
+            XCTAssertFalse(star.isEnabled); XCTAssertFalse(more.isEnabled); XCTAssertFalse(star.isFavorite)
+            XCTAssertNil(cell.view.toolTip)
+            XCTAssertTrue(cell.view.subviews.compactMap { $0 as? NSTextField }.allSatisfy { $0.stringValue.isEmpty && $0.toolTip == nil })
+            item = file("Current.html", root: root, store: store); grid.refreshVisibleItems()
+            XCTAssertTrue(star.isEnabled); XCTAssertTrue(more.isEnabled)
+            star.performClick(nil); XCTAssertEqual(favorites, ["Current.html"])
+            cell.prepareForReuse(); XCTAssertFalse(star.isEnabled); XCTAssertNil(cell.view.toolTip)
+        }
+    }
     func testThumbnailDoesNotFollowLinkToImage() throws {
         try fixture { root, _ in
             let file = root.appendingPathComponent("file.png"), link = root.appendingPathComponent("link.png")
@@ -57,6 +133,8 @@ final class GridIconTests: XCTestCase {
                     XCTAssertTrue(wait { label.toolTip != "waiting" })
                 } else { XCTAssertTrue(label.stringValue.contains(L10n.text("source.offline"))) }
                 XCTAssertTrue(label.stringValue.contains(L10n.text("workspace.page", "201")), label.stringValue)
+                XCTAssertEqual(label.lineBreakMode, .byTruncatingHead)
+                XCTAssertTrue(label.toolTip?.contains(label.stringValue) == true)
             }
         }
     }
