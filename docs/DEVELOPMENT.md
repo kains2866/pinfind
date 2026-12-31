@@ -74,6 +74,11 @@ To check native controls in the linked Debug app, add `--settings-glass 0`,
 `60` or `100` to a settings snapshot. This briefly activates the settings window
 with synthetic wallpaper. Capture requires existing access and a key window.
 The command fails if the window loses focus. It accepts no index argument.
+Settings uses the AppKit preference toolbar with SF Symbols and localized labels.
+The full-size glass background extends behind it. The scroll view stays below the
+toolbar. Offscreen snapshots include the window frame and may show inactive controls.
+Use a live Debug snapshot to check selection, contrast and spacing in an active window.
+
 Use `--settings-page` with `general`, `index`, `scope`, `content`, `drives`, `chats` or
 `about`. `--settings-scroll` applies to the selected page. The shortcut example uses
 Option-Space without changing or registering a real shortcut. `FOX_PALETTE_CAPTURE`

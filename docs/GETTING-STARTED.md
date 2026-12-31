@@ -13,7 +13,7 @@ Open **Settings** at the bottom right or press **⌘,**. Choose **Light**, **Dar
 a solid background. Reduce Transparency and Increase Contrast take precedence.
 On a narrow window, the arrow beside the categories opens the full list.
 
-Use the tabs at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** opens the repository and releases for manual updates.
+Select an icon in the toolbar at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** opens the repository and releases for manual updates.
 
 ![General settings with an example Option-Space shortcut](assets/screenshots/settings-light-en.png)
 
