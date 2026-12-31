@@ -106,6 +106,33 @@ final class AppearanceLayoutTests: XCTestCase {
         model.select(.dark); XCTAssertEqual(app.appearance?.name, .darkAqua)
         model.select(.system); XCTAssertNil(app.appearance)
     }
+    func testLiveWindowTintSoftensTheDarkRimAndPreservesTheLightRim() throws {
+        _ = NSApplication.shared
+        let plate = TintPlate(radius: Theme.corner, finish: .window) { view in
+            let dark = Theme.dark(view)
+            return Theme.glassTint(dark: dark).withAlphaComponent(Theme.Surface.tintOpacity(dark: dark, strength: 1))
+        }
+        plate.frame = NSRect(x: 0, y: 0, width: 80, height: 80)
+        for mode in [NSAppearance.Name.darkAqua, .aqua] {
+            plate.appearance = NSAppearance(named: mode)
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 160, pixelsHigh: 160,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+            let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+            NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = context
+            context.cgContext.scaleBy(x: 2, y: 2)
+            context.cgContext.clear(plate.bounds)
+            plate.draw(plate.bounds)
+            let interior = try XCTUnwrap(bitmap.colorAt(x: 80, y: 80)).alphaComponent
+            XCTAssertEqual(interior, plate.color(plate).alphaComponent, accuracy: 0.005)
+            for (x, y) in [(80, 0), (80, 159), (0, 80), (159, 80)] {
+                let edge = try XCTUnwrap(bitmap.colorAt(x: x, y: y)).alphaComponent
+                XCTAssertEqual(edge, mode == .darkAqua ? interior : 0, accuracy: 0.005, "\(mode) at \(x),\(y)")
+            }
+            XCTAssertEqual(try XCTUnwrap(bitmap.colorAt(x: 0, y: 0)).alphaComponent, 0)
+        }
+    }
     func testStrongGlassPreservesSmallTextContrastAndSliderRange() throws {
         _ = NSApplication.shared
         for (mode, dark) in [(NSAppearance.Name.aqua, false), (.darkAqua, true)] {

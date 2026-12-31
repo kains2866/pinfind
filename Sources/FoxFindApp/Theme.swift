@@ -189,9 +189,9 @@ final class TintPlate: FlippedView {
         guard !bounds.isEmpty else { return }
         let fill = color(self)
         let liveWindow = finish == .window && fill.alphaComponent < 1
-        // Leave the refracting rim to the system. A second dark outline here
-        // flattens the highlight along the illuminated edge of the window.
-        let inset: CGFloat = liveWindow ? Theme.pixel(self) : 0
+        // Dark glass needs the same tint over the bright rim as over the interior.
+        // In light mode leave one physical pixel of the native highlight exposed.
+        let inset: CGFloat = liveWindow && !Theme.dark(self) ? Theme.pixel(self) : 0
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: radius - inset, yRadius: radius - inset)
         fill.setFill(); path.fill()
         if liveWindow { return }
