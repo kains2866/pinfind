@@ -11,7 +11,7 @@ for module in CFoxFind FoxFindCore; do
   ln -s "$PWD/Sources/$module" "$project/Sources/$module"
 done
 ln -s "$PWD/Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift" "$project/Tests/FoxFindCoreTests/"
-if [[ "${FOX_MERGE_BENCHMARK:-0}" == 1 ]]; then
+if [[ "${FOX_MERGE_BENCHMARK:-0}" == 1 || -n "${FOX_PANEL_FIXTURES:-}" ]]; then
   ln -s "$PWD/Sources/FoxFindApp" "$project/Sources/FoxFindApp"
   mkdir -p "$project/Tests/FoxFindUITests"
   ln -s "$PWD/Tests/FoxFindUITests/ResultMergeBenchmarkTests.swift" "$project/Tests/FoxFindUITests/"
@@ -25,7 +25,7 @@ let package = Package(name: "SearchBenchmark", platforms: [.macOS(.v14)], target
     .target(name: "FoxFindCore", dependencies: ["CFoxFind"]),
     .testTarget(name: "FoxFindCoreTests", dependencies: ["FoxFindCore", "CFoxFind"])
 ], swiftLanguageVersions: [.v5])
-if ProcessInfo.processInfo.environment["FOX_MERGE_BENCHMARK"] == "1" {
+if ProcessInfo.processInfo.environment["FOX_MERGE_BENCHMARK"] == "1" || ProcessInfo.processInfo.environment["FOX_PANEL_FIXTURES"]?.isEmpty == false {
     package.targets += [
         .target(name: "FoxFindApp", dependencies: ["FoxFindCore"], resources: [.copy("Resources/Icons"), .copy("Resources/Guide"), .copy("Resources/TopicIcons")], linkerSettings: [.linkedLibrary("sqlite3")]),
         .testTarget(name: "FoxFindUITests", dependencies: ["FoxFindApp", "FoxFindCore"])

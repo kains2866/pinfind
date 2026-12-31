@@ -1,9 +1,61 @@
 import XCTest
 import Darwin
+import AppKit
+import QuartzCore
 @testable import FoxFindCore
 @testable import FoxFindApp
 
 final class ResultMergeBenchmarkTests: XCTestCase {
+    func testSelectionInLargeSyntheticCatalog() throws {
+        guard let path = ProcessInfo.processInfo.environment["FOX_PANEL_FIXTURES"], path.hasPrefix("/") else {
+            throw XCTSkip("Requires the 20 disposable panel fixtures on an indexed volume")
+        }
+        let terms = (1...20).map { String(format: "Foxfixture3829lab%03d", $0) }
+        let targets = terms.map { path + "/" + $0 + ".txt" }
+        for target in targets { _ = try XCTUnwrap(LocalFileAccess.metadata(target)) }
+        let count = 4_600_000
+        func makeStore() -> IndexStore {
+            var buffer = ScanBuffer()
+            for i in 1...count {
+                let name: String
+                if i.isMultiple(of: count / terms.count) { name = terms[i / (count / terms.count) - 1] + ".txt" }
+                else if i.isMultiple(of: 10) { name = "项目报告-\(i).md" }
+                else { name = "project-report-\(i).txt" }
+                Array(name.utf8).withUnsafeBufferPointer {
+                    buffer.append(id: UInt32(i), parent: 0, size: 32, mtime: 1, flags: SiftFlag.userArea, depth: 1, kind: 3, name: $0)
+                }
+            }
+            let output = ScanOutput(buffers: [buffer], count: count + 1, homeIndex: .max, elapsed: 0, finishedAt: 0)
+            return IndexStore(scan: output, config: IndexConfig(rootPath: path))
+        }
+        let store = makeStore()
+        store.write { store.buildHash() }
+        let suite = "FoxPanelBenchmark-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        _ = NSApplication.shared
+        let panel = SearchPanel(snapshot: true, preferences: defaults), c = panel.searchController
+        c.additionalSources = { [SearchSource(id: "fixture", displayName: "Fixture", isOnline: true, store: store)] }
+        defer { panel.close() }
+        panel.makeKeyAndOrderFront(nil); c.panelWillShow()
+        var samples: [Double] = []
+        for (term, target) in zip(terms, targets) {
+            let start = CACurrentMediaTime()
+            c.searchField.text = term; c.searchField.onChange?()
+            while c.results.result?.query.raw != term || c.results.selectedItem?.path != target {
+                guard CACurrentMediaTime() - start < 5 else { return XCTFail("Selection timed out for \(term)") }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+            }
+            XCTAssertEqual(c.results.result?.count, 1)
+            c.view.layoutSubtreeIfNeeded(); c.view.displayIfNeeded(); CATransaction.flush()
+            XCTAssertTrue(c.makeFileActions().contains { $0.id == "open" && $0.enabled })
+            samples.append((CACurrentMediaTime() - start) * 1000)
+            c.searchField.text = ""; c.searchField.onChange?()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        let times = samples.sorted()
+        print("FOX_PANEL entries=\(count) allocated_bytes=\(store.allocatedBytes) median_ms=\((times[9] + times[10])/2) p95_ms=\(times[18]) samples_ms=\(samples)")
+    }
     private func catalog(_ id: String) -> SearchSource {
         var buffer = ScanBuffer()
         for i in 1...100_001 {

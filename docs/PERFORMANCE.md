@@ -1,5 +1,41 @@
 # Performance / 性能实测
 
+## Native file selection with 4.6 million synthetic entries · 2026-12-31
+
+The [Release panel benchmark](../Tests/FoxFindUITests/ResultMergeBenchmarkTests.swift)
+uses a flat in-memory catalog with 20 real fixture paths spaced 230,000 rows apart.
+The other rows are synthetic report names, approximately 10% Chinese. No personal
+index is loaded. Use a new disposable directory on a Spotlight-indexed volume.
+
+```sh
+fixtures=$(mktemp -d "$PWD/../assets/fox-panel.XXXXXX")
+for n in {1..20}; do printf 'Local search acceptance sample.\n' > "$fixtures/$(printf 'Foxfixture3829lab%03d.txt' "$n")"; done
+FOX_PANEL_FIXTURES="$fixtures" bash scripts/benchmark-search.sh
+```
+
+On one Apple silicon Mac, all 20 queries selected the expected file. The catalog
+arrays and lookup table reserved 281,283,851 bytes. That figure excludes AppKit,
+temporary allocations and the rest of the process. The timer starts before setting
+the full query and calling the panel's change handler. It includes a 5 ms polling
+loop, path and count checks, layout, display, layer flush and checking that Open
+is enabled. Results are cleared for 100 ms between queries. The first selection
+took 60.90 ms. Across all 20, the median was 20.93 ms and P95 was 26.12 ms.
+
+In a separate run on macOS 27.0.1, `mdfind` returned exactly the 20 fixture paths
+before the system Spotlight window was opened with Command-Space. An external
+Accessibility client set each full basename without its extension, clearing the
+field for 100 ms between queries. It looked for the exact filename including
+`.txt` in a result cell, ignoring inline completion. It then checked selection,
+an enabled field and the `AXConfirm` action. All 20 matched. Median and P95 were
+932.66 and 950.94 ms to the matching cell, 933.76 and 951.17 ms to the selection
+check. The first selection took 551.99 ms. Neither test opened the file.
+
+The panel benchmark does not automate Spotlight. System search includes its own
+catalog, ranking, polling over process boundaries and any input delays. The Fox
+Find measurement runs inside an isolated snapshot panel. These different workloads
+cannot establish a speed ratio or the time from a physical keypress to a displayed
+frame. Neither measures recall on a real disk.
+
 ## Live filename results and filesystem bursts · 2026-12-31
 
 Run these Debug workloads separately on an idle Mac. They use disposable directories
