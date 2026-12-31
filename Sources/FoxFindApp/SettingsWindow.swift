@@ -575,11 +575,11 @@ private struct GuidedSettingsContent: View {
 final class SettingsWindow: NSWindow {
     func insetWindowButtons() {
         guard let close = standardWindowButton(.closeButton) else { return }
-        NotificationCenter.default.addObserver(self, selector: #selector(windowButtonsDidMove),
+        NotificationCenter.default.addObserver(self, selector: #selector(windowButtonsDidMove(_:)),
             name: NSView.frameDidChangeNotification, object: close)
         alignWindowButtons()
     }
-    @objc private func windowButtonsDidMove() {
+    @objc private func windowButtonsDidMove(_ notification: Notification) {
         // AppKit lays out the buttons one at a time when the title changes.
         DispatchQueue.main.async { [weak self] in self?.alignWindowButtons() }
     }
