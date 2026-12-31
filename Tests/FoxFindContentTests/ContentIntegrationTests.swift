@@ -61,6 +61,41 @@ final class ContentIntegrationTests: XCTestCase {
         while hits("foreground-priority-739", source: source).isEmpty && Date() < until { pump(0.05) }
         XCTAssertEqual(hits("foreground-priority-739", source: source).count, 1, "Paused work must resume after interaction settles")
     }
+    func testFilenameSearchInterruptsActiveExtractionAndContentRecovers() throws {
+        guard ProcessInfo.processInfo.environment["FOX_LIVE_SEARCH"] == "1" else { throw XCTSkip("Opt-in panel and extraction workload") }
+        let count = 120, query = "report-119", text = String(repeating: "季度会议记录\n", count: 128) + "fixtureproof739"
+        for i in 0..<count { _ = try write("report-\(i).txt", text) }
+        let src = try source(), target = root.appendingPathComponent(query + ".txt")
+        let panel = SearchPanel(snapshot: true, preferences: defaults), controller = panel.searchController
+        defer { engine.onResultsChange = nil; controller.panelWillHide(); panel.close() }
+        controller.additionalSources = { [src] }
+        controller.supplementaryProvider = ContentSearch(database: db, settings: settings, engine: engine)
+        panel.makeKeyAndOrderFront(nil); controller.panelWillShow()
+        var started: TimeInterval?, partialCount = 0
+        engine.onResultsChange = { [weak self] in
+            guard let self, started == nil, self.settings.running, self.settings.indexed > 0 else { return }
+            partialCount = (try? self.db.statistics().indexed) ?? 0
+            started = ProcessInfo.processInfo.systemUptime
+            controller.searchField.text = query; controller.searchField.onChange?()
+        }
+        engine.updateSources([src])
+        let deadline = Date().addingTimeInterval(5)
+        while started == nil && Date() < deadline { pump(0.005) }
+        let start = try XCTUnwrap(started, "Extraction never published its first file")
+        XCTAssertTrue((1..<count).contains(partialCount))
+        while controller.results.selectedItem?.path != target.path && ProcessInfo.processInfo.systemUptime - start < 5 { pump(0.005) }
+        XCTAssertEqual(controller.results.selectedItem?.path, target.path)
+        XCTAssertEqual(controller.results.result?.count, 1)
+        controller.view.layoutSubtreeIfNeeded(); controller.view.displayIfNeeded(); CATransaction.flush()
+        let elapsed = (ProcessInfo.processInfo.systemUptime - start) * 1000
+        XCTAssertTrue(controller.makeFileActions().contains { $0.id == "open" && $0.enabled })
+        let until = Date().addingTimeInterval(25)
+        while engine.hasScheduledOrRunningPass && Date() < until { pump(0.05) }
+        XCTAssertFalse(engine.hasScheduledOrRunningPass)
+        XCTAssertEqual(settings.indexed, count, settings.error)
+        XCTAssertEqual(hits("fixtureproof739", source: src).count, count)
+        print("FOX_CONTENT_LIVE indexed_at_input=\(partialCount) actionable_ms=\(elapsed) indexed_after=\(settings.indexed)")
+    }
     func testUnchangedSourceNotificationsSkipWorkUntilVersionChanges() throws {
         _ = try write("report.md", "预算")
         let src = try source()
