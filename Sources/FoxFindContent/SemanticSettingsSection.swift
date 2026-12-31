@@ -1,4 +1,5 @@
 import SwiftUI
+import FoxFindApp
 
 struct SemanticSettingsSection: View {
     @ObservedObject var model: ContentSettings
@@ -8,9 +9,11 @@ struct SemanticSettingsSection: View {
     @State private var confirmClear = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(model.text("本地语义搜索 · 实验功能", "Local semantic search · Experimental"),isOn:$model.semanticEnabled)
-            Text(model.text("用一句话描述图片或文档；在「… 更多操作」直接选择参考图找相似。只搜索你添加的内容文件夹，不会自动搜索全盘内容；文件和查询均不上传。", "Describe images or documents, or choose a reference image directly from More (…). Searches only your selected content folders; files and queries stay on this Mac."))
-                .font(.footnote).foregroundStyle(.secondary)
+            Divider()
+            Toggle(isOn: $model.semanticEnabled) {
+                SettingsOptionLabel(model.text("本地语义搜索 · 实验功能", "Local semantic search · Experimental"), symbol: "sparkle.magnifyingglass",
+                    note: model.text("用描述查找图片或文档，或从「更多操作」选择参考图找相似。仅搜索所选文件夹，文件和查询均不上传。", "Describe images or documents, or choose a reference image in More (…). Searches only selected folders. Files and queries stay on this Mac."))
+            }
             if model.folders.isEmpty {
                 Text(model.text("尚未添加内容文件夹，所以描述搜索和相似图片暂时没有结果。", "No content folders have been added, so description and similar-image searches have nothing to search."))
                     .font(.footnote)
@@ -47,12 +50,14 @@ struct SemanticSettingsSection: View {
                         Button(model.text("重建", "Rebuild"),action:rebuild)
                     }
             }
-            Text(model.text("PDF 只有在搜索结果标出「可能相关 · 第 N 页」时，才可打开对应页。选中该结果 →「…」→「查看第 N 页的相关内容」，或按 ⌘⇧Y。普通 PDF 结果的 ⌘⇧Y 用于查看识别文字。", "Only a PDF result labeled Possibly related · Page N has a semantic match page. Select it, then More (…) → View Related Content, or press ⌘⇧Y. For other PDFs, ⌘⇧Y shows extracted text."))
-                .font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup(model.text("匹配页码与索引限制", "Page matches and indexing limits")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(model.text("PDF 结果标出「可能相关 · 第 N 页」时，可从「更多操作」查看对应页，或按 ⌘⇧Y。其他 PDF 结果按 ⌘⇧Y 查看识别文字。", "For a PDF labeled Possibly related · Page N, choose View Related Content in More (…) or press ⌘⇧Y to open that page. For other PDFs, ⌘⇧Y shows extracted text."))
+                    Text(model.text("输入时让出资源，节能或温度较高时暂缓。暂停内容索引也会暂停语义索引。PDF 分页续建，最多 5000 页。其他文档沿用文字提取上限。相似结果不代表精确匹配。", "Yields while typing and waits during Low Power Mode or thermal pressure. Pausing content indexing also pauses semantic indexing. PDFs resume by page, up to 5,000 pages. Other documents keep the text extraction limits above. Similarity is not an exact match."))
+                }.font(.footnote).foregroundStyle(.secondary).padding(.top, 4).fixedSize(horizontal: false, vertical: true)
+            }.font(.system(size: 12))
             if !models.error.isEmpty { Text(models.error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
             if !model.semanticError.isEmpty { Text(model.semanticError).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-            Text(model.text("输入时让出资源；节能或温度较高时暂缓。暂停内容索引也会暂停语义索引。PDF 分页续建，最多 5000 页；其他文档沿用文字提取上限。相似结果不代表精确匹配。", "Yields while typing; waits during Low Power Mode or thermal pressure. Pause Content Indexing also pauses semantics. PDFs resume by page, up to 5000 pages; other documents keep the extraction limits above. Similarity is not an exact match."))
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }

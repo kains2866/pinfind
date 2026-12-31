@@ -11,15 +11,28 @@ enum Theme {
         }
     }
     enum Surface {
-        static let windowRadius: CGFloat = 22, sectionRadius: CGFloat = 14, controlRadius: CGFloat = 10
+        static let windowRadius: CGFloat = 26, sectionRadius: CGFloat = 18, controlRadius: CGFloat = 12
         static let stroke: CGFloat = 0.5
-        static let section = NSColor.labelColor.withAlphaComponent(0.05)
+        static let section = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            // A charcoal overlay lifts near-black areas while keeping bright wallpaper
+            // behind the group from washing out the smaller explanatory text.
+            return dark ? NSColor(srgbRed: 0.23, green: 0.23, blue: 0.23, alpha: 0.38)
+                        : NSColor.white.withAlphaComponent(0.38)
+        }
         static let border = NSColor.labelColor.withAlphaComponent(0.13)
         static let divider = NSColor.labelColor.withAlphaComponent(0.09)
-        static let rowRadius = controlRadius
+        static let rowRadius: CGFloat = 14
+        static let thumb = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return dark ? NSColor(srgbRed: 0.10, green: 0.18, blue: 0.32, alpha: 0.53)
+                        : NSColor(srgbRed: 0.88, green: 0.94, blue: 1, alpha: 0.80)
+        }
         static func tintOpacity(dark: Bool, strength: Double) -> CGFloat {
-            // Keep some neutral backing even over a bright or saturated desktop.
-            1 - CGFloat(strength) * (dark ? 0.78 : 0.68)
+            // Clear glass transmits considerably more light than regular glass.
+            // Ease into the upper range so the default already picks up the desktop.
+            let amount = CGFloat(strength)
+            return 1 - amount * (1.5 - 0.5 * amount) * (dark ? 0.4 : 0.51)
         }
         static var opaque: Bool {
             let workspace = NSWorkspace.shared
@@ -33,7 +46,7 @@ enum Theme {
         static let muted = neutral(0.32, 0.72)
         static let icon = neutral(0.22, 0.82)
         // System tertiary labels become nearly invisible over bright desktop colors.
-        static let glassDetail = neutral(0.24, 0.84)
+        static let glassDetail = neutral(0.15, 0.91)
     }
     enum Control {
         static let horizontalInset: CGFloat = 16, height: CGFloat = 36, footerHeight: CGFloat = 38
@@ -117,14 +130,13 @@ enum Theme {
     static let rowHeight: CGFloat = 50
     static var accent: NSColor { AppearancePreferences.shared.accent }
     static func glassTint(dark: Bool) -> NSColor {
-        // Explicit sRGB keeps the approved charcoal value stable across color spaces.
-        let level: CGFloat = dark ? 0.115 : 0.95
+        let level: CGFloat = dark ? 0.09 : 0.97
         return NSColor(srgbRed: level, green: level, blue: level, alpha: 1)
     }
     private static let matchInk = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.67, green: 0.85, blue: 1, alpha: 1)
-            : NSColor(srgbRed: 0.01, green: 0.26, blue: 0.56, alpha: 1)
+            ? NSColor(srgbRed: 0.77, green: 0.92, blue: 1, alpha: 1)
+            : NSColor(srgbRed: 0, green: 0.18, blue: 0.42, alpha: 1)
     }
     static func accentText(_ view: NSView) -> NSColor { matchInk }
     static func dark(_ view: NSView) -> Bool {
@@ -141,7 +153,7 @@ enum Theme {
             ?? NSImage(size: NSSize(width: size, height: size))
         return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size, weight: weight)) ?? image
     }
-    static let filterCorner = Surface.controlRadius
+    static let filterCorner: CGFloat = 14
     static func label(_ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSTextField {
         let label = NSTextField(labelWithString: "")
         label.font = .systemFont(ofSize: size, weight: weight)
@@ -175,13 +187,19 @@ final class TintPlate: FlippedView {
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
         guard !bounds.isEmpty else { return }
-        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
-        color(self).setFill(); path.fill()
+        let fill = color(self)
+        let liveWindow = finish == .window && fill.alphaComponent < 1
+        // Leave the refracting rim to the system. A second dark outline here
+        // flattens the highlight along the illuminated edge of the window.
+        let inset: CGFloat = liveWindow ? Theme.pixel(self) : 0
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: radius - inset, yRadius: radius - inset)
+        fill.setFill(); path.fill()
+        if liveWindow { return }
         guard finish != .flat, bounds.width > 1, bounds.height > 1 else { return }
         // Keep highlights on the shared backing plates. Scrolling never creates a blur per cell.
         let dark = Theme.dark(self), contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        if !contrast {
-            let glow: CGFloat = finish == .control ? 0.105 : finish == .window ? 0.05 : 0.038
+        if !contrast, finish != .window {
+            let glow: CGFloat = finish == .control ? (dark ? 0.06 : 0.16) : 0.038
             NSGradient(starting: .white.withAlphaComponent(dark ? glow : glow * 2),
                        ending: .white.withAlphaComponent(0))?.draw(in: path, angle: 90)
         }
@@ -192,8 +210,8 @@ final class TintPlate: FlippedView {
             NSColor.labelColor.withAlphaComponent(0.65).setFill(); path.fill()
         } else {
             let strength: CGFloat = finish == .selection ? 0.55 : 1
-            let edge: NSColor = dark ? .white : .black
-            let stops: [CGFloat] = dark ? [0.36, 0.12, 0.055, 0.22] : [0.14, 0.065, 0.09, 0.18]
+            let edge: NSColor = dark || finish == .control ? .white : .black
+            let stops: [CGFloat] = finish == .control ? [0.58, 0.13, 0.06, 0.4] : dark ? [0.36, 0.12, 0.055, 0.22] : [0.14, 0.065, 0.09, 0.18]
             NSGradient(colors: stops.map { edge.withAlphaComponent($0 * strength) })?.draw(in: path, angle: 65)
         }
     }

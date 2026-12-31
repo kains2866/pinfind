@@ -4,6 +4,24 @@ import XCTest
 @testable import FoxFindApp
 
 final class SettingsAppearanceTests: XCTestCase {
+    func testSettingsSnapshotUsesOnlyItsInjectedPreferences() throws {
+        let suite = "FoxFindSettings-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = SettingsModel(snapshot: true, languageDefaults: defaults, preferences: defaults)
+        model.setPinyin(false)
+        XCTAssertEqual(defaults.object(forKey: "pinyinEnabled") as? Bool, false)
+        model.setLogin(true)
+        XCTAssertFalse(model.launchAtLogin)
+        let priorLanguage = L10n.snapshotChinese
+        defer { L10n.snapshotChinese = priorLanguage }
+        for chinese in [true, false] {
+            L10n.snapshotChinese = chinese
+            let preview = SettingsModel(snapshot: true, languageDefaults: defaults, preferences: defaults)
+            XCTAssertEqual(preview.language, chinese ? .chinese : .english)
+        }
+    }
+
     func testAppearanceRowsLeaveRoomForContentSearchInBothLanguages() throws {
         _ = NSApplication.shared
         let suite = "FoxFindSettingsAppearance-" + UUID().uuidString
@@ -20,7 +38,7 @@ final class SettingsAppearanceTests: XCTestCase {
                 preferences.select(mode)
                 preferences.setStrength(mode == .dark ? 1 : 0)
                 let host = NSHostingView(rootView: AppearanceSettingsView(model: preferences)
-                    .buttonStyle(SettingsButtonStyle()).tint(Color(nsColor: Theme.accent))
+                    .settingsButtons()
                     .frame(width: 540 - 2 * Theme.Space.page).fixedSize(horizontal: false, vertical: true))
                 host.appearance = mode.appearance
                 host.layoutSubtreeIfNeeded()

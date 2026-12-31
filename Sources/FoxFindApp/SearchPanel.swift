@@ -13,7 +13,14 @@ private final class WindowGlass: NSGlassEffectView {
 struct PanelBackground: NSViewRepresentable {
     var snapshot = false
     var preferences = AppearancePreferences.shared
-    func makeNSView(context: Context) -> PanelSurface { PanelSurface(snapshot: snapshot, preferences: preferences) }
+    var withinWindow = false
+    func makeNSView(context: Context) -> PanelSurface {
+        let surface = PanelSurface(snapshot: snapshot, preferences: preferences)
+        if withinWindow {
+            for case let blur as NSVisualEffectView in surface.subviews { blur.blendingMode = .withinWindow }
+        }
+        return surface
+    }
     func updateNSView(_ nsView: PanelSurface, context: Context) {}
 }
 
@@ -51,7 +58,7 @@ final class PanelSurface: FlippedView {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             let glass = WindowGlass(frame: .zero)
-            glass.style = .regular; glass.cornerRadius = Theme.corner
+            glass.style = .clear; glass.cornerRadius = Theme.corner
             return glass
         }
         #endif

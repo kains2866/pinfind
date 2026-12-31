@@ -8,12 +8,11 @@ struct ExternalDriveSettings: View {
     private func text(_ key: String, _ argument: String = "") -> String { L10n.text(key, argument) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(text("drivesEnabled"), isOn: Binding(get: { catalog.enabled }, set: catalog.setEnabled))
-                .accessibilityIdentifier("external-drives.enabled")
-            Text(text("drivesDescription")).font(.footnote).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Toggle(isOn: Binding(get: { catalog.enabled }, set: catalog.setEnabled)) {
+                SettingsOptionLabel(text("drivesEnabled"), symbol: "externaldrive", note: text("drivesDescription"))
+            }.accessibilityIdentifier("external-drives.enabled")
             if catalog.ready && catalog.rows.isEmpty {
-                Text(text("drivesEmpty")).font(.footnote).foregroundStyle(.secondary)
+                Text(text("drivesEmpty")).font(.footnote).foregroundStyle(.secondary).padding(.leading, 30)
             }
             ForEach(catalog.rows) { row in
                 HStack(spacing: 10) {

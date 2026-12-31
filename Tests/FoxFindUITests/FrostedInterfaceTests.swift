@@ -23,6 +23,7 @@ final class FrostedInterfaceTests: XCTestCase {
                 if let backing = glass.first {
                     XCTAssertEqual(backing.frame, panel.bounds)
                     XCTAssertEqual(backing.cornerRadius, Theme.corner)
+                    XCTAssertEqual(backing.style, .clear)
                     XCTAssertNil(backing.hitTest(NSPoint(x: 40, y: 40)))
                 }
                 continue
@@ -30,6 +31,37 @@ final class FrostedInterfaceTests: XCTestCase {
             #endif
             XCTAssertEqual(legacy.count, reduced ? 0 : 1)
         }
+    }
+
+    func testSearchControlsUseMovingHighlightsWithoutChangingButtonTargets() throws {
+        let bar = SearchToolsBar(frame: NSRect(x: 0, y: 0, width: 360, height: 40))
+        let window = NSPanel(contentRect: bar.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = bar; window.orderFront(nil)
+        defer { window.close() }
+        bar.layoutSubtreeIfNeeded()
+        let thumb = try XCTUnwrap(bar.subviews.compactMap { $0 as? TintPlate }.first { $0.finish == .control })
+        let frames = [bar.list.frame, bar.grid.frame]
+        bar.list.onPress = { [weak bar] in bar?.gridMode = false }
+        bar.grid.onPress = { [weak bar] in bar?.gridMode = true }
+        for grid in [false, true, false, true] {
+            let target = grid ? bar.grid : bar.list
+            let changed = grid != bar.gridMode
+            target.performClick(nil)
+            bar.layoutSubtreeIfNeeded()
+            XCTAssertEqual(bar.gridMode, grid)
+            if Theme.Motion.reduced { XCTAssertNil(thumb.layer?.animation(forKey: "position")) }
+            else if changed { XCTAssertNotNil(thumb.layer?.animation(forKey: "position")) }
+            XCTAssertEqual([bar.list.frame, bar.grid.frame], frames)
+            XCTAssertEqual(thumb.frame.midX, target.frame.midX)
+            XCTAssertEqual(thumb.frame.midY, target.frame.midY)
+            XCTAssertTrue(target.frame.contains(thumb.frame))
+            XCTAssertTrue(bar.hitTest(NSPoint(x: thumb.frame.midX, y: thumb.frame.midY)) === target)
+        }
+        let filters = FilterBar(frame: NSRect(x: 0, y: 0, width: 600, height: 40))
+        filters.select(8); filters.layoutSubtreeIfNeeded()
+        let category = try XCTUnwrap(filters.subviews.compactMap { $0 as? TintPlate }.first { $0.finish == .control })
+        XCTAssertEqual(category.radius, category.frame.height / 2)
+        XCTAssertEqual(category.frame, filters.subviews.compactMap { $0 as? ChromeButton }.first { $0.active }?.frame)
     }
 
     func testBorderlessSearchAndFooterSettingsKeepSeparateHitTargets() throws {

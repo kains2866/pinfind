@@ -110,10 +110,10 @@ final class ToolbarButton: ChromeButton {
         let selectedInk = grouped ? NSColor.labelColor : Theme.accentText(self)
         let ink: NSColor = active ? selectedInk : (hovered ? .labelColor : Theme.Ink.glassDetail)
         let pressed = isEnabled && (menuExpanded || cell?.isHighlighted == true)
-        if active && selection != .underline || (isEnabled && hovered) || pressed {
+        if (active && selection == .tint) || (isEnabled && hovered) || pressed {
             let alpha: CGFloat = pressed ? (active ? 0.24 : 0.15) : active ? (hovered ? 0.18 : 0.13) : 0.065
             (active ? selectedInk : NSColor.labelColor).withAlphaComponent(alpha).setFill()
-            let radius = grouped ? Theme.Surface.controlRadius - 2 : Theme.Surface.controlRadius
+            let radius = grouped ? Theme.Surface.controlRadius : Theme.filterCorner
             let rect = bounds.insetBy(dx: grouped ? 2 : 1, dy: grouped ? 4 : 2)
             NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
         }
@@ -152,7 +152,8 @@ final class SearchToolsBar: FlippedView {
             needsLayout = true
         }
     }
-    private let viewModePlate = TintPlate(radius: Theme.Surface.controlRadius, finish: .selection) { _ in NSColor.labelColor.withAlphaComponent(0.055) }
+    private let viewModePlate = TintPlate(radius: Theme.filterCorner) { _ in NSColor.labelColor.withAlphaComponent(0.09) }
+    private let viewModeThumb = TintPlate(radius: Theme.Surface.controlRadius, finish: .control) { _ in Theme.Surface.thumb }
     private let iconWidth: CGFloat = 32, gap: CGFloat = 2, rightInset: CGFloat = 14
     var preferredWidth: CGFloat {
         // Six icons, with no gap between the two view-mode segments.
@@ -164,10 +165,14 @@ final class SearchToolsBar: FlippedView {
     var folder: String? { didSet { localize() } }
     var contextFolder: String? { didSet { if oldValue != contextFolder { localize() } } }
     var refinement = AssetRefinement() { didSet { localize() } }
-    var gridMode = false { didSet { refreshColors() } }
+    var gridMode = false { didSet {
+        guard gridMode != oldValue else { return }
+        refreshColors()
+        placeThumb(animated: window?.isVisible == true && !Theme.Motion.reduced)
+    } }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        addSubview(viewModePlate)
+        addSubview(viewModePlate); addSubview(viewModeThumb)
         for button in [scope, refine, match, list, grid, more] {
             button.iconOnly = true; addSubview(button)
         }
@@ -219,5 +224,13 @@ final class SearchToolsBar: FlippedView {
             x += width + (button === list ? 0 : gap)
         }
         viewModePlate.frame = list.frame.union(grid.frame).insetBy(dx: 0, dy: 2)
+        placeThumb(animated: false)
+    }
+    private func placeThumb(animated: Bool) {
+        let frame = (gridMode ? grid : list).frame
+        guard !frame.isEmpty else { return }
+        let rect = frame.insetBy(dx: 2, dy: 4)
+        guard rect != viewModeThumb.frame else { return }
+        Theme.Motion.frame(viewModeThumb, to: rect, using: animated ? Theme.Motion.chip : nil)
     }
 }

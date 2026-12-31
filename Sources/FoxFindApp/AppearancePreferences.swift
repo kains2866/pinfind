@@ -86,7 +86,7 @@ struct AppearanceSettingsView: View {
         let value = opaque ? reason : model.strength.formatted(.percent.precision(.fractionLength(0)))
         SettingsGroup(rows: true) {
             HStack {
-                Text(appearance).accessibilityHidden(true)
+                SettingsOptionLabel(appearance, symbol: "circle.lefthalf.filled").accessibilityHidden(true)
                 Spacer()
                 Picker(appearance, selection: Binding(get: { model.mode }, set: { mode in
                     // AppKit can deliver the segment action during a SwiftUI update.
@@ -97,12 +97,12 @@ struct AppearanceSettingsView: View {
                         Text(mode.name).tag(mode)
                     }
                 }
-                .labelsHidden().pickerStyle(.segmented).frame(width: 244, height: 28)
+                .labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(width: 244, height: 32)
                 .accessibilityIdentifier("settings.appearance")
             }
             .frame(minHeight: 48)
             HStack {
-                Text(strength).accessibilityHidden(true)
+                SettingsOptionLabel(strength, symbol: "drop.halffull").accessibilityHidden(true)
                 Spacer()
                 HStack(spacing: Theme.Space.small) {
                     GlassStrengthSlider(model: model, label: strength, value: value, disabled: opaque)
@@ -112,7 +112,7 @@ struct AppearanceSettingsView: View {
                 }
                 .frame(width: 244, height: 28)
             }
-            .frame(minHeight: 48).overlay(alignment: .top) { Divider() }
+            .frame(minHeight: 48).overlay(alignment: .top) { Divider().padding(.leading, 30) }
         }
     }
 }
@@ -129,6 +129,7 @@ private struct GlassStrengthSlider: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> Control {
         let control = Control(frame: .zero)
+        control.controlSize = .large
         control.minValue = 0; control.maxValue = 100; control.isContinuous = true
         control.target = control; control.action = #selector(Control.changed)
         control.setAccessibilityIdentifier("settings.glassStrength")

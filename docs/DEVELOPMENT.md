@@ -70,6 +70,17 @@ Set each variable to a separate output directory. Debug settings snapshots use a
 fictional folder and never open the user's content databases. For content previews
 use an isolated `LOCALFIND_TEST_PROFILE` with an explicit synthetic `--db`.
 
+To check native controls in the linked Debug app, add `--settings-glass 0`,
+`60` or `100` to a settings snapshot. This briefly activates the settings window
+with synthetic wallpaper. Capture requires existing access and a key window.
+The command fails if the window loses focus. It accepts no index argument.
+
+```sh
+bash scripts/build-app.sh --debug
+"build/debug/Fox Find.app/Contents/MacOS/FoxFind" --snapshot "$PWD/build/settings.png" \
+  --state settings --appearance light --language zh --settings-glass 100
+```
+
 ## Modules
 
 | Directory | Responsibility |

@@ -95,13 +95,50 @@ final class AppearanceLayoutTests: XCTestCase {
         XCTAssertTrue(effect.isHidden)
         model.setStrength(1)
         XCTAssertEqual(effect.isHidden, Theme.Surface.opaque)
-        if !Theme.Surface.opaque { XCTAssertLessThan(tint.color(tint).alphaComponent, 0.6) }
+        if !Theme.Surface.opaque {
+            XCTAssertEqual(tint.color(tint).alphaComponent, Theme.Surface.tintOpacity(dark: Theme.dark(tint), strength: 1), accuracy: 0.001)
+        }
         let app = NSApplication.shared, original = app.appearance
         defer { app.appearance = original }
         model.apply(to: app)
         XCTAssertEqual(app.appearance?.name, .aqua)
         model.select(.dark); XCTAssertEqual(app.appearance?.name, .darkAqua)
         model.select(.system); XCTAssertNil(app.appearance)
+    }
+    func testStrongGlassPreservesSmallTextContrastAndSliderRange() throws {
+        _ = NSApplication.shared
+        for (mode, dark) in [(NSAppearance.Name.aqua, false), (.darkAqua, true)] {
+            let appearance = try XCTUnwrap(NSAppearance(named: mode))
+            let values = (0...100).map { Theme.Surface.tintOpacity(dark: dark, strength: Double($0) / 100) }
+            XCTAssertEqual(values[0], 1)
+            XCTAssertTrue(zip(values, values.dropFirst()).allSatisfy { $0 > $1 })
+            // Extremes sampled through clear glass over white and black backgrounds.
+            let level: CGFloat = dark ? 0.74 : 0.26
+            let underlay = NSColor(srgbRed: level, green: level, blue: level, alpha: 1)
+            let surface = try XCTUnwrap(underlay.blended(withFraction: values[100], of: Theme.glassTint(dark: dark)))
+            let bar = FilterBar(frame: NSRect(x: 0, y: 0, width: 600, height: 40))
+            bar.appearance = appearance; bar.layoutSubtreeIfNeeded()
+            let plate = try XCTUnwrap(bar.subviews.compactMap { $0 as? TintPlate }.first { $0.finish == .control })
+            let image = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(plate.bounds.width), pixelsHigh: Int(plate.bounds.height),
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: image))
+            appearance.performAsCurrentDrawingAppearance {
+                for ink in [Theme.Ink.glassDetail, Theme.accentText(NSView())] {
+                    XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(ink, surface), 4.5, "\(mode)")
+                }
+                NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+                NSGraphicsContext.current = context
+                surface.setFill(); plate.bounds.fill()
+                Theme.Surface.section.setFill(); plate.bounds.fill(using: .sourceOver)
+                guard let group = image.colorAt(x: 2, y: 2) else { return XCTFail("Missing section background") }
+                XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(Theme.Ink.secondary, group), 4.5, "Settings notes in \(mode)")
+                surface.setFill(); plate.bounds.fill(); plate.draw(plate.bounds)
+                for y in 5...23 {
+                    guard let background = image.colorAt(x: Int(plate.bounds.midX), y: y) else { return XCTFail("Missing plate sample") }
+                    XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(Theme.accentText(plate), background), 4.5, "\(mode) at \(y)")
+                }
+            }
+        }
     }
     func testPrimaryButtonTextMeetsMinimumContrastDuringPointerInteraction() throws {
         for fraction in [0.0, 0.06, 0.08] {

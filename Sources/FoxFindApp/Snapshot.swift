@@ -10,7 +10,7 @@ enum SnapshotError: Error, CustomStringConvertible {
 #if DEBUG
 enum Snapshot {
     static func run(_ arguments: [String], appExtension: ApplicationExtension? = nil, externalDrives: ExternalDriveCatalog = ExternalDriveCatalog()) throws {
-        let allowed = Set(["--snapshot", "--state", "--query", "--filter", "--sort", "--select", "--appearance", "--db", "--settings-scroll", "--language", "--coverage", "--update-notes", "--update-scroll", "--mode", "--scope", "--favorite-row", "--grid", "--media", "--tag", "--apps", "--shortcuts", "--guide", "--guide-content", "--inline-preview", "--scroll"])
+        let allowed = Set(["--snapshot", "--state", "--query", "--filter", "--sort", "--select", "--appearance", "--db", "--settings-scroll", "--settings-glass", "--language", "--coverage", "--update-notes", "--update-scroll", "--mode", "--scope", "--favorite-row", "--grid", "--media", "--tag", "--apps", "--shortcuts", "--guide", "--guide-content", "--inline-preview", "--scroll"])
         var values: [String: String] = [:], i = 0, granted = false
         while i < arguments.count {
             if arguments[i] == "--granted" { granted = true; i += 1; continue }
@@ -25,6 +25,12 @@ enum Snapshot {
         defer { L10n.snapshotChinese = nil }
         appExtension?.languageDidChange(chinese: L10n.chinese)
         let state = values["--state"] ?? "results"
+        let showSettings = values["--settings-glass"] != nil
+        if showSettings {
+            guard state == "settings", values["--db"] == nil, CGPreflightScreenCaptureAccess() else {
+                throw SnapshotError.failed("Live settings require a synthetic settings snapshot and existing capture access")
+            }
+        }
         guard ["conversations", "conversation-actions", "conversation-preview", "guide", "results", "idle", "recent", "empty", "indexing", "welcome", "toast", "settings", "content-preview", "actions", "menu", "no-access", "diagnostic", "syntax", "update-available", "update-downloading", "update-failed", "update-latest"].contains(state) else { throw SnapshotError.failed("Invalid state: \(state)") }
         let appearance = values["--appearance"] ?? "light"
         guard ["light", "dark"].contains(appearance) else { throw SnapshotError.failed("Invalid appearance: \(appearance)") }
@@ -50,7 +56,8 @@ enum Snapshot {
             }
         }
         let app = NSApplication.shared
-        app.setActivationPolicy(.prohibited)
+        app.setActivationPolicy(showSettings ? .accessory : .prohibited)
+        if showSettings { app.finishLaunching() }
         if state == "menu" {
             app.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             let delegate = AppDelegate(appExtension: appExtension, externalDrives: externalDrives)
@@ -141,12 +148,21 @@ enum Snapshot {
             let suite = "FoxFind.settings.snapshot." + UUID().uuidString
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
-            let model = SettingsModel(snapshotStore: store, snapshot: true, preferences: defaults)
+            let model = SettingsModel(snapshotStore: store, snapshot: true, languageDefaults: defaults, preferences: defaults)
             model.appearancePreferences.select(appearance == "dark" ? .dark : .light)
+            if let value = values["--settings-glass"] {
+                guard let percent = Int(value), (0...100).contains(percent) else { throw SnapshotError.failed("Invalid glass percentage") }
+                model.appearancePreferences.setStrength(Double(percent) / 100)
+                model.appearancePreferences.apply(to: app)
+                model.previewGlass = true
+            }
             if values["--coverage"] == "sample" { model.expandedCoverage = ["noAccess", "scope"] }
             let controller = SettingsWindowController(model: model, appExtension: appExtension, externalDrives: externalDrives, guide: guide)
             guard let window = controller.window, let view = window.contentView else { throw SnapshotError.failed("Cannot create settings view") }
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+            if showSettings {
+                window.center(); app.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+            }
             view.layoutSubtreeIfNeeded()
             // SwiftUI commits its initial layout on the run loop, without showing a window.
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
@@ -164,7 +180,17 @@ enum Snapshot {
                     view.layoutSubtreeIfNeeded()
                 }
             }
-            try write(view: view, appearance: window.appearance, output: output)
+            if showSettings {
+                defer { window.orderOut(nil) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { app.stopModal() }
+                app.runModal(for: window)
+                guard window.isKeyWindow, app.isActive, window.windowNumber > 0 else { throw SnapshotError.failed("Settings window is inactive (key=\(window.isKeyWindow), active=\(app.isActive))") }
+                let capture = Process()
+                capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), output]
+                try capture.run(); capture.waitUntilExit()
+                guard capture.terminationStatus == 0 else { throw SnapshotError.failed("Cannot capture settings window") }
+            } else { try write(view: view, appearance: window.appearance, output: output) }
             return
         }
         let snapshotSuite = "app.localfind.snapshot." + UUID().uuidString

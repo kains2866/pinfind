@@ -194,26 +194,23 @@ private struct ContentSettingsView: View {
         }
     }
 
-    private func option(_ title: String, isOn: Binding<Bool>, note: String? = nil, divider: Bool = true) -> some View {
+    private func option(_ title: String, symbol: String, isOn: Binding<Bool>, note: String? = nil, divider: Bool = true) -> some View {
         Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                if let note { Text(note).font(.system(size: 12)).foregroundStyle(.secondary) }
-            }
+            SettingsOptionLabel(title, symbol: symbol, note: note)
         }
         .padding(.vertical, 6).frame(minHeight: note == nil ? 48 : 64)
-        .overlay(alignment: .top) { if divider { Divider() } }
+        .overlay(alignment: .top) { if divider { Divider().padding(.leading, 30) } }
     }
 
     private var options: some View {
         SettingsGroup(model.text("内容搜索", "Content Search"), rows: true) {
-            option(model.text("启用内容搜索", "Enable content search"), isOn: $model.enabled,
-                   note: model.text("后台识别所选文件夹中的图片和文档，文件和索引都留在这台 Mac。", "Fox Find indexes images and documents in the folders you choose. Files and indexes stay on this Mac."), divider: false)
-            option(model.text("识别图片文字 / 扫描版 PDF", "Recognize image text and scanned PDFs"), isOn: $model.images)
-            option(model.text("识别图片场景和物体", "Recognize image scenes and objects"), isOn: $model.labels,
-                   note: model.text("场景标签以英文为主，常见类别附中文词。", "Most labels are in English. Common labels also appear in Chinese."))
-            option(model.text("搜索文档内容", "Search document contents"), isOn: $model.documents,
-                   note: model.text("PDF、Office、iWork、OpenDocument、RTF、TXT、Markdown 和代码", "PDF, Office, iWork, OpenDocument, RTF, TXT, Markdown and code"))
+            option(model.text("启用内容搜索", "Enable content search"), symbol: "doc.text.magnifyingglass", isOn: $model.enabled,
+                   note: model.text("仅索引所选文件夹，文件和索引都保存在这台 Mac 上。", "Only selected folders are indexed. Files and indexes stay on this Mac."), divider: false)
+            option(model.text("识别图片和扫描版 PDF 中的文字", "Recognize text in images and scanned PDFs"), symbol: "text.viewfinder", isOn: $model.images)
+            option(model.text("识别图片中的场景和物体", "Recognize scenes and objects"), symbol: "photo", isOn: $model.labels,
+                   note: model.text("标签以英文为主，常见类别也支持中文。", "Most labels are in English. Common labels also appear in Chinese."))
+            option(model.text("搜索文档内容", "Search document contents"), symbol: "doc.text", isOn: $model.documents,
+                   note: model.text("支持 PDF、Office、iWork、Markdown、代码等。", "Includes PDF, Office, iWork, Markdown and source code."))
                 .help("PDF · Office · Pages/Numbers/Keynote · ODT/ODS/ODP · RTF · TXT/Markdown/Code")
         }
     }
@@ -230,7 +227,7 @@ private struct ContentSettingsView: View {
         SettingsGroup(rows: true) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    Text(model.text("内容索引文件夹", "Content folders"))
+                    Text(model.text("内容索引文件夹", "Content folders")).fontWeight(.medium)
                     Spacer()
                     Menu(model.text("常用文件夹", "Common Folders")) {
                         ForEach(["Desktop", "Documents", "Downloads", "Pictures"], id: \.self) { name in
@@ -240,8 +237,10 @@ private struct ContentSettingsView: View {
                             }
                         }
                     }
-                    .fixedSize().frame(minHeight: 28)
-                    Button(model.text("添加文件夹…", "Add Folder…"), action: chooseFolder)
+                    .menuStyle(.button).fixedSize().frame(minHeight: 28)
+                    Button(action: chooseFolder) {
+                        Label(model.text("添加文件夹…", "Add Folder…"), systemImage: "plus")
+                    }
                 }
                 .frame(minHeight: 52)
                 if model.folders.isEmpty {
@@ -305,9 +304,11 @@ private struct ContentSettingsView: View {
             Text(model.text("每个文件最多 64 MB、200 万字。PDF 最多 5000 页，其中最多 20 页使用 OCR。跳过未下载的云端文件和已排除的位置。", "Up to 64 MB and 2 million characters per file. PDFs allow 5,000 pages, including up to 20 OCR pages. Undownloaded cloud files and excluded locations are skipped."))
                 .font(.caption).foregroundStyle(.secondary)
             SemanticSettingsSection(model: model, models: semanticModels, rebuild: rebuildSemantic, chooseFolder: chooseFolder)
-            Toggle(model.text("拔出磁盘后保留目录搜索", "Search saved catalogs after disconnecting drives"), isOn: $model.offline)
-            Text(model.text("磁盘连接时先建立目录；内容需包含在所选文件夹中。离线结果会标明磁盘，重新连接后可打开。", "First index the drive while connected. Content must be inside selected folders. Offline results identify their drive; reconnect to open files."))
-                .font(.footnote).foregroundStyle(.secondary)
+            Divider()
+            Toggle(isOn: $model.offline) {
+                SettingsOptionLabel(model.text("拔出磁盘后保留目录搜索", "Search saved catalogs after disconnecting drives"), symbol: "externaldrive.badge.checkmark",
+                    note: model.text("连接时先建立目录，正文仅索引所选文件夹。离线结果会标明磁盘，重新连接后可打开。", "Index the drive while connected. Content search covers selected folders. Offline results show the drive name. Reconnect to open files."))
+            }
         }
         .sheet(isPresented: $showIssues) {
             VStack(alignment: .leading, spacing: 12) {

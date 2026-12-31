@@ -6,9 +6,7 @@ final class FilterBar: FlippedView, NSMenuDelegate {
     private static let sortKeys: [SortKey] = [.relevance, .name, .modified, .size]
     private var buttons: [ChromeButton] = []
     private var buttonWidths: [CGFloat] = []
-    private let capsule = TintPlate(radius: Theme.filterCorner, finish: .selection) { view in
-        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.25 : 0.13)
-    }
+    private let capsule = TintPlate(radius: Theme.filterCorner, finish: .control) { _ in Theme.Surface.thumb }
     private var animateSelection = false
     let conversationsButton = ChromeButton("", style: .filter, size: 13, weight: .medium)
     private(set) var aiSelected = false

@@ -12,6 +12,9 @@ final class SettingsModel: ObservableObject {
     private let languageDefaults: UserDefaults
     private var coverageExplanation: CoverageExplanation?
     let snapshot: Bool
+    #if DEBUG
+    var previewGlass = false
+    #endif
     private let preferences: UserDefaults
     @Published var loginError: String?
     @Published var previewWithSpace: Bool
@@ -53,7 +56,9 @@ final class SettingsModel: ObservableObject {
         appearancePreferences = preferences === UserDefaults.standard && !snapshot ? .shared : AppearancePreferences(defaults: preferences)
         self.preferences = preferences
         self.languageDefaults = languageDefaults
-        self.language = L10n.language
+        if snapshot, let chinese = L10n.snapshotChinese {
+            self.language = chinese ? .chinese : .english
+        } else { self.language = L10n.language }
         launchAtLogin = snapshot ? false : SMAppService.mainApp.status == .enabled
         let defaults = preferences
         if !snapshot { SettingsPreferences.register(in: defaults) }
@@ -139,6 +144,7 @@ final class SettingsModel: ObservableObject {
         }
     }
     func setLogin(_ enabled: Bool) {
+        guard !snapshot else { return }
         do {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
@@ -155,7 +161,7 @@ final class SettingsModel: ObservableObject {
         excludedExtensionsText = SettingsPreferences.setExcludedExtensions(excludedExtensionsText, in: preferences)
     }
     func setPinyin(_ enabled: Bool) {
-        pinyinEnabled = enabled; UserDefaults.standard.set(enabled, forKey: "pinyinEnabled")
+        pinyinEnabled = enabled; preferences.set(enabled, forKey: "pinyinEnabled")
         onPinyinChange?()
     }
     func setLanguage(_ value: AppLanguage) { L10n.setLanguage(value, in: languageDefaults) }
@@ -182,7 +188,7 @@ final class SettingsModel: ObservableObject {
     func removeFolder(_ path: String) { setExcluded(excludedPaths.filter { $0 != path }) }
     private func setExcluded(_ paths: [String]) {
         guard paths != excludedPaths else { return }
-        excludedPaths = paths; UserDefaults.standard.set(paths, forKey: "userExcludedPaths")
+        excludedPaths = paths; preferences.set(paths, forKey: "userExcludedPaths")
         onConfigChange?(); onContentChange?()
     }
     func rebuild() { manager?.rescan(); rebuilding = manager != nil }
@@ -214,8 +220,8 @@ final class SettingsModel: ObservableObject {
         }
         if registerHotKey?(code, mask) == true {
             keyCode = code; modifiers = mask
-            UserDefaults.standard.set(Int(code), forKey: "hotKeyCode")
-            UserDefaults.standard.set(Int(mask), forKey: "hotKeyModifiers")
+            preferences.set(Int(code), forKey: "hotKeyCode")
+            preferences.set(Int(mask), forKey: "hotKeyModifiers")
             shortcutError = nil
         } else {
             _ = registerHotKey?(keyCode, modifiers)
@@ -243,7 +249,7 @@ private struct LanguagePicker: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model) }
     func makeNSView(context: Context) -> NSPopUpButton {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
-        button.controlSize = .small; button.font = .systemFont(ofSize: 12.5)
+        button.controlSize = .regular; button.font = .systemFont(ofSize: 13)
         button.target = context.coordinator; button.action = #selector(Coordinator.selected(_:))
         button.setAccessibilityIdentifier("settings.language")
         return button
@@ -304,33 +310,33 @@ private struct SettingsForm: View {
             SettingsGroup(L10n.text("settings.general")) {
                 if let onReplayGuide { Button(L10n.text("guide.menu"), action: onReplayGuide) }
                 HStack {
-                    Text(L10n.text("settings.language")); Spacer()
-                    LanguagePicker(model: model).frame(width: 140, height: 28)
+                    SettingsOptionLabel(L10n.text("settings.language"), symbol: "globe"); Spacer()
+                    LanguagePicker(model: model).frame(width: 156, height: 28)
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Toggle(L10n.text("settings.login"), isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin))
+                    Toggle(isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)) {
+                        SettingsOptionLabel(L10n.text("settings.login"), symbol: "power")
+                    }
                     if let error = model.loginError { hint(error).foregroundStyle(.red) }
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(L10n.text("settings.shortcut")); Spacer()
+                        SettingsOptionLabel(L10n.text("settings.shortcut"), symbol: "keyboard"); Spacer()
                         ShortcutRecorder(model: model).frame(width: 120, height: 28)
                     }
                     if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    Toggle(L10n.text("settings.pinyin"), isOn: Binding(get: { model.pinyinEnabled }, set: model.setPinyin))
-                    hint(L10n.text("settings.pinyinHint"))
+                Toggle(isOn: Binding(get: { model.pinyinEnabled }, set: model.setPinyin)) {
+                    SettingsOptionLabel(L10n.text("settings.pinyin"), symbol: "character.phonetic", note: L10n.text("settings.pinyinHint"))
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    Toggle(L10n.text("settings.previewSpace"), isOn: Binding(get: { model.previewWithSpace }, set: model.setPreviewWithSpace))
-                    hint(L10n.text("settings.previewSpaceHint"))
+                Toggle(isOn: Binding(get: { model.previewWithSpace }, set: model.setPreviewWithSpace)) {
+                    SettingsOptionLabel(L10n.text("settings.previewSpace"), symbol: "eye", note: L10n.text("settings.previewSpaceHint"))
                 }
             }
             SettingsGroup(L10n.text("settings.index")) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(L10n.text("settings.indexed")); Spacer()
+                        SettingsOptionLabel(L10n.text("settings.indexed"), symbol: "doc.on.doc"); Spacer()
                         Text(L10n.text("settings.items", Presentation.countText(model.indexedCount)))
                     }
                     if let date = model.scanDate {
@@ -363,7 +369,7 @@ private struct SettingsForm: View {
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {
-                        Text(L10n.text("settings.permission")); Spacer()
+                        SettingsOptionLabel(L10n.text("settings.permission"), symbol: "lock.shield"); Spacer()
                         Circle().fill(Color(nsColor: model.granted ? .systemGreen : .systemOrange)).frame(width: 8, height: 8)
                         Text(L10n.text(model.granted ? "settings.granted" : "settings.notGranted"))
                     }
@@ -373,10 +379,10 @@ private struct SettingsForm: View {
                     .disabled(model.rebuilding || model.manager == nil)
             }
             SettingsGroup {
-                scopeRow("dependency", key: "indexDependencyDirs", enabled: model.indexDependencyDirs)
-                scopeRow("packages", key: "indexPackageContents", enabled: model.indexPackageContents)
-                scopeRow("library", key: "indexUserLibrary", enabled: model.indexUserLibrary)
-                scopeRow("system", key: "indexSystemDirs", enabled: model.indexSystemDirs)
+                scopeRow("dependency", symbol: "chevron.left.forwardslash.chevron.right", key: "indexDependencyDirs", enabled: model.indexDependencyDirs)
+                scopeRow("packages", symbol: "shippingbox", key: "indexPackageContents", enabled: model.indexPackageContents)
+                scopeRow("library", symbol: "books.vertical", key: "indexUserLibrary", enabled: model.indexUserLibrary)
+                scopeRow("system", symbol: "gearshape", key: "indexSystemDirs", enabled: model.indexSystemDirs)
             } header: { Text(L10n.text("settings.scope")) }
               footer: { hint(L10n.text("settings.scopeHint")) }
             SettingsGroup(L10n.text("drivesTitle")) {
@@ -404,8 +410,8 @@ private struct SettingsForm: View {
           .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 24)
           .background(SettingsScrollStyling())
         }
-        .scrollContentBackground(.hidden).toggleStyle(SettingsToggleStyle()).buttonStyle(SettingsButtonStyle())
-        .tint(Color(nsColor: Theme.accent)).frame(width: 540)
+        .scrollContentBackground(.hidden).toggleStyle(SettingsToggleStyle()).settingsButtons()
+        .frame(width: 540)
 
     }
     private func coverageBinding(_ key: String) -> Binding<Bool> {
@@ -427,10 +433,9 @@ private struct SettingsForm: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func scopeRow(_ name: String, key: String, enabled: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Toggle(L10n.text("settings.scope." + name), isOn: Binding(get: { enabled }, set: { model.setScope(key, $0) }))
-            hint(L10n.text("settings.scope." + name + "Hint"))
+    private func scopeRow(_ name: String, symbol: String, key: String, enabled: Bool) -> some View {
+        Toggle(isOn: Binding(get: { enabled }, set: { model.setScope(key, $0) })) {
+            SettingsOptionLabel(L10n.text("settings.scope." + name), symbol: symbol, note: L10n.text("settings.scope." + name + "Hint"))
         }
     }
     private func hint(_ text: String) -> some View { Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -501,6 +506,17 @@ private struct GuidedSettingsContent: View {
 }
 
 final class SettingsWindow: NSWindow {
+    #if DEBUG
+    override func sendEvent(_ event: NSEvent) {
+        if settingsModel?.previewGlass == true {
+            switch event.type {
+            case .appKitDefined, .applicationDefined, .systemDefined: break
+            default: return
+            }
+        }
+        super.sendEvent(event)
+    }
+    #endif
     weak var guide: GuideModel?
     override func keyDown(with event: NSEvent) {
         if dismissGuide(with: event) { return }
