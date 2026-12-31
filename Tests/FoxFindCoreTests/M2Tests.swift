@@ -217,6 +217,23 @@ final class M2Tests: XCTestCase {
         }
         invariants(try XCTUnwrap(manager.store))
     }
+    func testWatcherKeepsConfiguredTemporaryRootSpelling() throws {
+        try skipIfCI("Requires native FSEvents delivery through a macOS system alias.")
+        let f = try Fixture()
+        guard f.root.path.hasPrefix("/private/var/") else { throw XCTSkip("Requires a temporary root under /private/var") }
+        var config = f.config
+        config.rootPath = String(f.root.path.dropFirst("/private".count))
+        let manager = IndexManager(config: config, dbURL: f.db, settingsDefaults: nil)
+        manager.start(); defer { manager.stop() }
+        XCTAssertTrue(eventually { manager.state == .ready })
+        let store = try XCTUnwrap(manager.store)
+        XCTAssertTrue(store.read { store.containsPath(config.rootPath + "/docs/readme.md") })
+        try f.move("docs/readme.md", "docs/renamed.md")
+        let matched = eventually { store.read {
+            store.containsPath(config.rootPath + "/docs/renamed.md") && !store.containsPath(config.rootPath + "/docs/readme.md")
+        } }
+        XCTAssertTrue(matched, "Event batch received: \(manager.lastSummary != nil)")
+    }
     func testT29OfflineReplay() throws {
         try skipIfCI("Offline FSEvents replay depends on host event timing.")
         let f = try Fixture(), first = IndexManager(config: f.config, dbURL: f.db)

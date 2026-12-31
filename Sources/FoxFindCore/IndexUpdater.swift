@@ -79,6 +79,7 @@ public final class IndexUpdater {
     private var coverage = CoverageStats()
     private let config: IndexConfig
     private let devices: Set<dev_t>
+    private let privateRoot: String?
     internal var onPhase3: (() -> Void)?
     internal var onReconcilePass: (() -> Void)?
     internal var onMergeChunk: (() -> Void)?
@@ -86,6 +87,13 @@ public final class IndexUpdater {
     // Only the path-normalization phase owns Strings; merge loops use byte spans.
     public init(config: IndexConfig) {
         self.config = config
+        // Foundation can shorten /private/var to /var. FSEvents delivers the
+        // physical spelling. Only translate aliases that resolve to this root.
+        if config.rootPath != "/", let resolved = realpath(config.rootPath, nil) {
+            defer { free(resolved) }
+            let physical = String(cString: resolved)
+            privateRoot = physical == "/private" + config.rootPath ? physical : nil
+        } else { privateRoot = nil }
         var s = stat(), d = Set<dev_t>()
         if stat(config.rootPath, &s) == 0 { d.insert(s.st_dev) }
         if config.rootPath == "/" && stat("/System/Volumes/Data", &s) == 0 { d.insert(s.st_dev) }
@@ -126,6 +134,8 @@ public final class IndexUpdater {
             var path = change.path
             if config.rootPath == "/" && (path == "/System/Volumes/Data" || path.hasPrefix("/System/Volumes/Data/")) {
                 path.removeFirst("/System/Volumes/Data".count); if path.isEmpty { path = "/" }
+            } else if let privateRoot, path == privateRoot || path.hasPrefix(privateRoot + "/") {
+                path.removeFirst("/private".count)
             }
             while path.count > 1 && path.last == "/" { path.removeLast() }
             if path.utf8.contains(where: { $0 >= 128 }) { path = path.precomposedStringWithCanonicalMapping }
