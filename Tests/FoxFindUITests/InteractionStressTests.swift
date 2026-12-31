@@ -105,11 +105,22 @@ final class InteractionStressTests: XCTestCase {
         XCTAssertLessThan(report("rename_actionable", refreshed), 1000)
         c.panelWillHide(); panel.orderOut(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let requested = ProcessInfo.processInfo.environment["FOX_LIVE_IDLE_SECONDS"] ?? "3"
+        let duration = try XCTUnwrap(Int(requested).flatMap { (1...259_200).contains($0) ? $0 : nil }, "Expected 1 second to 72 hours")
+        manager.saveNow()
+        let diskBytes = try XCTUnwrap(db.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         let idleStart = CACurrentMediaTime(), initialCPU = clock(), initialMemory = footprint()
-        RunLoop.main.run(until: Date().addingTimeInterval(3))
-        let idleSeconds = CACurrentMediaTime() - idleStart
-        let cpu = Double(clock() - initialCPU) / Double(CLOCKS_PER_SEC) / idleSeconds * 100
-        print("FOX_LIVE hidden_seconds=\(idleSeconds) cpu_percent=\(cpu) footprint_before=\(initialMemory) footprint_after=\(footprint())")
+        var peakMemory = initialMemory
+        repeat {
+            let remaining = Double(duration) - (CACurrentMediaTime() - idleStart)
+            RunLoop.main.run(until: Date().addingTimeInterval(min(30, remaining)))
+            let elapsed = CACurrentMediaTime() - idleStart, memory = footprint()
+            peakMemory = max(peakMemory, memory)
+            let cpu = Double(clock() - initialCPU) / Double(CLOCKS_PER_SEC) / elapsed * 100
+            print("FOX_LIVE hidden_seconds=\(elapsed) cpu_percent=\(cpu) footprint_before=\(initialMemory) footprint_after=\(memory) sampled_peak=\(peakMemory) index_disk_bytes=\(diskBytes)")
+            XCTAssertFalse(panel.isVisible)
+            XCTAssertEqual(manager.state, .ready)
+        } while CACurrentMediaTime() - idleStart < Double(duration)
         let next = root.appendingPathComponent("live-target-reopened.txt")
         try fm.moveItem(at: live, to: next)
         guard wait({ manager.store.map { s in s.read { s.resolve(path: next.path) != nil } } == true }) else { return XCTFail("Hidden catalog stopped updating") }
