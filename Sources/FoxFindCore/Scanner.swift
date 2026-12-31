@@ -139,6 +139,16 @@ public final class Scanner {
         condition.unlock()
         let start = CFAbsoluteTimeGetCurrent()
         if config.rootPath == "/" { coverage.refreshVolumes() }
+        // Opening a provider-managed placeholder may request its contents. The
+        // root has no parent enumeration to tell us its flags, so inspect it first.
+        var metadata = stat()
+        guard lstat(config.rootPath, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFDIR else { return nil }
+        if metadata.st_flags & config.datalessMask != 0 {
+            let path = Array(config.rootPath.utf8)
+            if !excluded(path) { path.withUnsafeBufferPointer { record(.cloud, $0) } }
+            return ScanOutput(buffers: [ScanBuffer()], count: 1, homeIndex: .max,
+                              elapsed: CFAbsoluteTimeGetCurrent() - start, finishedAt: UInt64(Date().timeIntervalSince1970), coverage: coverage)
+        }
         let rootFD = config.rootPath.withCString { open($0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
         guard rootFD >= 0 else { return nil }
         var rootStat = stat()
@@ -185,6 +195,10 @@ public final class Scanner {
                         defer { release(handle) }
                         var opened = stat()
                         guard handle.use({ fstat($0, &opened) }) == 0, opened.st_mode & S_IFMT == S_IFDIR, UInt64(opened.st_ino) == task.fileid, Int32(opened.st_dev) == task.dev, allowedDevices.contains(Int32(opened.st_dev)) else { condition.lock(); active -= 1; condition.broadcast(); condition.unlock(); continue }
+                        if opened.st_flags & config.datalessMask != 0 {
+                            task.path.dropLast().withContiguousStorageIfAvailable { record(.cloud, $0) }
+                            condition.lock(); active -= 1; condition.broadcast(); condition.unlock(); continue
+                        }
                         let filterFiles = task.path.withUnsafeBufferPointer { config.filtersFiles(inDirectory: UnsafeBufferPointer(start: $0.baseAddress, count: $0.count - 1)) }
                         let isHome = task.path.dropLast().elementsEqual(homeBytes)
                         let inherited = task.name.withUnsafeBufferPointer { n in task.grandparentName.withUnsafeBufferPointer { p in Classifier.inheritedForChildren(dirFlags: task.id == 0 ? SiftFlag.dir : task.inherited, dirName: n, dirDepth: task.depth, parentName: p, isHome: isHome) } }
@@ -262,7 +276,7 @@ public final class Scanner {
                                 item.withName { local.append(id: id, parent: item.parent, size: size, mtime: UInt32(clamping: item.mtime), flags: f, depth: item.depth, kind: k, name: $0) }
                                 if let path = item.path {
                                     if path.dropLast().elementsEqual(homeBytes) { condition.lock(); home = id; condition.unlock() }
-                                    if item.bsdFlags & UInt32(SF_DATALESS) != 0 { path.dropLast().withContiguousStorageIfAvailable { record(.cloud, $0) } }
+                                    if item.bsdFlags & config.datalessMask != 0 { path.dropLast().withContiguousStorageIfAvailable { record(.cloud, $0) } }
                                     else if !config.indexPackageContents && f & SiftFlag.package != 0 { path.dropLast().withContiguousStorageIfAvailable { record(.packages, $0) } }
                                     else { children.append(DirTask(path: path, name: item.withName(Array.init), parentName: task.name, grandparentName: task.parentName, fileid: item.fileid, dev: item.dev, id: id, depth: item.depth, inherited: f)) }
                                 }

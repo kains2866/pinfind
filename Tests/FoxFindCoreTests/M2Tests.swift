@@ -221,6 +221,38 @@ final class M2Tests: XCTestCase {
             XCTAssertEqual(metadata.scannedDirs, 0)
         }
     }
+    func testCloudDirectoriesAreRecordedBeforeOpeningDuringScanAndReconciliation() throws {
+        let f = try Fixture()
+        // A normal APFS fixture cannot set the kernel-managed SF_DATALESS bit.
+        // Exercise the same directory traversal with a writable metadata bit.
+        f.config.datalessMask |= UInt32(UF_HIDDEN)
+        let folder = f.root.path + "/src/deep"
+        let store = try f.scan(), updater = IndexUpdater(config: f.config)
+        XCTAssertEqual(chflags(folder, UInt32(UF_HIDDEN)), 0)
+        var opened = [String]()
+        updater.onSubtreeDirectoryOpen = { opened.append(String(decoding: $0, as: UTF8.self)) }
+        let reconcile = UInt32(kFSEventStreamEventFlagMustScanSubDirs)
+        for target in ["src", "src/deep"] {
+            opened.removeAll()
+            _ = updater.apply(f.changes([target], flags: reconcile), to: store)
+            XCTAssertFalse(opened.contains(folder))
+            XCTAssertTrue(store.containsPath(folder))
+            XCTAssertFalse(store.containsPath(folder + "/leaf.txt"))
+            XCTAssertTrue(store.containsPath(f.root.path + "/src/a.swift"))
+            XCTAssertEqual(store.coverage[.cloud].examples, [folder])
+            try equalToScan(store, f)
+        }
+        var config = f.config; config.rootPath = folder
+        let scanner = Scanner(config: config, threads: 1)
+        scanner.installDirectoryOpenHook { _ in XCTFail("A cloud-only root must stay closed") }
+        let output = try XCTUnwrap(scanner.run())
+        XCTAssertEqual(output.count, 1)
+        XCTAssertEqual(output.coverage[.cloud].examples, [folder])
+        XCTAssertEqual(chflags(folder, 0), 0)
+        _ = updater.apply(f.changes(["src/deep"], flags: reconcile), to: store)
+        XCTAssertTrue(store.containsPath(folder + "/leaf.txt"))
+        try equalToScan(store, f)
+    }
     func testFileReplacedByExcludedDirectory() throws {
         let f = try Fixture(); f.config.indexDependencyDirs = false
         try f.file("node_modules")

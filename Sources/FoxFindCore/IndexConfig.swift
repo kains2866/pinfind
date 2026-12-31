@@ -2,6 +2,8 @@ import Foundation
 import CFoxFind
 
 public struct IndexConfig {
+    // A disposable volume can emulate cloud directories with an additional BSD flag.
+    internal var datalessMask = UInt32(SF_DATALESS)
     // Scans and file events use NFC. Match that representation at configuration
     // boundaries, before byte-based prefix checks and exclusion lookups.
     public var rootPath: String { didSet { rootPath = ExcludedFolders.normalizedPath(rootPath) } }

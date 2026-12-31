@@ -381,6 +381,19 @@ public final class IndexUpdater {
         var expected = stat()
         guard root.withCString({ lstat($0, &expected) }) == 0, expected.st_mode & S_IFMT == S_IFDIR,
               devices.contains(expected.st_dev), path.withUnsafeBufferPointer({ allowed($0) }) else { return nil }
+        let tree = Subtree()
+        func appendRoot(_ info: stat) {
+            let attrs = EntryAttrs(type: 1, bsdFlags: info.st_flags, size: UInt64(max(0, info.st_size)), mtime: Int64(info.st_mtimespec.tv_sec))
+            let name = root == config.rootPath ? [] : Array(path.suffix(from: (path.lastIndex(of: 47) ?? -1)+1))
+            name.withUnsafeBufferPointer { tree.append(parent: 0, name: $0, attrs: attrs) }
+        }
+        if expected.st_flags & config.datalessMask != 0 {
+            // Keep the directory searchable and reconcile stale descendants
+            // without asking the provider to enumerate an evicted directory.
+            path.withUnsafeBufferPointer { coverage.record(.cloud, path: $0) }
+            appendRoot(expected)
+            return tree
+        }
         if let hook = onSubtreeDirectoryOpen { path.withUnsafeBufferPointer(hook) }
         guard !isCancelled else { return nil }
         let rootFD = root.withCString { open($0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
@@ -390,10 +403,7 @@ public final class IndexUpdater {
         guard rootHandle.use({ fstat($0, &opened) }) == 0, opened.st_mode & S_IFMT == S_IFDIR,
               opened.st_ino == expected.st_ino, opened.st_dev == expected.st_dev,
               devices.contains(opened.st_dev) else { release(rootHandle); return nil }
-        let rootAttrs = EntryAttrs(type: 1, bsdFlags: opened.st_flags, size: UInt64(max(0, opened.st_size)), mtime: Int64(opened.st_mtimespec.tv_sec))
-        let tree = Subtree()
-        let rootName = root == config.rootPath ? [] : Array(path.suffix(from: (path.lastIndex(of: 47) ?? -1)+1))
-        rootName.withUnsafeBufferPointer { tree.append(parent: 0, name: $0, attrs: rootAttrs) }
+        appendRoot(opened)
         let scratchSize = 256 * 1024
         let scratch = UnsafeMutableRawPointer.allocate(byteCount: scratchSize, alignment: 8)
         let entries = UnsafeMutablePointer<foxfind_dirent>.allocate(capacity: scratchSize / 32)
@@ -401,7 +411,7 @@ public final class IndexUpdater {
         func descend(_ parent: Int, handle: DirectoryDescriptor) {
             defer { release(handle) }
             if isCancelled { return }
-            if tree.bsdFlags[parent] & UInt32(SF_DATALESS) != 0 { path.withUnsafeBufferPointer { coverage.record(.cloud, path: $0) }; return }
+            if tree.bsdFlags[parent] & config.datalessMask != 0 { path.withUnsafeBufferPointer { coverage.record(.cloud, path: $0) }; return }
             if !config.indexPackageContents {
                 let isPackage = path.withUnsafeBufferPointer { bytes in
                     let start = (bytes.lastIndex(of: 47) ?? -1) + 1
@@ -452,6 +462,11 @@ public final class IndexUpdater {
                 let length = path.count
                 if path.last != 47 { path.append(47) }
                 path.append(contentsOf: tree.name(child))
+                defer { path.removeLast(path.count-length) }
+                if tree.bsdFlags[child] & config.datalessMask != 0 {
+                    path.withUnsafeBufferPointer { coverage.record(.cloud, path: $0) }
+                    continue
+                }
                 if let hook = onSubtreeDirectoryOpen { path.withUnsafeBufferPointer(hook) }
                 if isCancelled { return }
                 let childFD = withUnsafeTemporaryAllocation(of: CChar.self, capacity: path.count + 1) { cpath in
@@ -463,10 +478,10 @@ public final class IndexUpdater {
                     guard let childHandle = register(childFD) else { return }
                     var openedChild = stat()
                     if childHandle.use({ fstat($0, &openedChild) }) == 0 && openedChild.st_mode & S_IFMT == S_IFDIR && UInt64(openedChild.st_ino) == tree.fileid[child] && openedChild.st_dev == tree.dev[child] && devices.contains(openedChild.st_dev) {
+                        tree.bsdFlags[child] = openedChild.st_flags
                         descend(child, handle: childHandle)
                     } else { release(childHandle) }
                 } else if errno == EPERM || errno == EACCES { path.withUnsafeBufferPointer { coverage.record(.noAccess, path: $0) } }
-                path.removeLast(path.count-length)
             }
         }
         descend(0, handle: rootHandle); return isCancelled ? nil : tree
