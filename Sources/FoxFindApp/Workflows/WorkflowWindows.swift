@@ -67,27 +67,26 @@ final class WorkflowLayout: FlippedView {
 
 class WorkflowWindow: NSWindowController, NSWindowDelegate {
     let body = WorkflowLayout()
-    let heading = Theme.label(13, .semibold, .labelColor)
-    let status = Theme.label(11, .regular, .secondaryLabelColor)
-    let pageTitle = Theme.label(23, .semibold, .labelColor)
-    let subtitle = Theme.label(12, .regular, .secondaryLabelColor)
+    let heading = Theme.label(13, .semibold, Theme.Ink.primary)
+    let status = Theme.label(11, .regular, Theme.Ink.glassDetail)
+    let pageTitle = Theme.label(23, .semibold, Theme.Ink.primary)
+    let subtitle = Theme.label(12, .regular, Theme.Ink.glassDetail)
     let divider = TintPlate(radius: 0) { _ in Theme.Surface.divider }
     private static let operationQueue = DispatchQueue(label: "app.localfind.workflow", qos: .utility)
     var queue: DispatchQueue { Self.operationQueue }
     var cancellation = WorkflowCancellation()
     var onClose: (() -> Void)?
-    init(title: String, width: CGFloat = 940, height: CGFloat = 720) {
+    init(title: String, width: CGFloat = 940, height: CGFloat = 720, snapshot: Bool = false) {
         WorkflowTextKeys.installEditingMenu()
         let panel = WorkflowPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: panel)
         panel.delegate = self; panel.isReleasedWhenClosed = false; panel.title = title
         panel.hidesOnDeactivate = false
-        panel.appearance = NSAppearance(named: .darkAqua)
         panel.minSize = NSSize(width: width, height: height); panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true; panel.hasShadow = true; panel.isOpaque = false
         panel.backgroundColor = .clear
-        let surface = PanelSurface(snapshot: false); panel.contentView = surface
+        let surface = PanelSurface(snapshot: snapshot); panel.contentView = surface
         body.frame = surface.bounds; body.autoresizingMask = [.width, .height]; surface.addSubview(body)
         heading.stringValue = "Fox Find"; pageTitle.stringValue = title; status.lineBreakMode = .byTruncatingTail
         for view in [heading, pageTitle, subtitle, divider, status] { body.addSubview(view) }; panel.center()
@@ -108,9 +107,8 @@ class WorkflowWindow: NSWindowController, NSWindowDelegate {
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true
         text.isEditable = editable; text.isSelectable = true; text.isRichText = false
         text.allowsUndo = editable
-        text.drawsBackground = false; text.textColor = .labelColor; text.font = .systemFont(ofSize: 12)
-        text.selectedTextAttributes = [.backgroundColor: Theme.Control.textSelection, .foregroundColor: NSColor.white]
-        text.insertionPointColor = NSColor(white: 0.9, alpha: 1)
+        text.drawsBackground = false; text.textColor = Theme.Ink.primary; text.font = .systemFont(ofSize: 12)
+        text.applyGlassSelection()
         text.textContainerInset = NSSize(width: 12, height: 10)
         text.isVerticallyResizable = true; text.isHorizontallyResizable = false
         text.autoresizingMask = .width; text.textContainer?.widthTracksTextView = true
@@ -144,8 +142,8 @@ final class WorkflowList: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             cell.identifier = id
             let image = NSImageView(); image.imageScaling = .scaleProportionallyUpOrDown
             image.contentTintColor = Theme.Ink.icon; cell.imageView = image; cell.addSubview(image)
-            let text = Theme.label(12, .medium, .labelColor); text.tag = 1; text.lineBreakMode = .byTruncatingMiddle
-            let detail = Theme.label(10.5, .regular, .secondaryLabelColor); detail.tag = 2; detail.lineBreakMode = .byTruncatingMiddle
+            let text = Theme.label(12, .medium, Theme.Ink.primary); text.tag = 1; text.lineBreakMode = .byTruncatingMiddle
+            let detail = Theme.label(10.5, .regular, Theme.Ink.secondary); detail.tag = 2; detail.lineBreakMode = .byTruncatingMiddle
             cell.textField = text; cell.addSubview(text); cell.addSubview(detail)
             text.translatesAutoresizingMaskIntoConstraints = false; detail.translatesAutoresizingMaskIntoConstraints = false; image.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
@@ -171,14 +169,16 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
     let notesScroll: ResultScrollView, notes: NSTextView
     let previewScroll: ResultScrollView, preview: NSTextView
     let collectionCard = GlassSection(), notesCard = GlassSection(), previewCard = GlassSection()
-    private let collectionTitle = Theme.label(13, .semibold, .labelColor)
-    private let countLabel = Theme.label(10.5, .medium, .secondaryLabelColor)
-    private let taskLabel = Theme.label(10.5, .medium, .secondaryLabelColor)
-    private let previewTitle = Theme.label(13, .semibold, .labelColor)
-    private let previewHint = Theme.label(10.5, .regular, .secondaryLabelColor)
-    private let emptyLabel = Theme.label(12, .regular, .secondaryLabelColor)
-    private let titlePlate = GlassSection(), notesPlate = GlassSection()
-    private let notesLabel = Theme.label(11, .medium, .secondaryLabelColor)
+    private let collectionTitle = Theme.label(13, .semibold, Theme.Ink.primary)
+    private let countLabel = Theme.label(10.5, .medium, Theme.Ink.secondary)
+    private let taskLabel = Theme.label(10.5, .medium, Theme.Ink.secondary)
+    private let previewTitle = Theme.label(13, .semibold, Theme.Ink.primary)
+    private let previewHint = Theme.label(10.5, .regular, Theme.Ink.secondary)
+    private let emptyLabel = Theme.label(12, .regular, Theme.Ink.secondary)
+    private let titlePlate = GlassSection(radius: Theme.Surface.controlRadius)
+    private let notesPlate = GlassSection(radius: Theme.Surface.controlRadius)
+    private var focusObservation: NSKeyValueObservation?
+    private let notesLabel = Theme.label(11, .medium, Theme.Ink.secondary)
     private let removeButton = WorkflowWindow.button(L10n.local("移除选中", "Remove"), symbol: "minus", quiet: true)
     private let clearButton = WorkflowWindow.button(L10n.local("清空", "Clear"), quiet: true)
     private let addButton = WorkflowWindow.button(L10n.local("添加", "Add"), symbol: "plus")
@@ -190,11 +190,11 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
     var pasteboard = NSPasteboard.general
     private var busy = false
     private var reloading = false
-    init(store: WorkCollectionStore) {
+    init(store: WorkCollectionStore, snapshot: Bool = false) {
         self.store = store
         (notesScroll, notes) = Self.textArea(editable: true)
         (previewScroll, preview) = Self.textArea(editable: false)
-        super.init(title: L10n.local("收集篮", "Collection"))
+        super.init(title: L10n.local("收集篮", "Collection"), snapshot: snapshot)
         subtitle.stringValue = L10n.local("跨多次搜索暂存文件和对话摘录，再统一复制、导出或整理给 AI。", "Keep files and excerpts across searches, then copy, export or prepare them for AI.")
         collectionTitle.stringValue = L10n.local("已收集内容", "Collected items")
         taskLabel.stringValue = L10n.local("清单名称 · 可选", "List name · Optional")
@@ -204,7 +204,7 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
         emptyLabel.cell?.wraps = true; emptyLabel.maximumNumberOfLines = 3
         titleField.placeholderString = L10n.local("任务名称（可选）", "Task name (optional)"); titleField.delegate = self
         titleField.isBezeled = false; titleField.drawsBackground = false; titleField.font = .systemFont(ofSize: 14, weight: .medium)
-        titleField.focusRingType = .none
+        titleField.focusRingType = .none; titleField.textColor = Theme.Ink.primary
         notes.delegate = self
         notes.setAccessibilityLabel(L10n.local("我的要求与下一步", "My requirements and next steps"))
         notesLabel.stringValue = L10n.local("下一步 · 可选", "Next steps · Optional")
@@ -214,6 +214,14 @@ final class WorkCollectionWindow: WorkflowWindow, NSTextFieldDelegate, NSTextVie
         for view in [titlePlate, notesPlate, taskLabel, titleField, notesLabel, notesScroll] as [NSView] { notesCard.addSubview(view) }
         for view in [previewTitle, previewHint, previewScroll] { previewCard.addSubview(view) }
         for view in [copyPack, savePack] as [NSView] { body.addSubview(view) }
+        // Track focus even before the first keystroke, including the title's field editor.
+        focusObservation = window?.observe(\.firstResponder, options: [.initial, .new]) { [weak self] window, _ in
+            guard let self else { return }
+            let editor = window.firstResponder as? NSTextView
+            self.titlePlate.showsFocus = editor != nil && editor === self.titleField.currentEditor()
+            self.notesPlate.showsFocus = editor === self.notes
+            if self.titlePlate.showsFocus { editor?.applyGlassSelection() }
+        }
         addButton.onPress = { [weak self] in self?.addFiles() }
         removeButton.onPress = { [weak self] in guard let self else { return }; self.store.remove(at: self.list.table.selectedRow) }
         clearButton.onPress = { [weak self] in self?.confirmClear() }
@@ -366,14 +374,14 @@ final class OriginalCandidatesWindow: WorkflowWindow {
     let reference: WorkFile
     private let list = WorkflowList()
     private let referenceImage = NSImageView(), candidateImage = NSImageView()
-    private let referenceLabel = Theme.label(11, .medium, .secondaryLabelColor)
-    private let candidateLabel = Theme.label(11, .medium, .secondaryLabelColor)
-    private let referenceMeta = Theme.label(11, .regular, .secondaryLabelColor)
-    private let candidateMeta = Theme.label(11, .regular, .secondaryLabelColor)
-    private let candidatesTitle = Theme.label(13, .semibold, .labelColor)
-    private let candidatesCount = Theme.label(11, .medium, .secondaryLabelColor)
-    private let evidence = Theme.label(13, .medium, .labelColor)
-    private let filename = Theme.label(12, .medium, .labelColor)
+    private let referenceLabel = Theme.label(11, .medium, Theme.Ink.secondary)
+    private let candidateLabel = Theme.label(11, .medium, Theme.Ink.secondary)
+    private let referenceMeta = Theme.label(11, .regular, Theme.Ink.secondary)
+    private let candidateMeta = Theme.label(11, .regular, Theme.Ink.secondary)
+    private let candidatesTitle = Theme.label(13, .semibold, Theme.Ink.primary)
+    private let candidatesCount = Theme.label(11, .medium, Theme.Ink.secondary)
+    private let evidence = Theme.label(13, .medium, Theme.Ink.primary)
+    private let filename = Theme.label(12, .medium, Theme.Ink.primary)
     private let candidatesCard = GlassSection(), referenceCard = GlassSection(), candidateCard = GlassSection(), detailsCard = GlassSection()
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let notice = NSTextField(wrappingLabelWithString: "")
@@ -384,18 +392,18 @@ final class OriginalCandidatesWindow: WorkflowWindow {
     var onCollect: ((WorkFile) -> Bool)?
     private let offline: Set<String>
     private let scopeLimited: Bool
-    init(reference: WorkFile, candidates: [WorkFile], offline: Set<String>, scopeLimited: Bool = false) {
+    init(reference: WorkFile, candidates: [WorkFile], offline: Set<String>, scopeLimited: Bool = false, snapshot: Bool = false) {
         self.reference = reference; self.offline = offline; self.scopeLimited = scopeLimited
-        super.init(title: L10n.local("原文件对照", "Compare originals"))
+        super.init(title: L10n.local("原文件对照", "Compare originals"), snapshot: snapshot)
         subtitle.stringValue = L10n.local("比较画面与文件信息，确认要保留的版本。", "Compare images and file details. Choose the version you want to keep.")
         candidatesTitle.stringValue = L10n.local("候选文件", "Candidates")
         for image in [referenceImage, candidateImage] { image.imageScaling = .scaleProportionallyUpOrDown; image.imageAlignment = .alignCenter }
-        notice.font = .systemFont(ofSize: 12); notice.textColor = .secondaryLabelColor
+        notice.font = .systemFont(ofSize: 12); notice.textColor = Theme.Ink.glassDetail
         notice.stringValue = L10n.local("相似仅作参考，原文件需要你确认。", "Similarity is a clue. Confirm the original yourself.")
         notice.toolTip = L10n.local("当前结果前 256 项内最多比较 64 张图片；选择文件夹时仅检查当前层。尺寸或日期不能证明来源。", "Compare up to 64 images from the first 256 results, or a folder's direct children. Dimensions and dates do not prove origin.")
         referenceLabel.stringValue = L10n.local("当前图片", "Reference image")
         candidateLabel.stringValue = L10n.local("选中候选", "Selected candidate")
-        detail.font = .systemFont(ofSize: 12); detail.textColor = .secondaryLabelColor
+        detail.font = .systemFont(ofSize: 12); detail.textColor = Theme.Ink.secondary
         for card in [candidatesCard, referenceCard, candidateCard, detailsCard] { body.addSubview(card) }
         for view in [candidatesTitle, candidatesCount, list.scroll, chooseFolder] as [NSView] { candidatesCard.addSubview(view) }
         for view in [referenceImage, referenceLabel, referenceMeta] as [NSView] { referenceCard.addSubview(view) }
@@ -480,7 +488,7 @@ final class OriginalCandidatesWindow: WorkflowWindow {
                 case .success(let (report, folderLimited)):
                     self.report = report; self.referenceImage.image = NSImage(cgImage: report.reference.thumbnail, size: .zero)
                     self.candidatesCount.stringValue = "\(report.matches.count)"
-                    self.list.rows = report.matches.map { ($0.file.name, $0.explanation) }
+                    self.list.rows = report.matches.map { ($0.file.name, $0.summary) }
                     if !report.matches.isEmpty { self.list.table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false); self.select(0) }
                     else { self.detail.stringValue = L10n.local("本次范围没有可靠候选。可选择存放原图的文件夹继续比较。", "No reliable candidates in this scope. Choose the folder that may contain your originals.") }
                     let scope = folder?.lastPathComponent ?? L10n.local("当前搜索结果", "Current search results")

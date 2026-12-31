@@ -136,16 +136,32 @@ final class SearchP0Tests: XCTestCase {
         for chinese in [true, false] {
             L10n.snapshotChinese = chinese
             for width: CGFloat in [720, 800, 900] {
-                let bar = FilterBar(frame: NSRect(x: 0, y: 0, width: width, height: 48))
+                let bar = FilterBar(frame: NSRect(x: 0, y: 0, width: width, height: Theme.filterHeight))
                 for key in [SortKey.name, .modified, .size, .relevance] {
                     bar.options.sort = key; bar.layoutSubtreeIfNeeded(); bar.layout()
-                    for button in bar.subviews.compactMap({ $0 as? ChromeButton }) where button !== bar.sortButton {
+                    for button in bar.subviews.compactMap({ $0 as? ChromeButton }) where button !== bar.sortButton && !button.isHidden {
                         XCTAssertLessThanOrEqual(button.frame.maxX + 8, bar.sortButton.frame.minX)
                     }
-                    XCTAssertTrue(bar.sortButton.title.hasPrefix(chinese ? "排序" : "Sort"))
+                    let field = L10n.text("sort." + FilterBar.sortName(key))
+                    XCTAssertEqual(bar.sortButton.title, field)
+                    XCTAssertTrue(bar.sortButton.accessibilityLabel()?.contains(L10n.text("sort.label", field)) == true)
+                    XCTAssertGreaterThanOrEqual(bar.sortButton.frame.width, Theme.textWidth(field, font: bar.sortButton.font!) + 16)
                 }
             }
         }
+    }
+    func testEmptyCategoryOffersRecoveryWithoutADuplicateConditionRow() throws {
+        let store = fixture(), suite = "FoxP0-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let c = SearchViewController(snapshot: true, preferences: defaults)
+        try c.prepareSnapshot(state: "empty", query: "invoice", options: .init(kind: 8), store: store, selection: 0)
+        XCTAssertTrue(c.contextBar.isHidden)
+        let empty = try XCTUnwrap(c.view.subviews.compactMap { $0 as? StateView }.first { !$0.isHidden })
+        XCTAssertEqual(empty.assistance?.actionTitle, L10n.text("tools.clearConditions"))
+        XCTAssertFalse(empty.assistanceButton.isHidden)
+        empty.assistanceButton.performClick(nil)
+        XCTAssertNil(c.filters.options.kind); XCTAssertEqual(c.searchField.text, "invoice")
     }
     func testLegacySavedEmptyScopeStillWorksWithoutRevivingResultsAfterClear() {
         let store = fixture(), c = SearchViewController(snapshot: true); _ = c.view

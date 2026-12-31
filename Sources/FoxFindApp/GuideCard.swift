@@ -12,9 +12,10 @@ private struct GuideKeycaps: View {
         HStack(spacing: 9) {
             ForEach(Array(keys.enumerated()), id: \.offset) { index, key in
                 let pressed = phase == 2 || (phase == 1 && index < keys.count - 1)
+                let shape = RoundedRectangle(cornerRadius: Theme.Surface.controlRadius, style: .continuous)
                 Text(key).font(.system(size: 29, weight: .light)).frame(width: 56, height: 56)
-                    .background(LinearGradient(colors: [Color.primary.opacity(0.08), Color.primary.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 12))
-                    .background(Color(nsColor: Theme.accent).opacity(pressed ? 0.23 : 0), in: RoundedRectangle(cornerRadius: 12))
+                    .background(LinearGradient(colors: [Color.primary.opacity(0.08), Color.primary.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
+                    .background(Color(nsColor: Theme.Control.focus).opacity(pressed ? 0.23 : 0), in: shape)
                     .shadow(color: .black.opacity(pressed ? 0.02 : 0.16), radius: pressed ? 1 : 5, y: pressed ? 0 : 4)
                     .scaleEffect(pressed && !reduceMotion ? 0.94 : 1)
                     .offset(y: pressed && !reduceMotion ? 3 : 0)
@@ -56,7 +57,6 @@ private struct GuideArtwork: View {
 
 struct GuideCard: View {
     @ObservedObject var model: GuideModel
-    @ObservedObject private var appearance = AppearancePreferences.shared
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var compact = false
@@ -67,23 +67,24 @@ struct GuideCard: View {
     private var motion: Animation { .easeOut(duration: reduceMotion ? 0.10 : 0.22) }
     private var art: String { model.cardNumber == 1 ? "01-search" : model.cardNumber == 2 ? "02-actions" : "03-content" }
     private func glyph(_ name: String, size: CGFloat) -> some View {
-        Image(nsImage: Theme.symbol(name, size: size, weight: .regular)).resizable().scaledToFit().frame(width: size, height: size)
+        Image(nsImage: Theme.symbol(name, size: size, weight: .regular)).renderingMode(.template).resizable().scaledToFit().frame(width: size, height: size)
     }
     private func arrow(_ direction: Int) -> some View {
-        Button { withAnimation(motion) { model.navigate(direction) } } label: {
+        let title = L10n.local(direction < 0 ? "上一条说明" : "下一条说明", direction < 0 ? "Previous tip" : "Next tip")
+        return Button { withAnimation(motion) { model.navigate(direction) } } label: {
             glyph("chevron.down", size: 15).rotationEffect(.degrees(direction < 0 ? 90 : -90))
-                .frame(width: 34, height: 34).background(Color.primary.opacity(0.065), in: Circle()).contentShape(Circle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(GlassActionStyle(height: 34, circular: true))
             .disabled(direction < 0 ? model.cardNumber == 1 : model.cardNumber == 3)
-            .accessibilityLabel(L10n.local(direction < 0 ? "上一条说明" : "下一条说明", direction < 0 ? "Previous tip" : "Next tip"))
+            .help(title).accessibilityLabel(title)
             .accessibilityIdentifier(direction < 0 ? "guide.previous" : "guide.next")
     }
     private var closeButton: some View {
-        Button { model.dismiss() } label: { glyph("xmark", size: 13).frame(width: 30, height: 30).contentShape(Rectangle()) }
-            .buttonStyle(.plain).help(L10n.local("关闭引导（Esc）", "Dismiss guide (Esc)"))
+        Button { model.dismiss() } label: { glyph("xmark", size: 13) }
+            .buttonStyle(GlassActionStyle(emphasis: .quiet, height: 30, circular: true)).help(L10n.local("关闭引导（Esc）", "Dismiss guide (Esc)"))
             .accessibilityLabel(L10n.local("关闭使用引导", "Dismiss getting started guide"))
     }
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: compact ? Theme.Surface.sectionRadius : Theme.Surface.windowRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             if !compact { HStack(spacing: 8) {
                 if let logo = FunctionalIcons.art("fox-original") { Image(nsImage: logo).resizable().frame(width: 27, height: 27).clipShape(RoundedRectangle(cornerRadius: 7)) }
@@ -93,13 +94,13 @@ struct GuideCard: View {
             } }
             HStack(spacing: 20) {
                 arrow(-1)
-                Text("\(model.cardNumber) / 3").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).frame(width: 40)
+                Text("\(model.cardNumber) / 3").font(.system(size: 11)).monospacedDigit().foregroundStyle(Color(nsColor: Theme.Ink.secondary)).frame(width: 40)
                 arrow(1)
             }.frame(maxWidth: .infinity).overlay(alignment: .trailing) { if compact { closeButton } }.padding(.top, compact ? 0 : 18)
             VStack(alignment: .leading, spacing: 0) {
                 if !compact {
                     HStack(spacing: 9) {
-                        if model.cardNumber == 3 { glyph("folder", size: 30).frame(width: 56, height: 56).background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 12)) }
+                        if model.cardNumber == 3 { glyph("folder", size: 30).frame(width: 56, height: 56).background(Color(nsColor: Theme.Control.secondary), in: RoundedRectangle(cornerRadius: Theme.Surface.controlRadius, style: .continuous)) }
                         else {
                             GuideKeycaps(page: model.cardNumber)
                         }
@@ -107,7 +108,7 @@ struct GuideCard: View {
                 }
                 Text(model.title).font(.system(size: compact ? 17 : 20, weight: .semibold)).tracking(-0.35)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, compact ? 6 : 22)
-                Text(model.message).font(.system(size: 12)).lineSpacing(compact ? 2 : 3).foregroundStyle(.secondary)
+                Text(model.message).font(.system(size: 12)).lineSpacing(compact ? 2 : 3).foregroundStyle(Color(nsColor: Theme.Ink.secondary))
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
                 if !compact, let image = FunctionalIcons.art(art) {
                     // Give the artwork all remaining space between copy and actions.
@@ -122,38 +123,37 @@ struct GuideCard: View {
                 }
                 if let status = model.statusText {
                     Text(status).font(.system(size: 11)).monospacedDigit().lineLimit(2)
-                        .foregroundStyle(Color(nsColor: appearance.readableAccent(on: background))).padding(.bottom, 8)
+                        .foregroundStyle(Color(nsColor: Theme.Ink.glassDetail)).padding(.bottom, 8)
                 }
                 if let title = model.primaryTitle {
                     Button(title) { (primary ?? model.onPrimary)?() }
-                        .buttonStyle(GuideButtonStyle(accent: appearance.accent, height: compact ? 32 : 36))
-                        .disabled(!model.primaryEnabled).opacity(model.primaryEnabled ? 1 : 0.45).accessibilityIdentifier("guide.primary")
+                        .buttonStyle(GlassActionStyle(emphasis: .primary, height: compact ? 32 : Theme.Control.height, fullWidth: true))
+                        .disabled(!model.primaryEnabled).accessibilityIdentifier("guide.primary")
                 }
                 Button(model.step == .contentSetup && model.content.folders > 0 ? L10n.local("先搜文件名", "Search filenames") : L10n.local("稍后，我先自己试试", "I’ll explore on my own")) {
                     if let secondary { secondary() } else { model.dismiss() }
-                }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity).frame(minHeight: compact ? 24 : 30).padding(.top, compact ? 3 : 5).accessibilityIdentifier("guide.skip")
+                }.buttonStyle(GlassActionStyle(emphasis: .quiet, height: compact ? 24 : 30, fullWidth: true))
+                    .padding(.top, compact ? 3 : 5).accessibilityIdentifier("guide.skip")
             }.id(model.cardStep)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(x: reduceMotion ? 0 : CGFloat(model.navigationDirection) * 12)), removal: .opacity))
                 .animation(motion, value: model.cardStep)
         }
         .padding(compact ? 14 : 23).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(PanelBackground(snapshot: compact || snapshot).id(compact || snapshot).allowsHitTesting(false))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius))
+        .background {
+            if compact {
+                // Cover underlying filenames without adding a second window material.
+                Color(nsColor: background).allowsHitTesting(false)
+            } else {
+                PanelBackground(snapshot: snapshot).id(snapshot).allowsHitTesting(false)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            if compact { shape.strokeBorder(Color(nsColor: Theme.Surface.border), lineWidth: Theme.Surface.stroke).allowsHitTesting(false) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.local("使用引导，第 \(model.cardNumber) 步，共 3 步", "Getting started, step \(model.cardNumber) of 3"))
         .accessibilityIdentifier("guide.card")
-    }
-}
-
-private struct GuideButtonStyle: ButtonStyle {
-    let accent: NSColor
-    var height: CGFloat = 36
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12, weight: .medium)).frame(maxWidth: .infinity).frame(minHeight: height)
-            .foregroundStyle(Color(nsColor: AppearancePreferences.foreground(on: accent)))
-            .background(Color(nsColor: accent).opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 9))
-            .contentShape(RoundedRectangle(cornerRadius: 9))
     }
 }
 
@@ -222,13 +222,12 @@ final class GuideOverlay: FlippedView {
                 if detached == nil {
                     let panel = GuidePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                     panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true; panel.isReleasedWhenClosed = false
-                    panel.delegate = parent.delegate
+                    panel.delegate = parent.delegate; panel.appearanceSource = parent
                     panel.onDismiss = { [weak model] in model?.dismiss() }
                     hosting.removeFromSuperview(); hosting.rootView = GuideCard(model: model)
                     panel.contentView = hosting; parent.addChildWindow(panel, ordered: .above); detached = panel
                 }
                 let y = parent.frame.minY
-                detached?.appearance = parent.effectiveAppearance
                 let target = NSRect(x: x, y: y, width: width, height: height)
                 if detached?.frame != target { detached?.setFrame(target, display: true) }
                 if detached?.isVisible == false { detached?.orderFront(nil) }; return

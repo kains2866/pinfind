@@ -4,43 +4,46 @@ import CoreText
 
 // Product-wide tokens. See docs/UI-DESIGN-SYSTEM.md before adding UI.
 enum Theme {
+    static func neutral(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let level = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: level, green: level, blue: level, alpha: 1)
+        }
+    }
     enum Surface {
         static let windowRadius: CGFloat = 22, sectionRadius: CGFloat = 14, controlRadius: CGFloat = 10
         static let stroke: CGFloat = 0.5
-        static let section = NSColor(white: 1, alpha: 0.05)
-        static let border = NSColor(white: 1, alpha: 0.13)
-        static let divider = NSColor(white: 1, alpha: 0.07)
-        static let searchDiameter: CGFloat = 56
-        static let capsuleRadius: CGFloat = 17
-        static let rowRadius: CGFloat = 14
-        static func tintOpacity(dark: Bool) -> CGFloat { dark ? 0.44 : 0.55 }
+        static let section = NSColor.labelColor.withAlphaComponent(0.05)
+        static let border = NSColor.labelColor.withAlphaComponent(0.13)
+        static let divider = NSColor.labelColor.withAlphaComponent(0.09)
+        static let rowRadius = controlRadius
+        static func tintOpacity(dark: Bool, strength: Double) -> CGFloat {
+            // Keep some neutral backing even over a bright or saturated desktop.
+            1 - CGFloat(strength) * (dark ? 0.78 : 0.68)
+        }
         static var opaque: Bool {
             let workspace = NSWorkspace.shared
             return workspace.accessibilityDisplayShouldReduceTransparency || workspace.accessibilityDisplayShouldIncreaseContrast
         }
     }
     enum Ink {
-        static let primary = NSColor(white: 0.94, alpha: 1)
-        static let body = NSColor(white: 0.82, alpha: 1)
-        static let secondary = NSColor(white: 0.68, alpha: 1)
-        static let muted = NSColor(white: 0.56, alpha: 1)
-        static let icon = NSColor(white: 0.75, alpha: 1)
+        static let primary = neutral(0.08, 0.96)
+        static let body = neutral(0.17, 0.87)
+        static let secondary = neutral(0.25, 0.8)
+        static let muted = neutral(0.32, 0.72)
+        static let icon = neutral(0.22, 0.82)
         // System tertiary labels become nearly invisible over bright desktop colors.
-        static let glassDetail = NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let value: CGFloat = dark ? 0.81 : 0.27
-            return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
-        }
+        static let glassDetail = neutral(0.24, 0.84)
     }
     enum Control {
         static let horizontalInset: CGFloat = 16, height: CGFloat = 36, footerHeight: CGFloat = 38
-        static let secondary = NSColor(white: 1, alpha: 0.055)
-        static let hover = NSColor(white: 1, alpha: 0.11), pressed = NSColor(white: 1, alpha: 0.15)
-        static let primary = NSColor(white: 0.89, alpha: 1), primaryHover = NSColor(white: 0.98, alpha: 1)
-        static let primaryPressed = NSColor(white: 0.72, alpha: 1), primaryInk = NSColor(white: 0.13, alpha: 1)
-        static let border = NSColor(white: 1, alpha: 0.12), focus = NSColor(white: 1, alpha: 0.58)
-        static let rowHover = NSColor(white: 1, alpha: 0.045), rowSelected = NSColor(white: 1, alpha: 0.095)
-        static let textSelection = NSColor(white: 1, alpha: 0.17)
+        static let secondary = NSColor.labelColor.withAlphaComponent(0.06)
+        static let hover = NSColor.labelColor.withAlphaComponent(0.11), pressed = NSColor.labelColor.withAlphaComponent(0.15)
+        static let primary = neutral(0.16, 0.91), primaryHover = neutral(0.24, 0.98)
+        static let primaryPressed = neutral(0.08, 0.76), primaryInk = neutral(1, 0.1)
+        static let border = NSColor.labelColor.withAlphaComponent(0.12), focus = NSColor.systemBlue
+        static let rowHover = NSColor.labelColor.withAlphaComponent(0.05), rowSelected = NSColor.systemBlue.withAlphaComponent(0.16)
+        static let textSelection = NSColor.systemBlue.withAlphaComponent(0.25)
         static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
     }
     enum Space {
@@ -107,27 +110,23 @@ enum Theme {
     }
     static let panelSize = NSSize(width: 960, height: 650)
     static let corner = Surface.windowRadius
-    static let searchHeight: CGFloat = 88
-    static let filterHeight: CGFloat = 48
-    static let toolsHeight: CGFloat = 44
-    static let footerHeight: CGFloat = 78
-    static let rowHeight: CGFloat = 68
+    static let searchHeight: CGFloat = 56
+    static let filterHeight: CGFloat = 40
+    static let toolsHeight = filterHeight
+    static let footerHeight: CGFloat = 36
+    static let rowHeight: CGFloat = 50
     static var accent: NSColor { AppearancePreferences.shared.accent }
     static func glassTint(dark: Bool) -> NSColor {
         // Explicit sRGB keeps the approved charcoal value stable across color spaces.
         let level: CGFloat = dark ? 0.115 : 0.95
         return NSColor(srgbRed: level, green: level, blue: level, alpha: 1)
     }
-    static func accentText(_ view: NSView) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            // Account for the brighter selected plate in dark mode and the tinted
-            // plate in light mode when resolving user-supplied highlight colors.
-            let value: CGFloat = dark ? 0.35 : 0.80
-            let background = NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
-            return AppearancePreferences.shared.readableAccent(on: background)
-        }
+    private static let matchInk = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.67, green: 0.85, blue: 1, alpha: 1)
+            : NSColor(srgbRed: 0.01, green: 0.26, blue: 0.56, alpha: 1)
     }
+    static func accentText(_ view: NSView) -> NSColor { matchInk }
     static func dark(_ view: NSView) -> Bool {
         view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
@@ -142,7 +141,7 @@ enum Theme {
             ?? NSImage(size: NSSize(width: size, height: size))
         return image.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: size, weight: weight)) ?? image
     }
-    static let filterCorner = Surface.capsuleRadius
+    static let filterCorner = Surface.controlRadius
     static func label(_ size: CGFloat, _ weight: NSFont.Weight, _ color: NSColor) -> NSTextField {
         let label = NSTextField(labelWithString: "")
         label.font = .systemFont(ofSize: size, weight: weight)
@@ -231,8 +230,34 @@ final class FilterTitleView: NSView {
     }
 }
 
-// Native buttons retain keyboard and accessibility behavior while drawing the specified chrome.
-class ChromeButton: NSButton {
+// Animate only the backing layer's presentation. Native tracking and hit areas stay fixed.
+class PanelButton: NSButton {
+    override func keyDown(with event: NSEvent) {
+        if isEnabled, [36, 49, 76].contains(event.keyCode), event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+            if !event.isARepeat { performClick(nil) }
+        } else { super.keyDown(with: event) }
+    }
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, !Theme.Motion.reduced, let layer else { super.mouseDown(with: event); return }
+        let shift = CATransform3DMakeTranslation(bounds.midX * 0.04, bounds.midY * 0.04, 0)
+        let pressed = CATransform3DScale(shift, 0.96, 0.96, 1)
+        let down = Theme.Motion.basic(Theme.Motion.press, .easeOut)
+        down.keyPath = "transform"; down.fromValue = layer.presentation()?.transform ?? CATransform3DIdentity
+        down.toValue = pressed; down.isRemovedOnCompletion = false; down.fillMode = .forwards
+        layer.add(down, forKey: "buttonPress")
+        super.mouseDown(with: event)
+        let release = Theme.Motion.chip
+        release.keyPath = "transform"; release.fromValue = layer.presentation()?.transform ?? pressed
+        release.toValue = CATransform3DIdentity
+        layer.add(release, forKey: "buttonPress")
+    }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
+    }
+}
+
+class ChromeButton: PanelButton {
     enum Style { case filter, plain, primary, tonal }
     let chromeStyle: Style
     var active = false { didSet { if active != oldValue { updateFilterText(); needsDisplay = true } } }
@@ -265,7 +290,7 @@ class ChromeButton: NSButton {
         activeLabel.textColor = Theme.accentText(self); needsDisplay = true
     }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshColors() }
-    override var acceptsFirstResponder: Bool { false }
+    override var acceptsFirstResponder: Bool { isEnabled && NSApp.isFullKeyboardAccessEnabled }
     @objc private func pressed() { onPress?() }
     override func updateTrackingAreas() {
         if let tracking { removeTrackingArea(tracking) }
@@ -282,9 +307,10 @@ class ChromeButton: NSButton {
     override func layout() {
         super.layout()
         if chromeStyle == .filter {
-            let inset: CGFloat = leadingSymbol == nil ? 16 : 39
+            let padding: CGFloat = leadingSymbol == nil ? 10 : 16
+            let inset: CGFloat = leadingSymbol == nil ? padding : 39
             filterIcon.frame = NSRect(x: 16, y: (bounds.height - 17) / 2, width: 17, height: 17)
-            [normalLabel, activeLabel].forEach { $0.frame = NSRect(x: inset, y: 0, width: max(0, bounds.width - inset - 16), height: bounds.height) }
+            [normalLabel, activeLabel].forEach { $0.frame = NSRect(x: inset, y: 0, width: max(0, bounds.width - inset - padding), height: bounds.height) }
         }
     }
     private func updateFilterText() {
@@ -299,8 +325,8 @@ class ChromeButton: NSButton {
         switch chromeStyle {
         case .filter:
             activeLabel.textColor = Theme.accentText(self)
-            if !active && hovered {
-                NSColor.labelColor.withAlphaComponent(0.06).setFill()
+            if isEnabled && (pressed || (!active && hovered)) {
+                (pressed ? Theme.Control.pressed : Theme.Control.rowHover).setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
             }
             filterIcon.contentTintColor = active ? Theme.accentText(self) : (hovered ? .labelColor : Theme.Ink.glassDetail)
@@ -308,18 +334,22 @@ class ChromeButton: NSButton {
         case .primary:
             let accent = Theme.accent
             let fill = pressed ? accent.blended(withFraction: 0.08, of: .black)! : hovered ? accent.blended(withFraction: 0.06, of: .white)! : accent
-            fill.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+            fill.setFill(); NSBezierPath(roundedRect: bounds, xRadius: Theme.Surface.controlRadius, yRadius: Theme.Surface.controlRadius).fill()
             color = AppearancePreferences.foreground(on: fill)
         case .tonal:
-            let base = active ? Theme.accent : AppearancePreferences.shared.surface
+            let base = active ? Theme.accent : Theme.neutral(0.88, 0.24)
             let fill = hovered || pressed ? base.blended(withFraction: pressed ? 0.13 : 0.07, of: AppearancePreferences.foreground(on: base))! : base
-            fill.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+            fill.setFill(); NSBezierPath(roundedRect: bounds, xRadius: Theme.Surface.controlRadius, yRadius: Theme.Surface.controlRadius).fill()
             let ink = AppearancePreferences.foreground(on: fill).withAlphaComponent(isEnabled ? 1 : 0.4)
             let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingMiddle
             let textSize = (title as NSString).size(withAttributes: [.font: font!])
             (title as NSString).draw(in: NSRect(x: 8, y: (bounds.height - textSize.height) / 2, width: max(0, bounds.width - 16), height: textSize.height + 1), withAttributes: [.font: font!, .foregroundColor: ink, .paragraphStyle: paragraph])
             return
-        case .plain: break
+        case .plain:
+            if isEnabled && (hovered || pressed) {
+                (pressed ? Theme.Control.pressed : Theme.Control.rowHover).setFill()
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
+            }
         }
         let textSize = (title as NSString).size(withAttributes: [.font: font!])
         let extra: CGFloat = trailingSymbol == nil ? 0 : 16

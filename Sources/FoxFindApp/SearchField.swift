@@ -38,9 +38,7 @@ final class CenteredSearchCell: NSTextFieldCell {
     }
 }
 
-// Both accessories use identical hit targets and symbol layout. No native
-// NSButton bezel/content inset participates in the icon's vertical position.
-final class SearchIconButton: NSButton {
+final class SearchIconButton: PanelButton {
     private let icon = NSImageView()
     private var tracking: NSTrackingArea?
     private var hovered = false
@@ -55,7 +53,7 @@ final class SearchIconButton: NSButton {
         addSubview(icon)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden && alphaValue > 0 }
     @objc private func pressed() { onPress?() }
     override func layout() {
         super.layout()
@@ -68,11 +66,11 @@ final class SearchIconButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         if hovered || cell?.isHighlighted == true {
             NSColor.labelColor.withAlphaComponent(cell?.isHighlighted == true ? 0.12 : 0.06).setFill()
-            NSBezierPath(ovalIn: bounds).fill()
+            NSBezierPath(roundedRect: bounds, xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
         }
         if window?.firstResponder === self {
             Theme.accentText(self).setStroke()
-            let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: Theme.filterCorner - 1, yRadius: Theme.filterCorner - 1)
             ring.lineWidth = 2; ring.stroke()
         }
     }
@@ -95,18 +93,10 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
     let input = NSTextField()
     let editor = SearchEditor()
     private let glass = NSImageView()
-    private let searchPlate = TintPlate(radius: Theme.Surface.searchDiameter / 2, finish: .control) { view in
-        Theme.dark(view) ? .white.withAlphaComponent(0.035) : .white.withAlphaComponent(0.68)
-    }
-    private let settingsPlate = TintPlate(radius: Theme.Surface.searchDiameter / 2, finish: .control) { view in
-        .white.withAlphaComponent(Theme.dark(view) ? 0.07 : 0.55)
-    }
     let clear = SearchIconButton(symbol: "xmark.circle.fill", size: 18)
     private let progress = PassiveProgressIndicator()
-    let settings = SearchIconButton(symbol: "gearshape", size: 18)
     private var selectionObserver: NSObjectProtocol?
     private var clearVisible = false, progressVisible = false
-    var onSettings: (() -> Void)?
     var onSelectionChange: (() -> Void)?
     var onChange: (() -> Void)?
     var onKey: ((NSEvent) -> Bool)?
@@ -121,7 +111,7 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
         glass.contentTintColor = .secondaryLabelColor
         input.cell = CenteredSearchCell(textCell: "")
         input.isEditable = true; input.isSelectable = true
-        input.font = .systemFont(ofSize: 25, weight: .regular); input.textColor = .labelColor
+        input.font = .systemFont(ofSize: 21, weight: .regular); input.textColor = .labelColor
         input.isBordered = false; input.drawsBackground = false; input.focusRingType = .none
         input.cell?.isScrollable = true; input.cell?.usesSingleLineMode = true
         input.lineBreakMode = .byClipping
@@ -136,8 +126,7 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
         clear.onPress = { [weak self] in self?.clearText() }
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
         [clear, progress].forEach { $0.wantsLayer = true; $0.alphaValue = 0 }
-        settings.onPress = { [weak self] in self?.onSettings?() }
-        [searchPlate, settingsPlate, glass, input, clear, progress, settings].forEach(addSubview)
+        [glass, input, clear, progress].forEach(addSubview)
         localize(); updateAccessory()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -145,20 +134,13 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
         input.placeholderAttributedString = NSAttributedString(string: L10n.text("placeholder"), attributes: [.font: input.font!, .foregroundColor: NSColor.secondaryLabelColor])
         clear.toolTip = L10n.local("清除搜索", "Clear Search"); clear.setAccessibilityLabel(clear.toolTip)
         input.setAccessibilityLabel(L10n.local("搜索文件与内容", "Search files and content"))
-        settings.toolTip = L10n.text("panel.settings")
-        settings.setAccessibilityLabel(L10n.text("panel.settings"))
     }
     override func layout() {
         super.layout()
-        let diameter = Theme.Surface.searchDiameter, inset = Theme.Space.group
-        let button = NSRect(x: bounds.width - inset - diameter, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
-        let bar = NSRect(x: inset, y: button.minY, width: max(0, button.minX - Theme.Space.control - inset), height: diameter)
-        Theme.place(searchPlate, bar); Theme.place(settingsPlate, button)
-        glass.frame = NSRect(x: bar.minX + 18, y: bounds.midY - 11, width: 22, height: 22)
-        input.frame = NSRect(x: bar.minX + 52, y: bounds.midY - 22, width: max(0, bar.width - 56 - diameter), height: 44)
-        clear.frame = NSRect(x: bar.maxX - diameter, y: button.minY, width: diameter, height: diameter)
+        glass.frame = NSRect(x: 21, y: bounds.midY - 11, width: 22, height: 22)
+        clear.frame = NSRect(x: bounds.width - 48, y: bounds.midY - 16, width: 32, height: 32)
+        input.frame = NSRect(x: 53, y: bounds.midY - 21, width: max(0, clear.frame.minX - 61), height: 42)
         progress.frame = NSRect(x: clear.frame.midX - 8, y: bounds.midY - 8, width: 16, height: 16)
-        settings.frame = button
     }
     func focus(selectAll: Bool = false) {
         guard let window else { return }
@@ -170,10 +152,9 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
     func controlTextDidChange(_ obj: Notification) { updateAccessory(); onChange?() }
     @objc private func clearText() { text = ""; focus(); onChange?() }
     private func accessory(_ view: NSView, visible: Bool) {
-        let animate = window?.isVisible == true
+        let animate = window?.isVisible == true && !Theme.Motion.reduced
         view.isHidden = false
         Theme.Motion.opacity(view, to: visible ? 1 : 0, using: animate ? Theme.Motion.basic(Theme.Motion.crossfade) : nil)
-
     }
     private func updateAccessory() {
         let showClear = !indexing && !text.isEmpty

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import QuartzCore
 import SwiftUI
 
@@ -11,18 +12,22 @@ private final class WindowGlass: NSGlassEffectView {
 
 struct PanelBackground: NSViewRepresentable {
     var snapshot = false
-    func makeNSView(context: Context) -> PanelSurface { PanelSurface(snapshot: snapshot) }
+    var preferences = AppearancePreferences.shared
+    func makeNSView(context: Context) -> PanelSurface { PanelSurface(snapshot: snapshot, preferences: preferences) }
     func updateNSView(_ nsView: PanelSurface, context: Context) {}
 }
 
 final class PanelSurface: FlippedView {
     private let effect: NSView?
     private let tint: TintPlate
-    init(snapshot: Bool) {
+    private var strengthObservation: AnyCancellable?
+    private var strength: Double
+    init(snapshot: Bool, preferences: AppearancePreferences = .shared) {
+        strength = preferences.strength
         effect = snapshot ? nil : Self.backdrop()
         tint = TintPlate(radius: Theme.corner, finish: .window) { view in
             let dark = Theme.dark(view)
-            let alpha = snapshot || Theme.Surface.opaque ? 1 : Theme.Surface.tintOpacity(dark: dark)
+            let alpha = snapshot || Theme.Surface.opaque ? 1 : Theme.Surface.tintOpacity(dark: dark, strength: preferences.strength)
             return Theme.glassTint(dark: dark).withAlphaComponent(alpha)
         }
         super.init(frame: NSRect(origin: .zero, size: Theme.panelSize))
@@ -34,7 +39,12 @@ final class PanelSurface: FlippedView {
         addSubview(tint)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
-        displayOptionsChanged()
+        if !snapshot {
+            strengthObservation = preferences.$strength.sink { [weak self] value in
+                self?.strength = value
+                self?.displayOptionsChanged()
+            }
+        }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private static func backdrop() -> NSView {
@@ -56,7 +66,7 @@ final class PanelSurface: FlippedView {
         return blur
     }
     @objc private func displayOptionsChanged() {
-        effect?.isHidden = Theme.Surface.opaque
+        effect?.isHidden = Theme.Surface.opaque || strength == 0
         tint.needsDisplay = true
     }
     override func layout() {

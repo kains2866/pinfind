@@ -6,6 +6,9 @@ final class AssetGridLayout: NSCollectionViewLayout {
     var itemSize = NSSize(width: 200, height: 174)
     var columns = 1
     private let inset: CGFloat = 16, top: CGFloat = 8, gap: CGFloat = 10
+    func pageSize(height: CGFloat) -> Int {
+        max(1, Int((height - top + gap) / (itemSize.height + gap))) * columns
+    }
     private var count: Int { collectionView?.numberOfItems(inSection: 0) ?? 0 }
     override var collectionViewContentSize: NSSize {
         let rows = (count + columns - 1) / columns

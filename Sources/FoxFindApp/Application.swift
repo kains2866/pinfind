@@ -28,7 +28,7 @@ public enum Application {
 
 #endif
     let app = NSApplication.shared
-    app.appearance = NSAppearance(named: .darkAqua)
+    AppearancePreferences.shared.apply(to: app)
     SettingsPreferences.register()
     let delegate = AppDelegate(appExtension: appExtension, externalDrives: externalDrives)
     app.delegate = delegate

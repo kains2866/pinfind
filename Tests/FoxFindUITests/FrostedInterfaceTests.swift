@@ -32,35 +32,32 @@ final class FrostedInterfaceTests: XCTestCase {
         }
     }
 
-    func testSearchFieldAndSettingsPlatesNeverCaptureClicks() throws {
+    func testBorderlessSearchAndFooterSettingsKeepSeparateHitTargets() throws {
         let field = SearchField(frame: NSRect(x: 0, y: 0, width: 960, height: Theme.searchHeight))
+        let footer = FooterBar(frame: NSRect(x: 0, y: 0, width: 960, height: Theme.footerHeight))
         field.text = "项目"
         for width: CGFloat in [680, 720, 960, 1200] {
             field.setFrameSize(NSSize(width: width, height: Theme.searchHeight)); field.layoutSubtreeIfNeeded()
-            let plates = field.subviews.compactMap { $0 as? TintPlate }
-            XCTAssertEqual(plates.count, 2)
-            for plate in plates {
-                XCTAssertTrue(field.bounds.contains(plate.frame))
-                XCTAssertNil(plate.hitTest(NSPoint(x: plate.frame.midX, y: plate.frame.midY)))
-            }
-            let search = try XCTUnwrap(plates.first { $0.frame.contains(field.input.frame) })
-            let settings = try XCTUnwrap(plates.first { $0.frame.contains(field.settings.frame) })
-            XCTAssertTrue(search.frame.contains(field.clear.frame))
-            XCTAssertLessThan(search.frame.maxX, settings.frame.minX)
-            XCTAssertEqual(settings.frame.width, settings.frame.height)
-            XCTAssertTrue(field.hitTest(NSPoint(x: settings.frame.maxX - 4, y: settings.frame.midY)) === field.settings)
-            for button in [field.settings, field.clear] {
-                XCTAssertTrue(field.hitTest(NSPoint(x: button.frame.midX, y: button.frame.midY)) === button)
-            }
+            footer.setFrameSize(NSSize(width: width, height: Theme.footerHeight)); footer.layoutSubtreeIfNeeded()
+            XCTAssertTrue(field.subviews.compactMap { $0 as? TintPlate }.isEmpty)
+            XCTAssertTrue(field.bounds.contains(field.clear.frame))
+            XCTAssertTrue(field.hitTest(NSPoint(x: field.clear.frame.midX, y: field.clear.frame.midY)) === field.clear)
+            let settings = footer.settings
+            XCTAssertLessThan(footer.actions.frame.maxX, settings.frame.minX)
+            XCTAssertTrue(footer.bounds.contains(settings.frame))
+            XCTAssertTrue(footer.hitTest(NSPoint(x: settings.frame.midX, y: settings.frame.midY)) === settings)
         }
     }
     func testDropdownRotationKeepsCenterAcrossTrackingRelayoutAndResize() throws {
-        let bar = SearchToolsBar(frame: NSRect(x: 0, y: 0, width: 960, height: 44))
+        let bar = SearchContextBar(frame: NSRect(x: 0, y: 0, width: 960, height: 32))
+        bar.update(text: nil, browsing: false, canBack: false, canForward: false, recursive: false,
+                   conditions: (1...10).map { .init(id: String($0), title: "Long condition number \($0)") })
         let window = NSWindow(contentRect: bar.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = bar
         for width: CGFloat in [960, 680, 960] {
             bar.frame.size.width = width; bar.needsLayout = true; bar.layoutSubtreeIfNeeded()
-            for button in [bar.scope, bar.refine, bar.match] {
+            for button in [bar.overflow] {
+                XCTAssertFalse(button.isHidden); XCTAssertFalse(button.chevron.isHidden)
                 let frame = button.chevron.frame
                 let textFrame = button.textRect
                 for expanded in [true, false, true, false] {
@@ -144,13 +141,15 @@ final class FrostedInterfaceTests: XCTestCase {
             for width: CGFloat in [680, 720, 960] {
                 let filters = FilterBar(frame: NSRect(x: 0, y: 0, width: width, height: Theme.filterHeight))
                 filters.layoutSubtreeIfNeeded(); filters.select(8); filters.layoutSubtreeIfNeeded()
-                XCTAssertTrue(filters.moreButton.active)
+                XCTAssertFalse(filters.moreButton.active)
                 let buttons = filters.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+                XCTAssertTrue(buttons.contains { $0.title == L10n.text("filter.archive") && ($0 as? ChromeButton)?.active == true })
                 for button in buttons { XCTAssertTrue(filters.bounds.contains(button.frame)) }
                 let footer = FooterBar(frame: NSRect(x: 0, y: 0, width: width, height: Theme.footerHeight))
                 footer.layoutSubtreeIfNeeded()
                 for hint in footer.subviews where !(hint is NSTextField) && !hint.isHidden {
-                    XCTAssertGreaterThanOrEqual(footer.bounds.maxY - hint.frame.maxY, 29)
+                    XCTAssertTrue(footer.bounds.contains(hint.frame))
+                    XCTAssertEqual(footer.bounds.midY, hint.frame.midY, accuracy: 0.5)
                     XCTAssertGreaterThanOrEqual(hint.frame.minX, 22)
                 }
             }

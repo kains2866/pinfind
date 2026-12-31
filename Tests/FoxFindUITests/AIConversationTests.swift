@@ -191,6 +191,32 @@ final class AIConversationTests: XCTestCase {
         manager.setEnabled(false); completions[2](.dispatched)
         XCTAssertEqual(hides, 0, "Disabling a source invalidates queued callbacks")
     }
+    func testConversationInheritsAppearanceAndKeepsSelectionWhenThemeChanges() throws {
+        _ = NSApplication.shared
+        let topic = AITopic(id: "fixture", provider: .codex, title: "Example")
+        let content = AIConversationContent(topic: topic, messages: [.init(role: "user", text: "Selected passage")], truncated: false)
+        let preview = AIConversationWindow(content: content, query: "")
+        defer { preview.close() }
+        let window = try XCTUnwrap(preview.window)
+        XCTAssertNil(window.appearance)
+        XCTAssertEqual(window.effectiveAppearance.name, NSApp.effectiveAppearance.name)
+        XCTAssertEqual(window.backgroundColor.alphaComponent, 0, "PanelSurface controls transparency across the entire window")
+        let selection = (preview.textView.string as NSString).range(of: "Selected passage")
+        preview.textView.setSelectedRange(selection)
+        for name: NSAppearance.Name in [.darkAqua, .aqua, .darkAqua] {
+            window.appearance = try XCTUnwrap(NSAppearance(named: name))
+            window.contentView?.layoutSubtreeIfNeeded()
+            XCTAssertEqual(preview.textView.selectedRange(), selection)
+            XCTAssertFalse(preview.textView.drawsBackground)
+            let attributes = preview.textView.selectedTextAttributes
+            let ink = try XCTUnwrap(attributes[.foregroundColor] as? NSColor)
+            let fill = try XCTUnwrap(attributes[.backgroundColor] as? NSColor)
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                XCTAssertEqual(ink.usingColorSpace(.sRGB), Theme.Ink.primary.usingColorSpace(.sRGB))
+                XCTAssertEqual(fill.usingColorSpace(.sRGB), Theme.Control.textSelection.usingColorSpace(.sRGB))
+            }
+        }
+    }
     func testPreviewUsesFullWindowGlassAndExposesOriginalAndCopyActions() throws {
         _ = NSApplication.shared
         let topic = AITopic(id: UUID().uuidString, provider: .codex, title: "Synthetic preview", project: "/Projects/Demo")

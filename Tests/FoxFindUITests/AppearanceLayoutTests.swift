@@ -36,7 +36,8 @@ final class AppearanceLayoutTests: XCTestCase {
                     footer.text = String(repeating: "Long status / 提示文字 ", count: 10)
                     footer.layoutSubtreeIfNeeded(); footer.layout()
                     let hints = footer.subviews.filter { !($0 is NSTextField) && $0 !== footer.collectionButton }
-                    XCTAssertEqual(hints.count, 4)
+                    XCTAssertEqual(hints.count, 5)
+                    XCTAssertTrue(hints.last === footer.settings)
                     for hint in hints {
                         XCTAssertFalse(hint.isHidden)
                         XCTAssertGreaterThanOrEqual(hint.frame.minX, 22)
@@ -58,40 +59,54 @@ final class AppearanceLayoutTests: XCTestCase {
             }
         }
     }
-    func testCustomColorsPersistAndInvalidInputKeepsPreviousColor() throws {
+    func testThemeAndGlassPersistIgnoringLegacyColors() throws {
         let suite = "FoxFindAppearanceTest-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("FFFF00", forKey: "appearance.accent")
+        defaults.set("invalid", forKey: "appearance.mode")
         let model = AppearancePreferences(defaults: defaults)
-        model.select(AppearancePreferences.presets[2])
-        XCTAssertEqual(AppearancePreferences(defaults: defaults).presetID, "mint")
-        XCTAssertTrue(model.setAccent(" #aBc ")); XCTAssertTrue(model.setSurface("#123456"))
-        XCTAssertEqual(model.accentHex, "AABBCC"); XCTAssertEqual(model.presetID, "custom")
-        XCTAssertFalse(model.setAccent("#ZZ2233")); XCTAssertFalse(model.setSurface("12345678"))
-        let restored = AppearancePreferences(defaults: defaults)
-        XCTAssertEqual(restored.accentHex, "AABBCC"); XCTAssertEqual(restored.surfaceHex, "123456")
-        XCTAssertEqual(AppearancePreferences.hex(restored.accent), "AABBCC")
+        XCTAssertEqual(model.mode, .light)
+        XCTAssertEqual(model.strength, 0.6)
+        for mode in AppearancePreferences.Mode.allCases {
+            model.select(mode)
+            XCTAssertEqual(AppearancePreferences(defaults: defaults).mode, mode)
+        }
+        model.setStrength(0.72)
+        XCTAssertEqual(AppearancePreferences(defaults: defaults).strength, 0.72)
+        model.setStrength(2); XCTAssertEqual(model.strength, 1)
+        model.setStrength(-1); XCTAssertEqual(model.strength, 0)
+        model.setStrength(.nan); XCTAssertEqual(model.strength, 0)
+        XCTAssertEqual(defaults.string(forKey: "appearance.accent"), "FFFF00")
     }
     func testThemeChangesNotifyOpenViews() throws {
         let suite = "FoxFindNotificationTest-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
         let model = AppearancePreferences(defaults: defaults)
-        let changed = expectation(forNotification: AppearancePreferences.changed, object: model)
-        model.select(AppearancePreferences.presets[1])
-        wait(for: [changed], timeout: 1)
+        let panel = PanelSurface(snapshot: false, preferences: model)
+        let window = NSWindow(contentRect: panel.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = panel
+        defer { window.close() }
+        panel.layoutSubtreeIfNeeded()
+        let tint = try XCTUnwrap(panel.subviews.compactMap { $0 as? TintPlate }.first)
+        let effect = try XCTUnwrap(panel.subviews.first { $0 !== tint })
+        model.setStrength(0)
+        XCTAssertEqual(tint.color(tint).alphaComponent, 1)
+        XCTAssertTrue(effect.isHidden)
+        model.setStrength(1)
+        XCTAssertEqual(effect.isHidden, Theme.Surface.opaque)
+        if !Theme.Surface.opaque { XCTAssertLessThan(tint.color(tint).alphaComponent, 0.6) }
+        let app = NSApplication.shared, original = app.appearance
+        defer { app.appearance = original }
+        model.apply(to: app)
+        XCTAssertEqual(app.appearance?.name, .aqua)
+        model.select(.dark); XCTAssertEqual(app.appearance?.name, .darkAqua)
+        model.select(.system); XCTAssertNil(app.appearance)
     }
-    func testCustomColorsAlwaysHaveReadableButtonAndHighlightText() throws {
-        let suite = "FoxFindContrastTest-" + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
-        let model = AppearancePreferences(defaults: defaults)
-        for hex in ["000000", "FFFFFF", "777777", "FF0000", "00FF00", "0000FF"] + AppearancePreferences.presets.map(\.accent) {
-            let color = try XCTUnwrap(AppearancePreferences.color(hex))
-            XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(color, AppearancePreferences.foreground(on: color)), 4.5)
-            model.setAccent(hex)
-            for background in ["383633", "F4F3F1"] {
-                let bg = try XCTUnwrap(AppearancePreferences.color(background))
-                XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(bg, model.readableAccent(on: bg)), 4.5)
-            }
+    func testPrimaryButtonTextMeetsMinimumContrastDuringPointerInteraction() throws {
+        for fraction in [0.0, 0.06, 0.08] {
+            let fill = try XCTUnwrap(Theme.accent.blended(withFraction: fraction, of: fraction == 0.08 ? .black : .white))
+            XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(fill, AppearancePreferences.foreground(on: fill)), 4.5)
         }
     }
     func testHighlightResolvesAgainstDrawingAppearanceEvenBeforeViewIsAttached() throws {
@@ -128,14 +143,17 @@ final class AppearanceLayoutTests: XCTestCase {
         defer { L10n.snapshotChinese = nil }
         for chinese in [true, false] {
             L10n.snapshotChinese = chinese
-            for width: CGFloat in [720, 900, 1200] {
+            for width: CGFloat in [680, 720, 900, 960, 1200] {
                 let toolbar = SearchToolsBar(frame: NSRect(x: 0, y: 0, width: width, height: Theme.toolsHeight))
                 toolbar.layoutSubtreeIfNeeded(); toolbar.layout()
                 let buttons = [toolbar.scope, toolbar.refine, toolbar.match, toolbar.list, toolbar.grid, toolbar.more]
                 for button in buttons {
-                    XCTAssertGreaterThanOrEqual(button.frame.height, 36)
-                    XCTAssertLessThanOrEqual(button.frame.maxX, width - 16)
-                    XCTAssertGreaterThanOrEqual(button.frame.minX, 16)
+                    XCTAssertTrue(button.iconOnly)
+                    XCTAssertGreaterThanOrEqual(button.frame.height, 28)
+                    XCTAssertEqual(button.frame.midY, toolbar.bounds.midY)
+                    XCTAssertLessThanOrEqual(button.frame.maxX, width - 14)
+                    XCTAssertGreaterThanOrEqual(button.frame.minX, width - toolbar.preferredWidth)
+                    XCTAssertFalse((button.toolTip ?? "").isEmpty)
                 }
                 for pair in zip(buttons, buttons.dropFirst()) { XCTAssertLessThanOrEqual(pair.0.frame.maxX, pair.1.frame.minX) }
                 toolbar.mode = .contents
@@ -151,17 +169,17 @@ final class AppearanceLayoutTests: XCTestCase {
             for text in ["", "看看", "Fox Find 2026", "很长的输入文字".repeating(20)] {
                 search.text = text; search.layoutSubtreeIfNeeded(); search.layout()
                 XCTAssertEqual(search.clear.frame.midY, search.bounds.midY, accuracy: 0.5)
-                XCTAssertEqual(search.settings.frame.midY, search.bounds.midY, accuracy: 0.5)
                 XCTAssertEqual(search.input.frame.midY, search.bounds.midY, accuracy: 0.5)
                 let cell = try XCTUnwrap(search.input.cell)
                 XCTAssertEqual(cell.drawingRect(forBounds: search.input.bounds).midY, search.input.bounds.midY, accuracy: 0.5)
                 XCTAssertLessThan(search.input.frame.maxX, search.clear.frame.minX)
-                XCTAssertEqual(search.clear.frame.size, search.settings.frame.size)
+                XCTAssertGreaterThanOrEqual(search.clear.frame.width, 28)
             }
         }
         search.text = "看看"; var cleared = false; search.onChange = { cleared = search.text.isEmpty }
         search.clear.performClick(nil); XCTAssertTrue(cleared)
-        var settingsOpened = false; search.onSettings = { settingsOpened = true }; search.settings.performClick(nil)
+        let controller = SearchViewController(snapshot: true); _ = controller.view
+        var settingsOpened = false; controller.onSettings = { settingsOpened = true }; controller.footer.settings.performClick(nil)
         XCTAssertTrue(settingsOpened)
     }
 }

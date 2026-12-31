@@ -23,6 +23,31 @@ final class SearchUsabilityTests: XCTestCase {
         controller.resultPasteboard = NSPasteboard(name: .init("FoxUsability-" + UUID().uuidString))
         return (controller, store)
     }
+    func testCompactPanelReservesSpaceForTenCompleteDoubleLineRows() throws {
+        let (c, _) = try fixture()
+        c.view.setFrameSize(Theme.panelSize)
+        c.view.needsLayout = true; c.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(c.searchField.frame.height, 56)
+        XCTAssertTrue(c.searchField.subviews.compactMap { $0 as? TintPlate }.isEmpty)
+        XCTAssertEqual(c.footer.frame.height, 36)
+        XCTAssertEqual(c.filters.frame.midY, c.toolsBar.frame.midY, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(c.filters.frame.maxX, c.toolsBar.frame.minX)
+        XCTAssertLessThanOrEqual(c.results.frame.minY, 97)
+        XCTAssertEqual(c.results.frame.maxY, c.footer.frame.minY)
+        let scroll = try XCTUnwrap(c.results.subviews.compactMap { $0 as? ResultScrollView }.first)
+        let table = try XCTUnwrap(scroll.documentView as? NSTableView)
+        scroll.updateEdgeFade()
+        XCTAssertFalse(scroll.fadesTop, "The first row must be fully legible before scrolling")
+        XCTAssertEqual(table.rowHeight, 50)
+        XCTAssertGreaterThanOrEqual(table.numberOfRows, 10)
+        XCTAssertGreaterThanOrEqual(table.rect(ofRow: 0).minY, table.visibleRect.minY)
+        XCTAssertLessThanOrEqual(table.rect(ofRow: 9).maxY, table.visibleRect.maxY)
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
+        cell.layoutSubtreeIfNeeded()
+        for child in cell.subviews where !child.isHidden && !child.frame.isEmpty {
+            XCTAssertTrue(cell.bounds.contains(child.frame), "\(child) outside \(cell.bounds)")
+        }
+    }
     func testListAndGridUseFullWidthWithoutAutomaticPreview() throws {
         let (c, _) = try fixture()
         for width: CGFloat in [900, 700] {
@@ -32,6 +57,40 @@ final class SearchUsabilityTests: XCTestCase {
                 c.results.select(3)
                 XCTAssertTrue(c.inlinePreview.isHidden); XCTAssertNil(c.inlinePreview.superview)
                 XCTAssertEqual(c.results.frame.width, width); XCTAssertNil(c.inlinePreview.loadedImagePath)
+            }
+        }
+    }
+    func testGridPageMovesByCompleteRowsAfterHeaderCompaction() throws {
+        let (c, _) = try fixture()
+        c.view.setFrameSize(Theme.panelSize); c.setGridMode(true)
+        c.view.layoutSubtreeIfNeeded(); c.results.select(1)
+        XCTAssertEqual(c.results.grid.columns, 4)
+        c.results.page(1); XCTAssertEqual(c.results.selectedRow, 9)
+        c.results.page(-1); XCTAssertEqual(c.results.selectedRow, 1)
+    }
+    func testChangingAppearancePreservesQueryAndGridSelection() throws {
+        let (c, _) = try fixture()
+        let app = NSApplication.shared, previous = app.appearance
+        let suite = "FoxSearchAppearance-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let preferences = AppearancePreferences(defaults: defaults)
+        let window = NSWindow(contentRect: c.view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentViewController = c
+        defer { window.close(); app.appearance = previous; defaults.removePersistentDomain(forName: suite) }
+        preferences.apply(to: app)
+        for grid in [false, true] {
+            c.setGridMode(grid); c.view.layoutSubtreeIfNeeded(); c.results.select(40)
+            c.results.restoreScroll(NSPoint(x: 0, y: 1760))
+            let count = c.results.grid.reloadCount, selected = c.results.selectedID, origin = c.results.scrollOrigin
+            XCTAssertNotNil(selected); XCTAssertGreaterThan(origin.y, 0)
+            for mode in [AppearancePreferences.Mode.dark, .light, .system] {
+                preferences.select(mode)
+                c.view.layoutSubtreeIfNeeded()
+                XCTAssertEqual(Theme.dark(c.view), app.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+                XCTAssertEqual(c.searchField.text, "photography")
+                XCTAssertEqual(c.results.selectedID, selected)
+                XCTAssertEqual(c.results.scrollOrigin, origin)
+                XCTAssertEqual(c.results.grid.reloadCount, count)
             }
         }
     }
@@ -214,7 +273,7 @@ final class SearchUsabilityTests: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["FOXFIND_UX_SNAPSHOTS"] else { throw XCTSkip("Opt-in visual acceptance artifacts") }
         defer { L10n.snapshotChinese = nil }
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-        for chinese in [true, false] { for dark in [true, false] { for width: CGFloat in [720, 900, 1200] {
+        for chinese in [true, false] { for dark in [true, false] { for width: CGFloat in [680, 720, 900, 960, 1200] {
             L10n.snapshotChinese = chinese
             let (c, store) = try fixture()
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 650), styleMask: .borderless, backing: .buffered, defer: false)

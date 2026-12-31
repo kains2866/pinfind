@@ -6,17 +6,17 @@ private final class KeyHint: FlippedView {
     var key: String { didSet { needsLayout = true; needsDisplay = true } }
     private let label = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
     private let keyFont = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-    private var capWidth: CGFloat { max(28, Theme.textWidth(key, font: keyFont) + 14) }
-    var desiredWidth: CGFloat { capWidth + 8 + Theme.textWidth(label.stringValue, font: label.font!) + 4 }
+    private var capWidth: CGFloat { max(22, Theme.textWidth(key, font: keyFont) + 10) }
+    var desiredWidth: CGFloat { capWidth + 6 + Theme.textWidth(label.stringValue, font: label.font!) + 4 }
     func localize(_ text: String) { label.stringValue = text; needsLayout = true }
     init(_ key: String, _ text: String) {
         self.key = key; super.init(frame: .zero); label.stringValue = text; addSubview(label)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layout() { super.layout(); label.frame = NSRect(x: capWidth + 8, y: (bounds.height - 16) / 2, width: desiredWidth - capWidth - 8, height: 16) }
+    override func layout() { super.layout(); label.frame = NSRect(x: capWidth + 6, y: (bounds.height - 16) / 2, width: desiredWidth - capWidth - 6, height: 16) }
     override func draw(_ dirtyRect: NSRect) {
         NSColor.labelColor.withAlphaComponent(0.09).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 0, y: (bounds.height - 25) / 2, width: capWidth, height: 25), xRadius: 5, yRadius: 5).fill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: (bounds.height - 20) / 2, width: capWidth, height: 20), xRadius: 5, yRadius: 5).fill()
         let size = (key as NSString).size(withAttributes: [.font: keyFont])
         (key as NSString).draw(at: NSPoint(x: (capWidth - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: [.font: keyFont, .foregroundColor: Theme.Ink.glassDetail])
     }
@@ -31,6 +31,8 @@ final class FooterBar: FlippedView {
     private let status = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
     private let hints = [KeyHint("↩", L10n.text("hint.open")), KeyHint("⌘Y", L10n.text("hint.preview"))]
     let actions = ToolbarButton()
+    let settings = ToolbarButton(symbol: "gearshape")
+    var onSettings: (() -> Void)?
     var onActions: (() -> Void)?
     let collectionButton = ToolbarButton(symbol: "tray")
     var onCollection: (() -> Void)?
@@ -76,6 +78,9 @@ final class FooterBar: FlippedView {
         actions.quietHint = true; actions.font = .systemFont(ofSize: 11.5, weight: .regular)
         actions.setAccessibilityLabel(L10n.text("workspace.actions"))
         actions.onPress = { [weak self] in self?.onActions?() }
+        addSubview(settings); settings.font = .systemFont(ofSize: 12, weight: .medium)
+        settings.onPress = { [weak self] in self?.onSettings?() }
+        localizeSettings()
         addSubview(collectionButton); collectionButton.onPress = { [weak self] in self?.onCollection?() }; updateCollection()
         actionable = false
     }
@@ -87,7 +92,7 @@ final class FooterBar: FlippedView {
         let wasVisible = (toast.layer?.presentation()?.opacity ?? Float(toast.alphaValue)) > 0
         Theme.Motion.opacity(status, to: 0, using: snapshot ? nil : Theme.Motion.basic(Theme.Motion.toastIn))
         Theme.Motion.opacity(toast, to: 1, using: snapshot ? nil : Theme.Motion.basic(Theme.Motion.toastIn))
-        if let layer = toast.layer {
+        if let layer = toast.layer, !Theme.Motion.reduced {
             Theme.Motion.animate(layer, "transform.translation.y", to: 0, using: snapshot ? nil : Theme.Motion.basic(Theme.Motion.toastIn, .easeOut), from: wasVisible ? nil : Theme.Motion.toastOffset)
         }
         if !snapshot {
@@ -98,7 +103,13 @@ final class FooterBar: FlippedView {
             }
         }
     }
+    private func localizeSettings() {
+        settings.title = L10n.text("panel.settings")
+        settings.setAccessibilityLabel(settings.title)
+        settings.toolTip = settings.title + " · ⌘,"
+    }
     func localize() {
+        localizeSettings()
         updateCollection()
         updatePreviewKey()
         for (hint, key) in zip(hints, ["open", "preview"]) { hint.localize(L10n.text("hint." + key)) }
@@ -112,24 +123,33 @@ final class FooterBar: FlippedView {
     deinit { toastTimer?.invalidate() }
     override func layout() {
         super.layout()
-        let visibleHints = (context == .calculation || context == .link || context == .application ? [hints[0]] : hints) + [syntax]
-        for hint in hints { hint.isHidden = !visibleHints.contains(where: { $0 === hint }) }
+        var visibleHints = (context == .calculation || context == .link || context == .application ? [hints[0]] : hints) + [syntax]
         let actionWidth = Theme.textWidth(actions.title, font: actions.font!) + actions.shortcutWidth + 24
-        let center = bounds.height > 40 ? bounds.height - 32 - 12.5 : bounds.midY
-        actions.frame = NSRect(x: bounds.width - 24 - actionWidth, y: center - 15, width: actionWidth, height: 30)
+        let center = bounds.midY
+        let iconOnly = bounds.width < 760 && collectionCount > 0
+        if settings.iconOnly != iconOnly { settings.iconOnly = iconOnly }
+        let settingsWidth = iconOnly ? 32 : Theme.textWidth(settings.title, font: settings.font!) + 38
+        settings.frame = NSRect(x: bounds.width - 18 - settingsWidth, y: center - 15, width: settingsWidth, height: 30)
+        actions.frame = NSRect(x: settings.frame.minX - 6 - actionWidth, y: center - 15, width: actionWidth, height: 30)
         let collectionWidth: CGFloat = collectionCount == 0 ? 0 : max(112, Theme.textWidth(collectionButton.title, font: collectionButton.font!) + 42)
-        let available = actions.frame.minX - visibleHints.reduce(0) { $0 + $1.desiredWidth } - 38 - collectionWidth
-        var gap: CGFloat = 20
+        var available = actions.frame.minX - visibleHints.reduce(0) { $0 + $1.desiredWidth } - 38 - collectionWidth
+        var gap: CGFloat = bounds.width < 800 ? 8 : 16
         var label = text
         if let compactRanking, Theme.textWidth(text, font: status.font!) + 6 > available - gap * CGFloat(visibleHints.count) {
             label = compactRanking
-            gap = min(gap, max(8, floor((available - Theme.textWidth(label, font: status.font!) - 6) / CGFloat(visibleHints.count))))
+            let required = Theme.textWidth(label, font: status.font!) + 6
+            // Keep the actual sort boundary legible before secondary keyboard hints.
+            while required > available - 8 * CGFloat(visibleHints.count), let last = visibleHints.popLast() {
+                available += last.desiredWidth
+            }
+            if !visibleHints.isEmpty { gap = min(gap, max(8, floor((available - required) / CGFloat(visibleHints.count)))) }
         }
+        for hint in hints + [syntax] { hint.isHidden = !visibleHints.contains(where: { $0 === hint }) }
         if status.stringValue != label { status.stringValue = label }
         var x = available + 38 + collectionWidth - gap * CGFloat(visibleHints.count)
         collectionButton.frame = NSRect(x: 20, y: center - 15, width: collectionWidth, height: 30)
         status.frame = NSRect(x: 24 + collectionWidth, y: center - 8, width: max(0, x - 38 - collectionWidth), height: 16)
         toast.frame = status.frame
-        for hint in visibleHints { hint.frame = NSRect(x: x, y: center - 12.5, width: hint.desiredWidth, height: 25); x += hint.desiredWidth + gap }
+        for hint in visibleHints { hint.frame = NSRect(x: x, y: center - 10, width: hint.desiredWidth, height: 20); x += hint.desiredWidth + gap }
     }
 }

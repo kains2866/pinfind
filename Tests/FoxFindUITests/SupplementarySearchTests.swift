@@ -33,8 +33,8 @@ final class SupplementarySearchTests: XCTestCase {
         cell.configure(item(nil), query: .parse("发票"), icons: icons)
         cell.layoutSubtreeIfNeeded()
         let path = try XCTUnwrap(cell.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("~/Desktop/") })
-        XCTAssertEqual(path.frame.minX, 68)
-        XCTAssertEqual(path.frame.width, 760 - 292)
+        XCTAssertEqual(path.frame.minX, 58)
+        XCTAssertEqual(path.frame.maxX, 760 - 224)
     }
     func testThumbnailFitsSquareAndReusedCellKeepsFileIcon() throws {
         _ = NSApplication.shared
@@ -57,7 +57,7 @@ final class SupplementarySearchTests: XCTestCase {
         let deadline = Date().addingTimeInterval(3)
         while !icons.isIdle && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
         XCTAssertTrue(icons.isIdle)
-        XCTAssertEqual(icon.frame.size, NSSize(width: 34, height: 34))
+        XCTAssertEqual(icon.frame.size, NSSize(width: 30, height: 30))
         XCTAssertEqual(icon.imageScaling, .scaleProportionallyUpOrDown)
         let thumbnail = try XCTUnwrap(icon.image)
         XCTAssertEqual(thumbnail.size.width / thumbnail.size.height, 4, accuracy: 0.01)

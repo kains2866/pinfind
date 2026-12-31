@@ -22,13 +22,32 @@ public final class LocalFindExtension: ApplicationExtension {
     private var showSettings: (() -> Void)?
     public convenience init() {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["LOCALFIND_TEST_PROFILE"]?.hasPrefix("/") == true {
+        let isolated = ProcessInfo.processInfo.environment["LOCALFIND_TEST_PROFILE"]?.hasPrefix("/") == true
+        let args = CommandLine.arguments
+        let settingsSnapshot = zip(args, args.dropFirst()).contains { $0 == "--state" && $1 == "settings" }
+        if args.contains("--snapshot"), settingsSnapshot || !isolated {
+            self.init(snapshotID: UUID().uuidString)
+            return
+        }
+        if isolated {
             self.init(dataDirectory: FileSearchProfile.data, defaults: UserDefaults(suiteName: FileSearchProfile.identifier + ".demo")!)
             return
         }
         #endif
         self.init(dataDirectory: FileSearchProfile.data, defaults: .standard)
     }
+    #if DEBUG
+    // Settings snapshots must never open user content stores or disclose configured paths.
+    init(snapshotID: String) {
+        let suite = "FoxFind.snapshot." + snapshotID
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.setPersistentDomain(["content.folders": ["/FoxFindDemo/Projects"], "content.labels": false], forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fixture = ContentSettings(defaults: defaults)
+        settings = fixture; previousFolders = fixture.folders; database = nil
+        semanticModels = SemanticModels(directory: FileManager.default.temporaryDirectory.appendingPathComponent(snapshotID))
+    }
+    #endif
     init(dataDirectory: URL, defaults: UserDefaults) {
         let settings = ContentSettings(defaults: defaults); self.settings = settings; previousFolders = settings.folders
         semanticModels = SemanticModels(directory: dataDirectory.appendingPathComponent("SemanticModels"))
@@ -166,21 +185,52 @@ private struct ContentSettingsView: View {
     @State private var showIssues = false
     @State private var issues = [ContentIssue]()
     @State private var loadingIssues = false
+
     var body: some View {
-        SettingsGroup(model.text("Fox Find · 内容搜索", "Fox Find · Content Search")) {
-            Toggle(model.text("启用内容搜索", "Enable content search"), isOn: $model.enabled)
-            Text(model.text("选择文件夹后，会在后台识别图片和文档。文件内容和索引均留在这台 Mac。", "Choose folders to index images and documents in the background. Files and indexes stay on this Mac."))
-                .font(.footnote).foregroundStyle(.secondary)
-            Toggle(model.text("识别图片文字 / 扫描版 PDF", "Recognize image text / scanned PDFs"), isOn: $model.images)
-            Toggle(model.text("识别图片场景和物体", "Recognize image scenes and objects"), isOn: $model.labels)
-            Text(model.text("场景标签以英文为主，常见类别附中文词。", "Scene labels are mainly English, with Chinese aliases for common categories."))
-                .font(.footnote).foregroundStyle(.secondary)
-            Toggle(model.text("搜索文档内容", "Search document contents"), isOn: $model.documents)
-            Text("PDF · Office · Pages/Numbers/Keynote · ODT/ODS/ODP · RTF · TXT/Markdown/Code")
-                .font(.footnote).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(model.text("内容索引文件夹", "Content folders")).fontWeight(.medium)
+        VStack(alignment: .leading, spacing: 16) {
+            options
+            contentFolders
+            indexingDetails.padding(.top, 8)
+        }
+    }
+
+    private func option(_ title: String, isOn: Binding<Bool>, note: String? = nil, divider: Bool = true) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                if let note { Text(note).font(.system(size: 12)).foregroundStyle(.secondary) }
+            }
+        }
+        .padding(.vertical, 6).frame(minHeight: note == nil ? 48 : 64)
+        .overlay(alignment: .top) { if divider { Divider() } }
+    }
+
+    private var options: some View {
+        SettingsGroup(model.text("内容搜索", "Content Search"), rows: true) {
+            option(model.text("启用内容搜索", "Enable content search"), isOn: $model.enabled,
+                   note: model.text("后台识别所选文件夹中的图片和文档，文件和索引都留在这台 Mac。", "Fox Find indexes images and documents in the folders you choose. Files and indexes stay on this Mac."), divider: false)
+            option(model.text("识别图片文字 / 扫描版 PDF", "Recognize image text and scanned PDFs"), isOn: $model.images)
+            option(model.text("识别图片场景和物体", "Recognize image scenes and objects"), isOn: $model.labels,
+                   note: model.text("场景标签以英文为主，常见类别附中文词。", "Most labels are in English. Common labels also appear in Chinese."))
+            option(model.text("搜索文档内容", "Search document contents"), isOn: $model.documents,
+                   note: model.text("PDF、Office、iWork、OpenDocument、RTF、TXT、Markdown 和代码", "PDF, Office, iWork, OpenDocument, RTF, TXT, Markdown and code"))
+                .help("PDF · Office · Pages/Numbers/Keynote · ODT/ODS/ODP · RTF · TXT/Markdown/Code")
+        }
+    }
+
+    private var indexStatus: String {
+        if model.running { return model.text("正在处理", "Indexing") + " \(model.completed)/\(model.total)" }
+        if !model.enabled { return model.text("内容搜索已关闭", "Content search disabled") }
+        if model.paused { return model.text("索引已暂停，缓存仍可搜索", "Indexing paused, cache searchable") }
+        if model.folders.isEmpty { return model.text("请选择内容文件夹", "Choose content folders") }
+        return model.text("等待文件变化", "Watching for changes")
+    }
+
+    private var contentFolders: some View {
+        SettingsGroup(rows: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(model.text("内容索引文件夹", "Content folders"))
                     Spacer()
                     Menu(model.text("常用文件夹", "Common Folders")) {
                         ForEach(["Desktop", "Documents", "Downloads", "Pictures"], id: \.self) { name in
@@ -190,31 +240,47 @@ private struct ContentSettingsView: View {
                             }
                         }
                     }
+                    .fixedSize().frame(minHeight: 28)
                     Button(model.text("添加文件夹…", "Add Folder…"), action: chooseFolder)
                 }
+                .frame(minHeight: 52)
                 if model.folders.isEmpty {
-                    Text(model.text("尚未选择：目前只能按文件名查找。添加素材所在文件夹后，自动识别图片和文档内容。", "None selected. Indexing begins after adding a folder; filename search is always available."))
-                        .foregroundStyle(.secondary).font(.footnote)
+                    Text(model.text("尚未选择文件夹，目前只能按文件名查找。", "No folders selected. Filename search is available."))
+                        .foregroundStyle(.secondary).font(.system(size: 12)).frame(minHeight: 28)
                 }
                 ForEach(model.folders, id: \.self) { path in
-                    HStack {
-                        Image(systemName: "folder")
-                        Text(path).font(.footnote).lineLimit(2).textSelection(.enabled)
-                        Spacer()
-                        Button { model.folders.removeAll { $0 == path } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless).help(model.text("移除文件夹并重建内容缓存", "Remove folder and rebuild content cache"))
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder").font(.system(size: 14)).foregroundStyle(.tint).accessibilityHidden(true)
+                        Text(path).font(.system(size: 12)).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(path)
+                        Spacer(minLength: 0)
+                        Button { model.folders.removeAll { $0 == path } } label: {
+                            Image(systemName: "minus.circle").font(.system(size: 14)).frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityLabel(model.text("移除 ", "Remove ") + path)
+                        .help(model.text("移除文件夹并重建内容缓存", "Remove folder and rebuild content cache"))
                     }
                 }
             }
-            HStack {
+            .padding(.bottom, 8)
+            HStack(spacing: 6) {
+                let count = model.indexed.formatted()
                 Image(systemName: model.running ? "arrow.triangle.2.circlepath" : "checkmark.circle")
-                Text(model.running ? model.text("正在处理", "Indexing") + " \(model.completed)/\(model.total)" :
-                    (!model.enabled ? model.text("内容搜索已关闭", "Content search disabled") : model.paused ? model.text("索引已暂停，缓存仍可搜索", "Indexing paused; cache searchable") : model.folders.isEmpty ? model.text("请选择内容文件夹", "Choose content folders") : model.text("等待文件变化", "Watching for changes")))
-                Spacer()
-                Text(model.text("已索引 \(model.indexed) 项", "\(model.indexed) indexed")).monospacedDigit()
-            }.font(.footnote)
-            Button(model.paused ? model.text("继续内容索引", "Resume Content Indexing") : model.text("暂停内容索引", "Pause Content Indexing")) { model.paused.toggle() }
-                .disabled(!model.enabled || model.folders.isEmpty)
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(indexStatus + " · " + model.text("已索引 \(count) 项", "\(count) indexed"))
+                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(model.paused ? model.text("继续内容索引", "Resume Indexing") : model.text("暂停内容索引", "Pause Indexing")) { model.paused.toggle() }
+                    .fixedSize().disabled(!model.enabled || model.folders.isEmpty)
+            }
+            .frame(minHeight: 50).overlay(alignment: .top) { Divider() }
+        }
+    }
+
+    private var indexingDetails: some View {
+        SettingsGroup {
             if model.running {
                 ProgressView(value: Double(min(model.completed, model.total)), total: Double(max(1, model.total)))
                 Text(model.currentFile).font(.caption).foregroundStyle(.secondary).lineLimit(1)

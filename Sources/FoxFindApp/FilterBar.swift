@@ -3,13 +3,14 @@ import FoxFindCore
 
 final class FilterBar: FlippedView, NSMenuDelegate {
     static let names = ["all", "folder", "app", "document", "image", "video", "audio", "code", "archive"]
+    private static let sortKeys: [SortKey] = [.relevance, .name, .modified, .size]
     private var buttons: [ChromeButton] = []
     private var buttonWidths: [CGFloat] = []
     private let capsule = TintPlate(radius: Theme.filterCorner, finish: .selection) { view in
-        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.19 : 0.23)
+        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.25 : 0.13)
     }
-    private var laidOut = false
-    let conversationsButton = ChromeButton("", style: .filter, size: 13.5, weight: .medium)
+    private var animateSelection = false
+    let conversationsButton = ChromeButton("", style: .filter, size: 13, weight: .medium)
     private(set) var aiSelected = false
     var showsConversations = false {
         didSet {
@@ -17,8 +18,13 @@ final class FilterBar: FlippedView, NSMenuDelegate {
             if !showsConversations && aiSelected { select(0) }
         }
     }
-    let moreButton = ToolbarButton(symbol: "ellipsis")
-    let sortButton = ChromeButton("", style: .plain, size: 13, weight: .medium)
+    let moreButton = ToolbarButton(symbol: "chevron.down")
+    let sortButton = ToolbarButton()
+    var selectedIndex: Int {
+        if aiSelected { return Self.names.count }
+        let index = Int(options.kind ?? interpretedKind ?? 0)
+        return Self.names.indices.contains(index) ? index : 0
+    }
     var onChange: (() -> Void)?
     var onKindChange: (() -> Void)?
     var interpretedKind: UInt8? { didSet { if oldValue != interpretedKind { refresh() } } }
@@ -31,22 +37,22 @@ final class FilterBar: FlippedView, NSMenuDelegate {
     override init(frame: NSRect) {
         super.init(frame: frame)
         addSubview(capsule)
-        conversationsButton.title = L10n.text("topicsTitle"); conversationsButton.refreshColors()
-        conversationsButton.leadingSymbol = FunctionalIcons.image("face-conversation")
         conversationsButton.onPress = { [weak self] in self?.selectConversations() }
-        addSubview(conversationsButton)
-        for (i, name) in Self.names.enumerated() {
-            let button = ChromeButton(L10n.text("filter." + name), style: .filter, size: 13.5, weight: .medium)
-            button.leadingSymbol = FunctionalIcons.image(["face-all", "face-folder", "face-applications", "face-document", "face-image", "face-video", "face-audio", "face-code", "face-archive"][i])
+        for i in Self.names.indices {
+            let button = ChromeButton("", style: .filter, size: 13, weight: .medium)
             button.onPress = { [weak self] in self?.select(i) }
-            buttons.append(button); buttonWidths.append(Theme.textWidth(button.title, font: button.font!) + 22); addSubview(button)
+            buttons.append(button); addSubview(button)
         }
-        sortButton.trailingSymbol = Theme.symbol("arrow.up.arrow.down", size: 10, weight: .medium)
+        addSubview(conversationsButton)
+        sortButton.font = .systemFont(ofSize: 13, weight: .medium)
         sortButton.onPress = { [weak self] in self?.showSortMenu() }
         addSubview(sortButton)
-        moreButton.iconOnly = true; moreButton.title = L10n.local("更多类型", "More types")
-        moreButton.setAccessibilityLabel(moreButton.title); moreButton.onPress = { [weak self] in self?.showTypesMenu() }
-        addSubview(moreButton); refresh()
+        moreButton.iconOnly = true
+        moreButton.onPress = { [weak self] in
+            guard let self else { return }
+            self.moreButton.present(self.makeTypesMenu())
+        }
+        addSubview(moreButton); localize()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     static func sortName(_ key: SortKey) -> String {
@@ -54,98 +60,123 @@ final class FilterBar: FlippedView, NSMenuDelegate {
     }
     func localize() {
         conversationsButton.title = L10n.text("topicsTitle"); conversationsButton.refreshColors()
+        conversationsButton.setAccessibilityLabel(conversationsButton.title)
         moreButton.title = L10n.local("更多类型", "More types"); moreButton.setAccessibilityLabel(moreButton.title)
+        moreButton.toolTip = moreButton.title
         for (i, button) in buttons.enumerated() {
             button.title = L10n.text("filter." + Self.names[i])
+            button.toolTip = button.title + " · ⌘\(i + 1)"; button.setAccessibilityLabel(button.title)
             button.refreshColors()
-            buttonWidths[i] = Theme.textWidth(button.title, font: button.font!) + 22
         }
+        buttonWidths = (buttons + [conversationsButton]).map { Theme.textWidth($0.title, font: $0.font!) + 22 }
         capsule.needsDisplay = true; refresh(); needsLayout = true
     }
     private func refresh() {
-        for (i, button) in buttons.enumerated() { button.active = !aiSelected && i == Int(options.kind ?? interpretedKind ?? 0) }
-        conversationsButton.active = aiSelected
-        let sortTitle = L10n.text("sort.label", L10n.text("sort." + Self.sortName(options.sort)))
-        sortButton.toolTip = L10n.text("sort.help")
-        sortButton.setAccessibilityLabel(sortTitle)
-        sortButton.trailingSymbol = Theme.symbol(options.sort == .relevance ? "arrow.up.arrow.down" : options.ascending ? "arrow.up" : "arrow.down", size: 10, weight: .medium)
-        let changedSort = sortButton.title != sortTitle
-        sortButton.title = sortTitle; sortButton.needsDisplay = true
-        if laidOut { moveCapsule(animated: window?.isVisible == true) }
-        if changedSort || sortButton.frame.isEmpty { needsLayout = true }
+        let selected = selectedIndex
+        for (i, button) in (buttons + [conversationsButton]).enumerated() where button.active != (i == selected) {
+            button.active = i == selected
+            button.state = button.active ? .on : .off
+            animateSelection = !capsule.frame.isEmpty && window?.isVisible == true
+        }
+        let field = L10n.text("sort." + Self.sortName(options.sort))
+        let order = options.ascending ? L10n.local("升序", "Ascending") : L10n.local("降序", "Descending")
+        let label = L10n.text("sort.label", field) + (options.sort == .relevance ? "" : " · " + order)
+        sortButton.toolTip = label + "\n" + L10n.text("sort.help")
+        sortButton.setAccessibilityLabel(label); sortButton.setAccessibilityHelp(L10n.text("sort.help"))
+        sortButton.trailingSymbol = Theme.symbol(options.sort == .relevance ? "arrow.up.arrow.down" : options.ascending ? "arrow.up" : "arrow.down", size: 11, weight: .medium)
+        if sortButton.title != field {
+            sortButton.title = field
+            sortButton.superview?.needsLayout = true; superview?.needsLayout = true
+        }
+        sortButton.needsLayout = true; sortButton.needsDisplay = true; needsLayout = true
     }
     override func layout() {
         super.layout()
-        let sortWidth: CGFloat = sortButton.superview === self ? 120 : 0
-        let available = bounds.width - 60 - sortWidth
-        var x: CGFloat = 22
-        for (i, button) in buttons.enumerated() {
-            let width = Theme.textWidth(button.title, font: button.font!) + 55
-            button.isHidden = (showsConversations && i >= 5) || x + width > available
+        let inset: CGFloat = 14, gap: CGFloat = 2, moreWidth: CGFloat = 32
+        var right = bounds.width
+        if sortButton.superview === self {
+            sortButton.isHidden = aiSelected
+            if !aiSelected {
+                right -= inset + sortButton.sortWidth
+                sortButton.frame = NSRect(x: right, y: bounds.midY - 16, width: sortButton.sortWidth, height: 32)
+            }
+        }
+        let candidates = buttons + (showsConversations ? [conversationsButton] : [])
+        conversationsButton.isHidden = !showsConversations
+        let available = max(0, right - inset - 8)
+        let required = buttonWidths.prefix(candidates.count).reduce(0, +) + gap * CGFloat(candidates.count - 1)
+        moreButton.isHidden = required <= available
+        var remaining = available - (moreButton.isHidden ? 0 : moreWidth + gap)
+        let selected = selectedIndex
+        // Reserve the active category first, then place every visible item in shortcut order.
+        if candidates.indices.contains(selected) { remaining -= buttonWidths[selected] + gap }
+        var x = inset
+        for (index, button) in candidates.enumerated() {
+            let width = buttonWidths[index]
+            button.isHidden = index != selected && width > remaining
             guard !button.isHidden else { continue }
-            button.frame = NSRect(x: x, y: 6, width: width, height: 34); x += width + 3
+            if index != selected { remaining -= width + gap }
+            button.frame = NSRect(x: x, y: bounds.midY - 14, width: width, height: 28)
+            x += width + gap
         }
-        let topicWidth = Theme.textWidth(conversationsButton.title, font: conversationsButton.font!) + 55
-        conversationsButton.isHidden = !showsConversations || x + topicWidth > available
-        if !conversationsButton.isHidden {
-            conversationsButton.frame = NSRect(x: x, y: 6, width: topicWidth, height: 34); x += topicWidth + 3
+        moreButton.frame = NSRect(x: x, y: bounds.midY - 16, width: moreWidth, height: 32)
+        capsule.isHidden = !candidates.indices.contains(selected)
+        if !capsule.isHidden {
+            Theme.Motion.frame(capsule, to: candidates[selected].frame, using: animateSelection && !Theme.Motion.reduced ? Theme.Motion.chip : nil)
         }
-        moreButton.frame = NSRect(x: x + 2, y: 6, width: 34, height: 34)
-        if sortButton.superview === self { sortButton.frame = NSRect(x: bounds.width - 138, y: 6, width: 116, height: 34) }
-        laidOut = true; moveCapsule(animated: false)
-    }
-    private func moveCapsule(animated: Bool) {
-        let selected = aiSelected ? conversationsButton : buttons[Int(options.kind ?? interpretedKind ?? 0)]
-        moreButton.active = selected.isHidden
-        Theme.Motion.frame(capsule, to: selected.isHidden ? moreButton.frame : selected.frame, using: animated && !Theme.Motion.reduced ? Theme.Motion.chip : nil)
+        animateSelection = false
     }
     func select(_ index: Int) {
-        guard !isHidden, isEnabled else { return }
+        guard !isHidden, isEnabled, Self.names.indices.contains(index) else { return }
         aiSelected = false
         options.kind = index == 0 ? nil : UInt8(index)
         onKindChange?(); onChange?()
     }
     func selectConversations() {
         guard !isHidden, isEnabled else { return }
-        aiSelected = true; options.kind = nil; refresh()
+        aiSelected = true; options.kind = nil
         onKindChange?(); onChange?()
     }
     func cycle(_ delta: Int) {
         let count = Self.names.count + (showsConversations ? 1 : 0)
-        let index = ((aiSelected ? Self.names.count : Int(options.kind ?? interpretedKind ?? 0)) + delta + count) % count
+        let index = (selectedIndex + delta + count) % count
         if index == Self.names.count { selectConversations() } else { select(index) }
     }
     func showSortMenu() {
-        guard isEnabled else { return }
+        guard isEnabled, !aiSelected else { return }
+        sortButton.present(makeSortMenu())
+    }
+    func makeSortMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self
-        for (i, key) in [SortKey.relevance, .name, .modified, .size].enumerated() {
+        for (i, key) in Self.sortKeys.enumerated() {
             let item = NSMenuItem(title: L10n.text("sort." + Self.sortName(key)), action: #selector(sortSelected(_:)), keyEquivalent: "")
             item.tag = i; item.target = self; item.state = options.sort == key ? .on : .off
             menu.addItem(item)
         }
-        sortButton.hovered = true; defer { sortButton.hovered = false }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sortButton.bounds.height), in: sortButton)
+        return menu
     }
-    private func showTypesMenu() {
+    func makeTypesMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self
         for (index, name) in Self.names.enumerated() {
             let item = NSMenuItem(title: L10n.text("filter." + name), action: #selector(typeSelected(_:)), keyEquivalent: "")
-            item.target = self; item.tag = index; item.state = !aiSelected && Int(options.kind ?? interpretedKind ?? 0) == index ? .on : .off
-            item.image = buttons[index].leadingSymbol; menu.addItem(item)
+            item.target = self; item.tag = index; item.state = selectedIndex == index ? .on : .off
+            menu.addItem(item)
         }
         if showsConversations {
             menu.addItem(.separator())
             let topics = NSMenuItem(title: L10n.text("topicsTitle"), action: #selector(topicsSelected), keyEquivalent: "")
-            topics.target = self; topics.state = aiSelected ? .on : .off; topics.image = conversationsButton.leadingSymbol; menu.addItem(topics)
+            topics.target = self; topics.state = aiSelected ? .on : .off; topics.image = FunctionalIcons.image("face-conversation"); menu.addItem(topics)
         }
-        moreButton.present(menu)
+        return menu
     }
     @objc private func topicsSelected() { selectConversations() }
     @objc private func typeSelected(_ item: NSMenuItem) { select(item.tag) }
     @objc private func sortSelected(_ item: NSMenuItem) {
-        let key = [SortKey.relevance, .name, .modified, .size][item.tag]
-        options.ascending = options.sort == key && key != .relevance ? !options.ascending : key == .name
-        options.sort = key; onSortChange?(); onChange?()
+        guard isEnabled, !aiSelected, Self.sortKeys.indices.contains(item.tag) else { return }
+        let key = Self.sortKeys[item.tag]
+        var next = options
+        next.ascending = options.sort == key && key != .relevance ? !options.ascending : key == .name
+        next.sort = key; options = next; onSortChange?(); onChange?()
     }
     func menuWillOpen(_ menu: NSMenu) { MenuIcons.decorate(menu); onMenuTracking?(true) }
     func menuDidClose(_ menu: NSMenu) { onMenuTracking?(false) }

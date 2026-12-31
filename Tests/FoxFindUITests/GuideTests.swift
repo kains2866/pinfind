@@ -26,13 +26,47 @@ final class GuideTests: XCTestCase {
                 for child in node.subviews { if let panel = surface(in: child) { return panel } }
                 return nil
             }
-            for compact in [true, false, true] {
-                host.rootView = GuideCard(model: model, compact: compact)
+            for (compact, snapshot) in [(true, false), (false, false), (true, false), (false, true)] {
+                host.rootView = GuideCard(model: model, compact: compact, snapshot: snapshot)
                 host.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-                let panel = try XCTUnwrap(surface(in: host))
-                XCTAssertEqual(panel.subviews.filter { !($0 is TintPlate) }.count, compact ? 0 : 1)
+                if compact {
+                    XCTAssertNil(surface(in: host), "An embedded guide must not create another window surface")
+                } else {
+                    let panel = try XCTUnwrap(surface(in: host))
+                    XCTAssertEqual(panel.subviews.filter { !($0 is TintPlate) }.count, snapshot ? 0 : 1)
+                }
             }
+        }
+    }
+
+    func testDetachedGuideInheritsTheAppAndTracksExplicitParentOverridesWithoutMoving() throws {
+        guard let screen = NSScreen.main, screen.visibleFrame.width >= 1000 else { throw XCTSkip("Detached guide needs horizontal screen space") }
+        try isolated { defaults in
+            let model = GuideModel(defaults: defaults, returningUser: false)
+            model.send(.start)
+            let frame = NSRect(x: screen.visibleFrame.minX + 24, y: screen.visibleFrame.minY + 24, width: 600, height: 500)
+            let parent = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            parent.isReleasedWhenClosed = false
+            let content = try XCTUnwrap(parent.contentView)
+            let anchor = NSView(frame: NSRect(x: 20, y: 20, width: 100, height: 32))
+            let overlay = GuideOverlay(model: model, allowsDetached: true)
+            overlay.frame = content.bounds
+            content.addSubview(anchor); content.addSubview(overlay)
+            defer { overlay.removeFromSuperview(); parent.close() }
+            parent.orderFront(nil); overlay.point(to: anchor, lower: false); overlay.layoutSubtreeIfNeeded()
+            let child = try XCTUnwrap(parent.childWindows?.first)
+            XCTAssertNil(child.appearance)
+            XCTAssertTrue(child.appearanceSource === parent)
+            let initialFrame = child.frame
+            for name: NSAppearance.Name in [.aqua, .darkAqua, .aqua] {
+                parent.appearance = try XCTUnwrap(NSAppearance(named: name))
+                XCTAssertEqual(child.effectiveAppearance.name, parent.effectiveAppearance.name)
+                XCTAssertEqual(child.frame, initialFrame)
+            }
+            parent.appearance = nil
+            XCTAssertNil(child.appearance)
+            XCTAssertEqual(child.effectiveAppearance.name, NSApp.effectiveAppearance.name)
         }
     }
 

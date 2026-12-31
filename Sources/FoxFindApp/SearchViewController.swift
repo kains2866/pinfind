@@ -115,7 +115,6 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var timer: Timer?
     private var stateView: NSView?
     private var languageObserver: NSObjectProtocol?
-    private var themeObserver: NSObjectProtocol?
     private var menuTracking = false, dragging = false
     private var trackedMenus: Set<ObjectIdentifier> = []
     private var manualMenuTracking = false
@@ -199,9 +198,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         guideOverlay?.isHidden = !visible
         guard visible, let overlay = guideOverlay else { return }
-        let anchor: NSView = guide.cardStep == .result ? footer.actions : guide.cardStep == .contentOffer ? searchField.settings : searchField.input
+        let anchor: NSView = guide.cardStep == .result ? footer.actions : guide.cardStep == .contentOffer ? footer.settings : searchField.input
         overlay.frame = view.bounds
-        overlay.point(to: anchor, lower: guide.cardStep != .search && guide.cardStep != .contentOffer)
+        overlay.point(to: anchor, lower: guide.cardStep != .search)
         overlay.layoutSubtreeIfNeeded()
     }
     func performGuideResultAction() {
@@ -244,7 +243,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             }
             cachePressure = pressure; pressure.resume()
         }
-        [searchField, filters, toolsBar, results, conversations, idle, empty, indexing, quickResults, footer, syntax, contextBar, actionPalette].forEach(view.addSubview)
+        [searchField, topLine, filters, toolsBar, results, conversations, idle, empty, indexing, quickResults, footer, bottomLine, syntax, contextBar, actionPalette].forEach(view.addSubview)
         toolsBar.sortControl = filters.sortButton
         inlinePreview.isHidden = true; inlinePreview.allowsLoading = false
         inlinePreview.onActions = { [weak self] in self?.showActions() }
@@ -376,7 +375,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             return QuickLook.Revision(size: item.size, modified: item.modified)
         }
         quickLook.onKey = { [weak self] event in self?.handleKey(event) ?? false }
-        searchField.onSettings = { [weak self] in self?.onSettings?() }
+        footer.onSettings = { [weak self] in self?.onSettings?() }
         empty.onAssistance = { [weak self] in
             guard let self else { return }
             if self.results.result?.refinementPaused == true { self.continueRefinement() }
@@ -384,12 +383,6 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             else { self.onSettings?() }
         }
         languageObserver = NotificationCenter.default.addObserver(forName: L10n.changed, object: nil, queue: .main) { [weak self] _ in self?.localize() }
-        themeObserver = NotificationCenter.default.addObserver(forName: AppearancePreferences.changed, object: AppearancePreferences.shared, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            self.filters.localize(); self.toolsBar.refreshColors(); self.results.localize()
-            func redraw(_ node: NSView) { node.needsDisplay = true; node.subviews.forEach(redraw) }
-            redraw(self.view)
-        }
         setState(.idle)
         if !snapshot {
             filters.options = SettingsPreferences.searchOptions()
@@ -403,7 +396,6 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         timer?.invalidate()
         historyWork?.cancel()
         if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) }
-        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
     }
     private func localize() {
         footer.spacePreview = browsingResults && previewWithSpace
@@ -423,10 +415,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let w = view.bounds.width, h = view.bounds.height, px = Theme.pixel(view)
         searchField.frame = NSRect(x: 0, y: 0, width: w, height: Theme.searchHeight)
         topLine.frame = NSRect(x: 0, y: Theme.searchHeight, width: w, height: px)
-        filters.frame = NSRect(x: 0, y: Theme.searchHeight + px, width: w, height: Theme.filterHeight)
-        toolsBar.frame = NSRect(x: 0, y: Theme.searchHeight + Theme.filterHeight + px, width: w, height: Theme.toolsHeight)
         toolsBar.isHidden = filters.aiSelected
-        let contextTop: CGFloat = Theme.searchHeight + Theme.filterHeight + (filters.aiSelected ? 0 : Theme.toolsHeight) + px
+        let toolsWidth = filters.aiSelected ? 0 : min(w, toolsBar.preferredWidth)
+        filters.frame = NSRect(x: 0, y: Theme.searchHeight, width: w - toolsWidth, height: Theme.filterHeight)
+        toolsBar.frame = NSRect(x: filters.frame.maxX, y: Theme.searchHeight, width: toolsWidth, height: Theme.toolsHeight)
+        let contextTop = filters.frame.maxY
         let contextHeight: CGFloat = contextBar.isHidden ? 0 : 32
         contextBar.frame = NSRect(x: 0, y: contextTop, width: w, height: contextHeight)
         let top = contextTop + contextHeight
@@ -442,7 +435,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let actionWidth = min(L10n.chinese ? 350 : 390, w - 48)
         let actionHeight = filters.aiSelected ? min(420, CGFloat(actionPalette.actions.count) * 42 + 82) : 420
         actionPalette.frame = NSRect(x: w - 24 - actionWidth, y: Theme.searchHeight + 8, width: actionWidth, height: min(actionHeight, max(240, h - Theme.searchHeight - Theme.footerHeight - 20)))
-        bottomLine.frame = NSRect(x: 0, y: h - 34 - px, width: w, height: px)
+        bottomLine.frame = NSRect(x: 0, y: h - Theme.footerHeight, width: w, height: px)
         footer.frame = NSRect(x: 0, y: h - Theme.footerHeight, width: w, height: Theme.footerHeight)
         if guide?.active == true { searchField.layoutSubtreeIfNeeded(); footer.layoutSubtreeIfNeeded() }
         refreshGuide()
@@ -921,10 +914,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         quickResults.isHidden = visible || quickResults.items.isEmpty
         footer.actionable = !visible && stateView == nil && (results.result?.total ?? 0) > 0
         syntax.isHidden = false
-        Theme.Motion.opacity(syntax, to: visible ? 1 : 0, using: snapshot ? nil : Theme.Motion.chip)
-        if let layer = syntax.layer { Theme.Motion.animate(layer, "transform.translation.y", to: visible ? 0 : 8, using: snapshot ? nil : Theme.Motion.chip) }
+        let animate = !snapshot && !Theme.Motion.reduced
+        Theme.Motion.opacity(syntax, to: visible ? 1 : 0, using: animate ? Theme.Motion.chip : nil)
+        if let layer = syntax.layer { Theme.Motion.animate(layer, "transform.translation.y", to: visible || !animate ? 0 : 8, using: animate ? Theme.Motion.chip : nil) }
         if !visible {
-            if snapshot { syntax.isHidden = true }
+            if !animate { syntax.isHidden = true }
             else { DispatchQueue.main.asyncAfter(deadline: .now() + Theme.Motion.chip.settlingDuration) { [weak self] in if self?.syntaxVisible == false { self?.syntax.isHidden = true } } }
         }
     }
@@ -1048,7 +1042,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if syntaxVisible && event.keyCode == 53 { toggleSyntax(false); return true }
         if syntaxVisible { return false }
         if event.keyCode == 53, guideOverlay?.isHidden == false { guide?.dismiss(); return true }
-        if event.keyCode == 48, guideOverlay?.isHidden == false { return false }
+        if event.keyCode == 48, guideOverlay?.isHidden == false || NSApp.isFullKeyboardAccessEnabled { return false }
+        if view.window?.firstResponder is PanelButton, flags.intersection([.command, .control, .option]).isEmpty,
+           [36, 76, 49].contains(event.keyCode) { return false }
         if let overlay = guideOverlay, !overlay.isHidden, let responder = view.window?.firstResponder as? NSView,
            responder.isDescendant(of: overlay), flags.intersection([.command, .control, .option]).isEmpty,
            [36, 76, 49, 123, 124, 125, 126].contains(event.keyCode) { return false }
@@ -1492,7 +1488,7 @@ extension SearchViewController {
         location.submenu = makeScopeMenu(); location.submenu?.delegate = nil; menu.addItem(location)
         let type = NSMenuItem(title: L10n.text("filter.type"), action: nil, keyEquivalent: ""), types = NSMenu()
         for (index, name) in FilterBar.names.enumerated() {
-            let action = SearchAction(id: "kind:\(index)", title: L10n.text("filter." + name), symbol: MenuIcons.kind(index), checked: Int(filters.options.kind ?? 0) == index) { [weak self] in self?.filters.select(index) }
+            let action = SearchAction(id: "kind:\(index)", title: L10n.text("filter." + name), symbol: MenuIcons.kind(index), checked: filters.selectedIndex == index) { [weak self] in self?.filters.select(index) }
             types.addItem(action.menuItem())
         }
         type.submenu = types; menu.addItem(type)
@@ -1532,6 +1528,11 @@ extension SearchViewController {
         menu.addItem(.separator())
         let clear = NSMenuItem(title: L10n.text("tools.clearFilters"), action: #selector(clearRefinement), keyEquivalent: "")
         clear.target = self; clear.isEnabled = toolsBar.refinement.active; menu.addItem(clear)
+        if filters.options.kind != nil && similarityPath == nil && !browsingFolder {
+            menu.addItem(SearchAction(id: "clearConditions", title: L10n.text("tools.clearConditions"), symbol: "xmark.circle") { [weak self] in
+                self?.clearSearchConditions()
+            }.menuItem())
+        }
         menu.addItem(.separator())
         let hint = NSMenuItem(title: L10n.text("workspace.indexingMetadata"), action: nil, keyEquivalent: ""); hint.isEnabled = false; menu.addItem(hint)
         return menu

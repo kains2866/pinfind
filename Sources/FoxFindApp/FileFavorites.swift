@@ -117,12 +117,15 @@ final class FileFavorites {
     }
 }
 
-final class FavoriteStarButton: NSButton {
+final class FavoriteStarButton: PanelButton {
     private let symbol = NSImageView()
     private var tracking: NSTrackingArea?
     private var hovered = false
     var onPress: (() -> Void)?
-    var isFavorite = false { didSet { refresh() } }
+    private var displayedChinese = L10n.chinese
+    var isFavorite = false { didSet {
+        if oldValue != isFavorite || displayedChinese != L10n.chinese { refresh() }
+    } }
     override init(frame: NSRect) {
         super.init(frame: frame)
         isBordered = false; setButtonType(.momentaryChange)
@@ -132,18 +135,20 @@ final class FavoriteStarButton: NSButton {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func refresh() {
+        displayedChinese = L10n.chinese
         symbol.image = Theme.symbol(isFavorite ? "star.fill" : "star", size: 13, weight: .medium)
         symbol.contentTintColor = isFavorite ? Theme.accentText(self) : Theme.Ink.glassDetail
         title = L10n.text(isFavorite ? "file.unfavorite" : "file.favorite")
-        state = isFavorite ? .on : .off; setAccessibilityLabel(title); needsDisplay = true
+        state = isFavorite ? .on : .off; toolTip = title; setAccessibilityLabel(title); needsDisplay = true
     }
-    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refresh() }
     override func layout() { super.layout(); symbol.frame = NSRect(x: bounds.midX - 8, y: bounds.midY - 8, width: 16, height: 16) }
-    override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        !isHidden && isEnabled && bounds.contains(convert(point, from: superview)) ? self : nil
+    }
     override func draw(_ dirtyRect: NSRect) {
-        if hovered || cell?.isHighlighted == true {
-            NSColor.labelColor.withAlphaComponent(0.08).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        if isEnabled && (hovered || cell?.isHighlighted == true) {
+            (cell?.isHighlighted == true ? Theme.Control.pressed : Theme.Control.rowHover).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
         }
     }
     override func updateTrackingAreas() {

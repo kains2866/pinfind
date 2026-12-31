@@ -365,7 +365,7 @@ final class AssetWorkspaceTests: XCTestCase {
             controller.view.frame = NSRect(origin: .zero, size: Theme.panelSize)
             try controller.prepareSnapshot(state: "results", query: "jpg", options: .init(), store: index(URL(fileURLWithPath: "/generated"), names: ["a.jpg", "b.jpg"]), selection: 0)
             controller.view.layoutSubtreeIfNeeded()
-            XCTAssertEqual(controller.results.frame.minY, Theme.searchHeight + Theme.filterHeight + Theme.toolsHeight + 32 + Theme.pixel(controller.view), accuracy: 0.5)
+            XCTAssertEqual(controller.results.frame.minY, Theme.searchHeight + Theme.filterHeight + 32, accuracy: 0.5)
             XCTAssertTrue(controller.contextBar.conditions.contains { $0.id == "token:ext:jpg" })
             controller.toolsBar.grid.performClick(nil)
             XCTAssertTrue(controller.results.gridMode); XCTAssertTrue(controller.toolsBar.grid.iconOnly)

@@ -42,7 +42,7 @@ final class DropdownChevron: FlippedView {
 
 // Quiet controls retain generous hit targets without permanent button blocks.
 final class ToolbarButton: ChromeButton {
-    enum Selection { case underline, tint }
+    enum Selection { case underline, tint, segment }
     var selection: Selection = .tint
     var shortcutHint: String? { didSet { needsLayout = true; needsDisplay = true } }
     var quietHint = false {
@@ -52,11 +52,10 @@ final class ToolbarButton: ChromeButton {
         }
     }
     private var hintLabel: NSTextField?
-    var shortcutWidth: CGFloat { shortcutHint.map { max(28, Theme.textWidth($0, font: .systemFont(ofSize: 10.5, weight: .medium)) + 14) } ?? 0 }
+    var shortcutWidth: CGFloat { shortcutHint.map { max(22, Theme.textWidth($0, font: .systemFont(ofSize: 10.5, weight: .medium)) + 10) } ?? 0 }
     var symbolName: String? { didSet { icon.image = symbolName.map { Theme.symbol($0, size: 14, weight: .medium) }; needsLayout = true } }
     var showsChevron = false { didSet { needsLayout = true } }
-    var contentInset: CGFloat? { didSet { needsLayout = true } }
-    var preferredWidth: CGFloat { Theme.textWidth(title, font: font!) + (symbolName == nil ? 0 : 22) + (showsChevron ? 14 : 0) + 32 }
+    var sortWidth: CGFloat { Theme.textWidth(title, font: font!) + 38 }
     var iconFrame: NSRect { icon.frame }
     var iconOnly = false { didSet { needsLayout = true; needsDisplay = true } }
     private let icon = NSImageView()
@@ -71,7 +70,7 @@ final class ToolbarButton: ChromeButton {
     }
     func setMenuExpanded(_ expanded: Bool) {
         menuExpanded = expanded; needsDisplay = true
-        chevron.setExpanded(expanded)
+        if showsChevron && !iconOnly { chevron.setExpanded(expanded) }
     }
     private(set) var textRect = NSRect.zero
     init(symbol: String? = nil, selection: Selection = .tint) {
@@ -83,16 +82,22 @@ final class ToolbarButton: ChromeButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layout() {
         super.layout()
-        icon.isHidden = symbolName == nil; chevron.isHidden = !showsChevron || iconOnly
+        icon.isHidden = symbolName == nil && trailingSymbol == nil; chevron.isHidden = !showsChevron || iconOnly
         if iconOnly {
             icon.frame = NSRect(x: (bounds.width - 18) / 2, y: (bounds.height - 18) / 2, width: 18, height: 18)
             textRect = .zero
         } else {
-            let prefix: CGFloat = shortcutHint != nil ? shortcutWidth + 8 : symbolName == nil ? 0 : 22, suffix: CGFloat = showsChevron ? 14 : 0
-            let available = max(0, bounds.width - (contentInset.map { $0 * 2 } ?? 16) - prefix - suffix)
+            let prefix: CGFloat = shortcutHint != nil ? shortcutWidth + 8 : symbolName == nil ? 0 : 22
+            let suffix: CGFloat = trailingSymbol != nil ? 18 : showsChevron ? 14 : 0
+            let available = max(0, bounds.width - 16 - prefix - suffix)
             let textWidth = min(available, Theme.textWidth(title, font: font!))
-            let x = contentInset ?? (bounds.width - textWidth - prefix - suffix) / 2
-            icon.frame = NSRect(x: x, y: (bounds.height - 16) / 2, width: 16, height: 16)
+            let x = (bounds.width - textWidth - prefix - suffix) / 2
+            if let trailingSymbol {
+                icon.image = trailingSymbol
+                icon.frame = NSRect(x: x + textWidth + 5, y: bounds.midY - 6, width: 12, height: 12)
+            } else {
+                icon.frame = NSRect(x: x, y: (bounds.height - 16) / 2, width: 16, height: 16)
+            }
             let height = (title as NSString).size(withAttributes: [.font: font!]).height
             textRect = NSRect(x: x + prefix, y: (bounds.height - height) / 2, width: textWidth, height: height + 1)
             hintLabel?.stringValue = title; hintLabel?.font = font
@@ -101,11 +106,16 @@ final class ToolbarButton: ChromeButton {
         }
     }
     override func draw(_ dirtyRect: NSRect) {
-        let selectedInk = Theme.accentText(self)
+        let grouped = selection == .segment
+        let selectedInk = grouped ? NSColor.labelColor : Theme.accentText(self)
         let ink: NSColor = active ? selectedInk : (hovered ? .labelColor : Theme.Ink.glassDetail)
-        if active && selection == .tint || hovered || menuExpanded || cell?.isHighlighted == true {
-            (active ? selectedInk.withAlphaComponent(0.14) : NSColor.labelColor.withAlphaComponent(0.055)).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 2), xRadius: 16, yRadius: 16).fill()
+        let pressed = isEnabled && (menuExpanded || cell?.isHighlighted == true)
+        if active && selection != .underline || (isEnabled && hovered) || pressed {
+            let alpha: CGFloat = pressed ? (active ? 0.24 : 0.15) : active ? (hovered ? 0.18 : 0.13) : 0.065
+            (active ? selectedInk : NSColor.labelColor).withAlphaComponent(alpha).setFill()
+            let radius = grouped ? Theme.Surface.controlRadius - 2 : Theme.Surface.controlRadius
+            let rect = bounds.insetBy(dx: grouped ? 2 : 1, dy: grouped ? 4 : 2)
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
         }
         if active && selection == .underline {
             selectedInk.setFill()
@@ -115,8 +125,8 @@ final class ToolbarButton: ChromeButton {
         hintLabel?.textColor = color
         icon.contentTintColor = color; chevron.tint = color
         if let shortcutHint {
-            let rect = NSRect(x: textRect.minX - shortcutWidth - 8, y: (bounds.height - 25) / 2, width: shortcutWidth, height: 25)
-            NSColor.labelColor.withAlphaComponent(0.09).setFill(); NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill()
+            let rect = NSRect(x: textRect.minX - shortcutWidth - 8, y: (bounds.height - 20) / 2, width: shortcutWidth, height: 20)
+            NSColor.labelColor.withAlphaComponent(0.09).setFill(); NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
             let font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
             let size = (shortcutHint as NSString).size(withAttributes: [.font: font])
             (shortcutHint as NSString).draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: [.font: font, .foregroundColor: color])
@@ -126,7 +136,7 @@ final class ToolbarButton: ChromeButton {
             (title as NSString).draw(in: textRect, withAttributes: [.font: font!, .foregroundColor: color, .paragraphStyle: paragraph])
         }
     }
-    override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { !isHidden && bounds.contains(convert(point, from: superview)) ? self : nil }
 }
 
 final class SearchToolsBar: FlippedView {
@@ -134,9 +144,20 @@ final class SearchToolsBar: FlippedView {
     var onMatch: (() -> Void)?
     let scope = ToolbarButton(symbol: "folder"), refine = ToolbarButton(symbol: "slider.horizontal.3")
     let more = ToolbarButton(symbol: "ellipsis")
-    let list = ToolbarButton(symbol: "list.bullet"), grid = ToolbarButton(symbol: "square.grid.2x2")
-    var sortControl: ChromeButton? { didSet { if let sortControl { addSubview(sortControl) }; needsLayout = true } }
-    private let viewModePlate = TintPlate(radius: Theme.Surface.capsuleRadius, finish: .selection) { _ in NSColor.labelColor.withAlphaComponent(0.035) }
+    let list = ToolbarButton(symbol: "list.bullet", selection: .segment), grid = ToolbarButton(symbol: "square.grid.2x2", selection: .segment)
+    var sortControl: ToolbarButton? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let sortControl { addSubview(sortControl, positioned: .below, relativeTo: list) }
+            needsLayout = true
+        }
+    }
+    private let viewModePlate = TintPlate(radius: Theme.Surface.controlRadius, finish: .selection) { _ in NSColor.labelColor.withAlphaComponent(0.055) }
+    private let iconWidth: CGFloat = 32, gap: CGFloat = 2, rightInset: CGFloat = 14
+    var preferredWidth: CGFloat {
+        // Six icons, with no gap between the two view-mode segments.
+        6 * iconWidth + 4 * gap + rightInset + (sortControl.map { $0.sortWidth + gap } ?? 0)
+    }
     var onMode: ((SearchMode) -> Void)?
     var onScope: (() -> Void)?, onRefine: (() -> Void)?, onMore: (() -> Void)?
     var mode: SearchMode = .combined { didSet { localize() } }
@@ -146,12 +167,11 @@ final class SearchToolsBar: FlippedView {
     var gridMode = false { didSet { refreshColors() } }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        addSubview(match); addSubview(viewModePlate)
-        match.showsChevron = true; match.onPress = { [weak self] in self?.onMatch?() }
-        [scope, refine, list, grid, more].forEach(addSubview)
-        scope.showsChevron = true; refine.showsChevron = true
-        [scope, refine, match].forEach { $0.contentInset = 16 }
-        list.iconOnly = true; grid.iconOnly = true; more.iconOnly = true
+        addSubview(viewModePlate)
+        for button in [scope, refine, match, list, grid, more] {
+            button.iconOnly = true; addSubview(button)
+        }
+        match.onPress = { [weak self] in self?.onMatch?() }
         scope.onPress = { [weak self] in self?.onScope?() }; refine.onPress = { [weak self] in self?.onRefine?() }
         more.onPress = { [weak self] in self?.onMore?() }
         localize()
@@ -168,9 +188,9 @@ final class SearchToolsBar: FlippedView {
     func localize() {
         let key = mode == .combined ? "combined" : mode == .names ? "names" : "contents"
         match.title = L10n.text("tools.method", L10n.text("tools." + key))
-        match.toolTip = L10n.text("tools." + key + "Help")
+        match.toolTip = match.title + "\n" + L10n.text("tools." + key + "Help")
         scope.title = (contextFolder ?? folder).map { URL(fileURLWithPath: $0).lastPathComponent } ?? L10n.text("project.all")
-        scope.toolTip = contextFolder ?? folder ?? L10n.text("tools.locationHelp")
+        scope.toolTip = L10n.text("filter.location") + "\n" + (contextFolder ?? folder ?? L10n.text("tools.locationHelp"))
         let count = (refinement.media == .all ? 0 : 1) + (refinement.tag.isEmpty ? 0 : 1) + (refinement.minWidth == nil ? 0 : 1) + (refinement.minHeight == nil ? 0 : 1) + (refinement.hasCaptureFilter ? 1 : 0)
         refine.title = count == 0 ? L10n.text("tools.filters") : L10n.text("tools.filterCount", String(count))
         var conditions: [String] = []
@@ -179,27 +199,25 @@ final class SearchToolsBar: FlippedView {
         if let width = refinement.minWidth { conditions.append(L10n.text("workspace.widthOver", String(width - 1))) }
         if let height = refinement.minHeight { conditions.append(L10n.text("workspace.heightOver", String(height - 1))) }
         if refinement.hasCaptureFilter { conditions.append(refinement.captureDescription) }
-        refine.toolTip = conditions.isEmpty ? L10n.text("tools.filterHelp") : conditions.joined(separator: " · ")
+        refine.toolTip = refine.title + "\n" + (conditions.isEmpty ? L10n.text("tools.filterHelp") : conditions.joined(separator: " · "))
         list.title = L10n.text("asset.list"); grid.title = L10n.text("asset.grid"); more.title = L10n.text("tools.more")
         for button in [list, grid] { button.toolTip = button.title }
         more.toolTip = L10n.text("tools.moreHelp")
-        for button in [match, scope, refine, list, grid, more] { button.setAccessibilityLabel(button.title) }
+        for button in [match, scope, refine, list, grid, more] {
+            button.setAccessibilityLabel(button.title); button.setAccessibilityHelp(button.toolTip)
+        }
         refreshColors()
     }
     override func layout() {
         super.layout()
-        let y: CGFloat = 2
-        more.frame = NSRect(x: bounds.width - 56, y: y, width: 36, height: 36)
-        grid.frame = NSRect(x: more.frame.minX - 40, y: y, width: 36, height: 36)
-        list.frame = grid.frame.offsetBy(dx: -36, dy: 0)
+        guard !bounds.isEmpty else { return }
+        var x = bounds.width - preferredWidth
+        let controls: [ToolbarButton?] = [scope, refine, match, sortControl, list, grid, more]
+        for case let button? in controls {
+            let width = button === sortControl ? button.sortWidth : iconWidth
+            button.frame = NSRect(x: x, y: bounds.midY - 16, width: width, height: 32)
+            x += width + (button === list ? 0 : gap)
+        }
         viewModePlate.frame = list.frame.union(grid.frame).insetBy(dx: 0, dy: 2)
-        let sortWidth: CGFloat = sortControl == nil ? 0 : 108
-        sortControl?.frame = NSRect(x: list.frame.minX - sortWidth - 8, y: y, width: sortWidth, height: 36)
-        let available = list.frame.minX - sortWidth - 38
-        let scopeWidth = min(156, max(96, scope.preferredWidth))
-        let refineWidth = min(140, refine.preferredWidth)
-        scope.frame = NSRect(x: 22, y: y, width: scopeWidth, height: 36)
-        refine.frame = NSRect(x: scope.frame.maxX + 4, y: y, width: refineWidth, height: 36)
-        match.frame = NSRect(x: refine.frame.maxX + 4, y: y, width: min(match.preferredWidth, max(104, available - scopeWidth - refineWidth - 8)), height: 36)
     }
 }

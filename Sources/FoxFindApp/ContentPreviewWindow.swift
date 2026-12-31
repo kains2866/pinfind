@@ -2,11 +2,6 @@ import AppKit
 import PDFKit
 import FoxFindCore
 
-private final class PreviewSurface: NSView {
-    override func draw(_ dirtyRect: NSRect) { NSColor.windowBackgroundColor.setFill(); bounds.fill() }
-    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
-}
-
 struct ContentMatchIndex {
     let preview: ExtractedTextPreview
     func matches(_ needle: String) -> [NSRange] {
@@ -66,17 +61,18 @@ final class ContentPreviewWindow: NSWindowController, NSSearchFieldDelegate, NSW
     private var pending: DispatchWorkItem?
     private var rendered: NSRange?
     private var previewKeys: PreviewKeys?, pdfKeys: PreviewKeys?
-    init(preview: ExtractedTextPreview, query: String) {
+    init(preview: ExtractedTextPreview, query: String, snapshot: Bool = false) {
         self.preview = preview; index = ContentMatchIndex(preview: preview)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 620), styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 620), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: window)
         window.delegate = self
         previewKeys = PreviewKeys(window: window) { [weak self] in self?.close() }
         window.title = URL(fileURLWithPath: preview.path).lastPathComponent + " · " + L10n.text("workspace.textPreview")
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 600, height: 350)
-        let container = PreviewSurface(); window.contentView = container
+        window.isOpaque = false; window.backgroundColor = .clear; window.titlebarAppearsTransparent = true
+        let container = PanelSurface(snapshot: snapshot); window.contentView = container
         let path = NSTextField(wrappingLabelWithString: preview.path)
-        path.font = .systemFont(ofSize: 11); path.textColor = .secondaryLabelColor; path.isSelectable = true; path.maximumNumberOfLines = 2
+        path.font = .systemFont(ofSize: 11); path.textColor = Theme.Ink.glassDetail; path.isSelectable = true; path.maximumNumberOfLines = 2
         find.placeholderString = L10n.text("workspace.findText"); find.delegate = self; find.stringValue = query
         let previous = ChromeButton("↑", style: .plain, size: 15, weight: .medium)
         let next = ChromeButton("↓", style: .plain, size: 15, weight: .medium)
@@ -95,9 +91,12 @@ final class ContentPreviewWindow: NSWindowController, NSSearchFieldDelegate, NSW
         let actions = NSStackView(views: [fold, spacer, openPage, copy]); actions.alignment = .centerY; actions.spacing = 8
         let origin = !preview.isCached ? L10n.text("workspace.previewExtracted") : (preview.isOnline ? L10n.local("本机内容缓存", "Local content cache") : L10n.local("离线内容缓存 · 重新连接磁盘后可打开原文件", "Offline cache · Reconnect to open the original"))
         let note = NSTextField(wrappingLabelWithString: origin + (preview.note.isEmpty ? "" : " · " + preview.note))
-        note.font = .systemFont(ofSize: 11); note.textColor = .secondaryLabelColor
-        let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.borderType = .bezelBorder
+        note.font = .systemFont(ofSize: 11); note.textColor = Theme.Ink.glassDetail
+        let scroll = NSScrollView(); scroll.hasVerticalScroller = true; scroll.borderType = .noBorder
+        scroll.wantsLayer = true; scroll.layer?.cornerRadius = Theme.Surface.sectionRadius
+        scroll.layer?.cornerCurve = .continuous; scroll.layer?.masksToBounds = true
         textView.textColor = .textColor; textView.backgroundColor = .textBackgroundColor
+        textView.applyGlassSelection()
         textView.isEditable = false; textView.isSelectable = true; textView.isRichText = false
         textView.font = .systemFont(ofSize: 14); textView.textContainerInset = NSSize(width: 14, height: 14)
         textView.isVerticallyResizable = true; textView.isHorizontallyResizable = false
@@ -107,7 +106,7 @@ final class ContentPreviewWindow: NSWindowController, NSSearchFieldDelegate, NSW
         scroll.documentView = textView
         for item in [path, toolbar, actions, note, scroll] { item.translatesAutoresizingMaskIntoConstraints = false; container.addSubview(item) }
         NSLayoutConstraint.activate([
-            path.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 18), path.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -18), path.topAnchor.constraint(equalTo: container.topAnchor, constant: 14),
+            path.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 18), path.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -18), path.topAnchor.constraint(equalTo: container.safeAreaLayoutGuide.topAnchor, constant: 14),
             toolbar.leadingAnchor.constraint(equalTo: path.leadingAnchor), toolbar.trailingAnchor.constraint(equalTo: path.trailingAnchor), toolbar.topAnchor.constraint(equalTo: path.bottomAnchor, constant: 12),
             actions.leadingAnchor.constraint(equalTo: path.leadingAnchor), actions.trailingAnchor.constraint(equalTo: path.trailingAnchor), actions.topAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: 6), actions.heightAnchor.constraint(equalToConstant: 30),
             note.leadingAnchor.constraint(equalTo: path.leadingAnchor), note.trailingAnchor.constraint(equalTo: path.trailingAnchor), note.topAnchor.constraint(equalTo: actions.bottomAnchor, constant: 6),

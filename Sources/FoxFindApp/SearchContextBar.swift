@@ -20,6 +20,7 @@ final class SearchContextBar: FlippedView, NSMenuDelegate {
     private let icons = IconProvider()
     private var referencePath: String?
     private(set) var conditions: [ActiveSearchCondition] = []
+    private var chipConditions: [ActiveSearchCondition] = []
     private(set) var chipButtons: [ToolbarButton] = []
     var onRemove: ((String) -> Void)?
     var browsing = false
@@ -33,32 +34,40 @@ final class SearchContextBar: FlippedView, NSMenuDelegate {
         overflow.showsChevron = true; overflow.isHidden = true
         overflow.onPress = { [weak self] in
             guard let self else { return }
-            let menu = NSMenu(); menu.delegate = self; menu.autoenablesItems = false
-            for condition in self.conditions.dropFirst(self.overflowStart) {
-                menu.addItem(SearchAction(id: condition.id, title: L10n.text("tools.removeCondition", condition.title), symbol: "xmark") { [weak self] in self?.onRemove?(condition.id) }.menuItem())
-            }
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: 30), in: self.overflow)
+            self.overflow.present(self.makeOverflowMenu())
         }
         label.lineBreakMode = .byTruncatingMiddle; isHidden = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    func makeOverflowMenu() -> NSMenu {
+        let menu = NSMenu(); menu.delegate = self; menu.autoenablesItems = false
+        for condition in chipConditions.dropFirst(overflowStart) {
+            menu.addItem(SearchAction(id: condition.id, title: L10n.text("tools.removeCondition", condition.title), symbol: "xmark") { [weak self] in
+                self?.onRemove?(condition.id)
+            }.menuItem())
+        }
+        return menu
+    }
     func update(text: String?, browsing: Bool, canBack: Bool, canForward: Bool, recursive: Bool,
                 conditions: [ActiveSearchCondition] = [], similarity: String? = nil) {
         self.browsing = browsing
         let similar = similarity != nil
-        isHidden = text == nil && !canBack && !canForward && conditions.isEmpty && !similar
+        // Keep the full set for empty-state recovery. Manual kinds already have a visible tab.
+        self.conditions = conditions
+        let visible = conditions.filter { $0.id != "kind" }
+        isHidden = text == nil && !browsing && !canBack && !canForward && visible.isEmpty && !similar
         label.stringValue = similarity.map { L10n.text("semantic.referenceLabel", URL(fileURLWithPath: $0).lastPathComponent) } ?? text ?? ""
         label.toolTip = similarity ?? text; label.isHidden = !similar && !browsing
         back.isEnabled = canBack; forward.isEnabled = canForward
         back.title = L10n.text("workspace.back"); forward.title = L10n.text("workspace.forward"); up.title = L10n.text("workspace.up")
         [back, forward, up].forEach { $0.toolTip = $0.title; $0.setAccessibilityLabel($0.title) }
         back.isHidden = similar || (!browsing && !canBack && !canForward); forward.isHidden = back.isHidden; up.isHidden = !browsing || similar
-        edit.title = L10n.text("tools.clearConditions"); edit.isHidden = conditions.isEmpty || similar || browsing
+        edit.title = L10n.text("tools.clearConditions"); edit.isHidden = visible.isEmpty || similar || browsing
         depth.title = L10n.text(recursive ? "workspace.recursive" : "workspace.direct"); depth.isHidden = !browsing || similar
-        scroll.isHidden = similar || browsing || conditions.isEmpty
-        if self.conditions != conditions {
-            self.conditions = conditions; chipButtons.forEach { $0.removeFromSuperview() }
-            chipButtons = conditions.map { condition in
+        scroll.isHidden = similar || browsing || visible.isEmpty
+        if chipConditions != visible {
+            chipConditions = visible; chipButtons.forEach { $0.removeFromSuperview() }
+            chipButtons = visible.map { condition in
                 let button = ToolbarButton(); button.title = condition.title + "  ×"; button.active = true
                 button.toolTip = L10n.text("tools.removeCondition", condition.title) + (condition.help.map { "\n" + $0 } ?? "")
                 button.setAccessibilityLabel(button.toolTip!)

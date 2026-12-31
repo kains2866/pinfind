@@ -138,7 +138,11 @@ enum Snapshot {
             try write(view: host, appearance: window.appearance, output: output); return
         }
         if state == "settings" {
-            let model = SettingsModel(snapshotStore: store, snapshot: true)
+            let suite = "FoxFind.settings.snapshot." + UUID().uuidString
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let model = SettingsModel(snapshotStore: store, snapshot: true, preferences: defaults)
+            model.appearancePreferences.select(appearance == "dark" ? .dark : .light)
             if values["--coverage"] == "sample" { model.expandedCoverage = ["noAccess", "scope"] }
             let controller = SettingsWindowController(model: model, appExtension: appExtension, externalDrives: externalDrives, guide: guide)
             guard let window = controller.window, let view = window.contentView else { throw SnapshotError.failed("Cannot create settings view") }
@@ -247,7 +251,7 @@ enum Snapshot {
             DispatchQueue(label: "snapshot.preview").sync { outcome = prepare() }
             guard case .ready(let preview) = outcome else { throw SnapshotError.failed("No text for selected result: \(outcome)") }
             let term = controller.results.result?.detail(at: selection)?.matchedText ?? values["--query"] ?? ""
-            let previewController = ContentPreviewWindow(preview: preview, query: term)
+            let previewController = ContentPreviewWindow(preview: preview, query: term, snapshot: true)
             guard let window = previewController.window, let view = window.contentView else { throw SnapshotError.failed("Cannot create text preview") }
             window.appearance = panel.appearance; view.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))

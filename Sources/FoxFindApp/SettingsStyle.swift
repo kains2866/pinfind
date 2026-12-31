@@ -2,26 +2,30 @@ import AppKit
 import SwiftUI
 
 public struct SettingsGroup<Content: View>: View {
-    private let header: AnyView, footer: AnyView
+    @Environment(\.colorScheme) private var scheme
+    private let header: AnyView?, footer: AnyView?
+    private let rows: Bool
     private let content: Content
-    public init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
-        header = AnyView(title.map { Text($0) }); footer = AnyView(EmptyView()); self.content = content()
+    /// In row groups each row provides its own vertical inset and separator.
+    public init(_ title: String? = nil, rows: Bool = false, @ViewBuilder content: () -> Content) {
+        header = title.map { AnyView(Text($0)) }; footer = nil
+        self.rows = rows; self.content = content()
     }
     public init<Header: View, Footer: View>(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header, @ViewBuilder footer: () -> Footer) {
-        self.header = AnyView(header()); self.footer = AnyView(footer()); self.content = content()
+        self.header = AnyView(header()); self.footer = AnyView(footer()); rows = false; self.content = content()
     }
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 4)
-            VStack(alignment: .leading, spacing: 16) { content }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(18)
-                .background(Color.primary.opacity(Theme.Surface.section.alphaComponent), in: RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius)
-                        .strokeBorder(Color.primary.opacity(Theme.Surface.border.alphaComponent), lineWidth: Theme.Surface.stroke)
-                        .allowsHitTesting(false)
-                }
-            footer.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 4)
+        let shape = RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius, style: .continuous)
+        VStack(alignment: .leading, spacing: Theme.Space.small) {
+            if let header {
+                header.font(.system(size: 13, weight: .semibold)).frame(minHeight: 18).padding(.horizontal, 4)
+            }
+            VStack(alignment: .leading, spacing: rows ? 0 : Theme.Space.control) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Space.group).padding(.vertical, rows ? 0 : Theme.Space.group)
+                .background(scheme == .dark ? Color(nsColor: Theme.Surface.section) : Color.white.opacity(0.64), in: shape)
+                .overlay { shape.strokeBorder(Color(nsColor: Theme.Surface.border), lineWidth: Theme.Surface.stroke).allowsHitTesting(false) }
+            if let footer { footer.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 4) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -33,17 +37,28 @@ struct SettingsButtonStyle: ButtonStyle {
 private struct SettingsButtonBody: View {
     let configuration: ButtonStyleConfiguration
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
     var body: some View {
-        let plate = configuration.isPressed ? Theme.Control.pressed : hovered ? Theme.Control.hover : Theme.Control.secondary
-        configuration.label.font(.system(size: 12, weight: .medium))
+        let shape = RoundedRectangle(cornerRadius: Theme.Surface.controlRadius, style: .continuous)
+        let pressed = enabled && configuration.isPressed
+        let highlight = pressed ? Theme.Control.pressed : hovered && enabled ? Theme.Control.hover : NSColor.clear
+        configuration.label.font(.system(size: 13, weight: .medium))
             .foregroundStyle(Color.primary.opacity(enabled ? 1 : 0.38))
-            .padding(.horizontal, Theme.Control.horizontalInset).frame(minHeight: Theme.Control.height)
-            .background(Color.primary.opacity(plate.alphaComponent), in: Capsule())
-            .overlay { Capsule().strokeBorder(Color.primary.opacity(Theme.Control.border.alphaComponent), lineWidth: Theme.Surface.stroke).allowsHitTesting(false) }
-            .contentShape(Capsule())
+            .padding(.horizontal, Theme.Space.control).frame(minHeight: 28)
+            .background(Color(nsColor: highlight), in: shape)
+            .background(Color.white.opacity(scheme == .dark ? 0.13 : 0.9), in: shape)
+            .overlay {
+                shape.strokeBorder(Color(nsColor: focused && enabled ? Theme.Control.focus : Theme.Control.border),
+                                   lineWidth: focused && enabled ? 2 : Theme.Surface.stroke).allowsHitTesting(false)
+            }
+            .scaleEffect(pressed && !reduceMotion ? Theme.Motion.pressScale : 1)
+            .contentShape(shape)
             .onHover { hovered = $0 && enabled }
-            .animation(Theme.Motion.reduced ? nil : .easeOut(duration: Theme.Motion.hover), value: hovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.Motion.hover), value: hovered)
+            .animation(reduceMotion ? nil : .easeOut(duration: Theme.Motion.press), value: pressed)
     }
 }
 
@@ -53,20 +68,20 @@ struct SettingsShell<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack { Text(L10n.text("settings.title")).font(.system(size: 15, weight: .semibold)); Spacer() }
-                .padding(.leading, 78).frame(height: 52)
+                .padding(.leading, 90).frame(height: 52)
             content.frame(maxHeight: .infinity)
-        }.frame(width: 540, height: 600).background(PanelBackground(snapshot: model.snapshot).allowsHitTesting(false))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius)).ignoresSafeArea()
+        }.frame(width: 540, height: model.contentHeight).background(PanelBackground(snapshot: model.snapshot, preferences: model.appearancePreferences).allowsHitTesting(false))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius, style: .continuous)).ignoresSafeArea()
     }
 }
 
 struct SettingsToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 16) {
-            configuration.label.fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 12)
+        HStack(spacing: 0) {
+            configuration.label.fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+            Spacer(minLength: Theme.Space.control)
             Toggle(isOn: configuration.$isOn) { configuration.label }
-                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small).frame(minHeight: 28)
         }
     }
 }

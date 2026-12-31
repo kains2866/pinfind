@@ -78,6 +78,8 @@ final class SearchWorkspaceTests: XCTestCase {
         _ = NSApplication.shared
         let controller = ContentPreviewWindow(preview: ExtractedTextPreview(path: "/Volumes/Archive/合同.txt", text: "缓存中的合同全文 preview739", note: "", isOnline: false), query: "合同")
         let window = try XCTUnwrap(controller.window); window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(window.contentView is PanelSurface)
+        XCTAssertNil(window.appearance)
         func texts(_ view: NSView) -> [NSTextView] { (view as? NSTextView).map { [$0] } ?? view.subviews.flatMap(texts) }
         let text = try XCTUnwrap(texts(try XCTUnwrap(window.contentView)).first)
         XCTAssertEqual(text.string, "缓存中的合同全文 preview739"); XCTAssertFalse(text.isEditable)

@@ -2,62 +2,60 @@ import AppKit
 import SwiftUI
 
 final class AppearancePreferences: ObservableObject {
-    struct Preset: Identifiable {
-        let id: String, zh: String, en: String, accent: String, surface: String
-        var name: String { L10n.local(zh, en) }
+    enum Mode: String, CaseIterable {
+        case light, dark, system
+
+        var name: String {
+            switch self {
+            case .light: return L10n.local("浅色", "Light")
+            case .dark: return L10n.local("深色", "Dark")
+            case .system: return L10n.local("跟随系统", "System")
+            }
+        }
+        var appearance: NSAppearance? {
+            switch self {
+            case .light: return NSAppearance(named: .aqua)
+            case .dark: return NSAppearance(named: .darkAqua)
+            case .system: return nil
+            }
+        }
     }
-    static let presets = [
-        Preset(id: "sand", zh: "沙金", en: "Sand", accent: "D6B28C", surface: "302C29"),
-        Preset(id: "graphite", zh: "石墨", en: "Graphite", accent: "D7DCE5", surface: "2B2E34"),
-        Preset(id: "mint", zh: "薄荷", en: "Mint", accent: "A7CDBF", surface: "27312D"),
-        Preset(id: "lilac", zh: "雾紫", en: "Lilac", accent: "C3B5DB", surface: "2D2933"),
-        Preset(id: "ocean", zh: "海蓝", en: "Ocean", accent: "9DB9D8", surface: "27303A")
-    ]
     static let shared = AppearancePreferences()
-    static let changed = Notification.Name("app.localfind.desktop.appearanceChanged")
-    @Published private(set) var presetID: String
-    @Published private(set) var accentHex: String
-    @Published private(set) var surfaceHex: String
+    static let defaultStrength = 0.6
+    @Published private(set) var mode: Mode
+    @Published private(set) var strength: Double
     private let defaults: UserDefaults
-    var accent: NSColor { Self.color(accentHex)! }
-    var surface: NSColor { Self.color(surfaceHex)! }
+    private weak var application: NSApplication?
+    let accent = NSColor(srgbRed: 0.025, green: 0.39, blue: 0.87, alpha: 1)
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        presetID = defaults.string(forKey: "appearance.preset") ?? "sand"
-        accentHex = Self.normalized(defaults.string(forKey: "appearance.accent") ?? "") ?? "D6B28C"
-        surfaceHex = Self.normalized(defaults.string(forKey: "appearance.surface") ?? "") ?? "302C29"
+        mode = Mode(rawValue: defaults.string(forKey: "appearance.mode") ?? "") ?? .light
+        let saved = defaults.object(forKey: "appearance.glassStrength") as? Double
+        strength = saved.flatMap { (0...1).contains($0) ? $0 : nil } ?? Self.defaultStrength
     }
-    func select(_ preset: Preset) {
-        presetID = preset.id; accentHex = preset.accent; surfaceHex = preset.surface; save()
+    func apply(to app: NSApplication) {
+        application = app
+        app.appearance = mode.appearance
     }
-    @discardableResult func setAccent(_ value: String) -> Bool {
-        guard let value = Self.normalized(value) else { return false }
-        presetID = "custom"; accentHex = value; save(); return true
+    func select(_ value: Mode) {
+        guard mode != value else { return }
+        mode = value
+        defaults.set(value.rawValue, forKey: "appearance.mode")
+        application?.appearance = value.appearance
     }
-    @discardableResult func setSurface(_ value: String) -> Bool {
-        guard let value = Self.normalized(value) else { return false }
-        presetID = "custom"; surfaceHex = value; save(); return true
+    func setStrength(_ value: Double) {
+        guard value.isFinite else { return }
+        let clamped = min(1, max(0, value))
+        guard strength != clamped else { return }
+        strength = clamped
+        defaults.set(clamped, forKey: "appearance.glassStrength")
     }
-    private func save() {
-        defaults.set(presetID, forKey: "appearance.preset"); defaults.set(accentHex, forKey: "appearance.accent")
-        defaults.set(surfaceHex, forKey: "appearance.surface")
-        NotificationCenter.default.post(name: Self.changed, object: self)
-    }
-    static func normalized(_ raw: String) -> String? {
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if value.hasPrefix("#") { value.removeFirst() }
-        if value.count == 3 { value = value.map { "\($0)\($0)" }.joined() }
-        guard value.count == 6, value.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "0123456789ABCDEF").contains($0) }) else { return nil }
-        return value
-    }
+    #if DEBUG
     static func color(_ raw: String) -> NSColor? {
-        guard let hex = normalized(raw), let value = UInt32(hex, radix: 16) else { return nil }
+        guard raw.count == 6, let value = UInt32(raw, radix: 16) else { return nil }
         return NSColor(srgbRed: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255, blue: CGFloat(value & 255) / 255, alpha: 1)
     }
-    static func hex(_ color: NSColor) -> String? {
-        guard let color = color.usingColorSpace(.sRGB) else { return nil }
-        return String(format: "%02X%02X%02X", Int((color.redComponent * 255).rounded()), Int((color.greenComponent * 255).rounded()), Int((color.blueComponent * 255).rounded()))
-    }
+    #endif
     static func luminance(_ color: NSColor) -> Double {
         guard let c = color.usingColorSpace(.sRGB) else { return 0 }
         func channel(_ value: CGFloat) -> Double { let x = Double(value); return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
@@ -69,57 +67,77 @@ final class AppearancePreferences: ObservableObject {
     static func foreground(on color: NSColor) -> NSColor {
         contrast(.black, color) > contrast(.white, color) ? .black : .white
     }
-    func readableAccent(on background: NSColor) -> NSColor {
-        let target = Self.foreground(on: background)
-        for step in 0...20 {
-            let candidate = accent.blended(withFraction: CGFloat(step) / 20, of: target) ?? target
-            if Self.contrast(candidate, background) >= 4.5 { return candidate }
-        }
-        return target
-    }
 }
 
 struct AppearanceSettingsView: View {
-    @ObservedObject var model = AppearancePreferences.shared
-    @State private var accentInput = ""
-    @State private var surfaceInput = ""
-    @State private var invalid = false
+    // Keep continuous slider updates in this two-row view, outside SettingsForm.
+    @ObservedObject private var model: AppearancePreferences
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(model: AppearancePreferences = .shared) { self.model = model }
+
     var body: some View {
-        SettingsGroup(L10n.local("外观与按钮配色", "Appearance & Button Colors")) {
-            Text(L10n.local("选一种喜欢的配色，也可以自定义。修改后立即生效。", "Choose a palette or make it your own. Changes apply and save immediately."))
-                .font(.footnote).foregroundStyle(.secondary)
-            HStack(spacing: 6) {
-                ForEach(AppearancePreferences.presets) { preset in
-                    Button { model.select(preset) } label: {
-                        VStack(spacing: 5) {
-                            Circle().fill(Color(nsColor: AppearancePreferences.color(preset.accent)!)).frame(width: 18, height: 18)
-                            Text(preset.name).font(.system(size: 11, weight: .medium)).foregroundStyle(.primary)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 9)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(model.presetID == preset.id ? 0.12 : 0.04)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(model.presetID == preset.id ? Color(nsColor: model.accent) : .clear, lineWidth: 1.5))
-                    }.buttonStyle(.plain).accessibilityLabel(preset.name)
+        let appearance = L10n.local("外观", "Appearance")
+        let strength = L10n.local("液态玻璃强度", "Liquid Glass intensity")
+        let opaque = reduceTransparency || contrast == .increased || Theme.Surface.opaque
+        let reason = contrast == .increased ? L10n.local("已增强对比度", "Increased contrast")
+                                            : L10n.local("已降低透明度", "Reduced transparency")
+        let value = opaque ? reason : model.strength.formatted(.percent.precision(.fractionLength(0)))
+        SettingsGroup(rows: true) {
+            HStack {
+                Text(appearance).accessibilityHidden(true)
+                Spacer()
+                Picker(appearance, selection: Binding(get: { model.mode }, set: { mode in
+                    // AppKit can deliver the segment action during a SwiftUI update.
+                    // Change the whole application's appearance after that transaction.
+                    DispatchQueue.main.async { [model] in model.select(mode) }
+                })) {
+                    ForEach(AppearancePreferences.Mode.allCases, id: \.self) { mode in
+                        Text(mode.name).tag(mode)
+                    }
                 }
+                .labelsHidden().pickerStyle(.segmented).frame(width: 244, height: 28)
+                .accessibilityIdentifier("settings.appearance")
             }
+            .frame(minHeight: 48)
             HStack {
-                Text(L10n.local("选中按钮", "Selected button")); Spacer()
-                ColorPicker(L10n.local("选中按钮", "Selected button"), selection: Binding(get: { Color(nsColor: model.accent) }, set: { if let hex = AppearancePreferences.hex(NSColor($0)) { model.setAccent(hex) } }), supportsOpacity: false).labelsHidden()
-                TextField("#D6B28C", text: $accentInput).labelsHidden().textFieldStyle(.plain).font(.system(size: 12, design: .monospaced)).padding(8).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8)).frame(width: 104).onSubmit { invalid = !model.setAccent(accentInput) }
-                    .accessibilityLabel(L10n.local("选中按钮十六进制颜色", "Selected button hex color"))
+                Text(strength).accessibilityHidden(true)
+                Spacer()
+                HStack(spacing: Theme.Space.small) {
+                    GlassStrengthSlider(model: model, label: strength, value: value, disabled: opaque)
+                    Text(value).font(.system(size: 12)).monospacedDigit()
+                        .foregroundStyle(Color(nsColor: Theme.Ink.secondary))
+                        .fixedSize().frame(minWidth: 36, alignment: .trailing).accessibilityHidden(true)
+                }
+                .frame(width: 244, height: 28)
             }
-            HStack {
-                Text(L10n.local("普通按钮", "Normal button")); Spacer()
-                ColorPicker(L10n.local("普通按钮", "Normal button"), selection: Binding(get: { Color(nsColor: model.surface) }, set: { if let hex = AppearancePreferences.hex(NSColor($0)) { model.setSurface(hex) } }), supportsOpacity: false).labelsHidden()
-                TextField("#302C29", text: $surfaceInput).labelsHidden().textFieldStyle(.plain).font(.system(size: 12, design: .monospaced)).padding(8).background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8)).frame(width: 104).onSubmit { invalid = !model.setSurface(surfaceInput) }
-                    .accessibilityLabel(L10n.local("普通按钮十六进制颜色", "Normal button hex color"))
-            }
-            if invalid { Text(L10n.local("请输入 #RGB 或 #RRGGBB，例如 #D6B28C。", "Enter #RGB or #RRGGBB, such as #D6B28C.")).font(.footnote).foregroundStyle(.red) }
-            Text(L10n.local("也可点击色块使用系统调色盘。按钮文字会自动选择黑色或白色，保持清晰。", "Click a color well for the system picker. Button text automatically uses black or white for readability."))
-                .font(.footnote).foregroundStyle(.secondary)
-            Button(L10n.local("恢复沙金配色", "Restore Sand Palette")) { model.select(AppearancePreferences.presets[0]); invalid = false }
+            .frame(minHeight: 48).overlay(alignment: .top) { Divider() }
         }
-        .onAppear { sync() }
-        .onChange(of: model.accentHex) { sync() }
-        .onChange(of: model.surfaceHex) { sync() }
     }
-    private func sync() { accentInput = "#" + model.accentHex; surfaceInput = "#" + model.surfaceHex; invalid = false }
+}
+
+// Continuous tracking avoids the 101 tick marks of a stepped SwiftUI slider on macOS.
+private struct GlassStrengthSlider: NSViewRepresentable {
+    let model: AppearancePreferences
+    let label: String, value: String
+    let disabled: Bool
+
+    final class Control: NSSlider {
+        var didChange: ((Double) -> Void)?
+        @objc func changed() { didChange?(doubleValue.rounded() / 100) }
+    }
+    func makeNSView(context: Context) -> Control {
+        let control = Control(frame: .zero)
+        control.minValue = 0; control.maxValue = 100; control.isContinuous = true
+        control.target = control; control.action = #selector(Control.changed)
+        control.setAccessibilityIdentifier("settings.glassStrength")
+        return control
+    }
+    func updateNSView(_ control: Control, context: Context) {
+        control.didChange = model.setStrength
+        control.isEnabled = !disabled
+        control.doubleValue = model.strength * 100
+        control.setAccessibilityLabel(label); control.setAccessibilityValueDescription(value)
+    }
 }

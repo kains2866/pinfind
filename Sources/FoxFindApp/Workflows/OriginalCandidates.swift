@@ -9,12 +9,21 @@ enum OriginalCandidates {
     struct Candidate {
         let file: WorkFile, width: Int, height: Int, bytes: Int64, thumbnail: CGImage
         let evidence: Evidence
-        var explanation: String {
+        var summary: String {
             switch evidence {
-            case .identical: return L10n.local("内容完全相同 · SHA-256 一致", "Identical bytes · SHA-256 verified")
-            case .similar: return L10n.local("画面可能相似 · 请对照确认", "Possibly similar image · Compare to confirm")
-            case .relatedName: return L10n.local("名称相关 · 未确认画面相同", "Related filename · Image match not confirmed")
+            case .identical: return L10n.local("内容完全相同", "Identical bytes")
+            case .similar: return L10n.local("画面可能相似", "Possibly similar image")
+            case .relatedName: return L10n.local("名称相关", "Related filename")
             }
+        }
+        var explanation: String {
+            let detail: String
+            switch evidence {
+            case .identical: detail = L10n.local("SHA-256 一致", "SHA-256 verified")
+            case .similar: detail = L10n.local("请对照确认", "Compare to confirm")
+            case .relatedName: detail = L10n.local("未确认画面相同", "Image match not confirmed")
+            }
+            return summary + " · " + detail
         }
     }
     struct Report {

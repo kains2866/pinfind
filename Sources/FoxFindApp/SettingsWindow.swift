@@ -5,6 +5,7 @@ import Carbon
 import FoxFindCore
 
 final class SettingsModel: ObservableObject {
+    let appearancePreferences: AppearancePreferences
     @Published private(set) var language: AppLanguage
     @Published var launchAtLogin: Bool
     private var languageObserver: NSObjectProtocol?
@@ -49,6 +50,7 @@ final class SettingsModel: ObservableObject {
 
     init(snapshotStore: IndexStore? = nil, snapshot: Bool = false, languageDefaults: UserDefaults = .standard, preferences: UserDefaults = .standard) {
         self.snapshot = snapshot
+        appearancePreferences = preferences === UserDefaults.standard && !snapshot ? .shared : AppearancePreferences(defaults: preferences)
         self.preferences = preferences
         self.languageDefaults = languageDefaults
         self.language = L10n.language
@@ -76,11 +78,8 @@ final class SettingsModel: ObservableObject {
         }
         refresh()
     }
-    // Grouped Form owns scrolling; the content grows until the specified 600 pt cap.
-    var contentHeight: CGFloat {
-        min(600, 880 - (granted ? 30 : 0) + CGFloat(max(0, excludedPaths.count - 1)) * 32
-            + (loginError == nil ? 0 : 40) + (shortcutError == nil ? 0 : 28))
-    }
+    // The form scrolls inside the same fixed viewport used by SettingsShell.
+    let contentHeight: CGFloat = 628
     func startRefreshing() {
         refresh(); timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
@@ -291,7 +290,6 @@ struct AboutSettingsView: View {
 
 private struct SettingsForm: View {
     @ObservedObject var model: SettingsModel
-    @ObservedObject private var appearance = AppearancePreferences.shared
     var appExtension: ApplicationExtension?
     var externalDrives: ExternalDriveCatalog
     var window: () -> NSWindow?
@@ -300,14 +298,14 @@ private struct SettingsForm: View {
     var body: some View {
         ScrollView {
           VStack(alignment: .leading, spacing: 24) {
-            if !focusContent { AppearanceSettingsView() }
+            if !focusContent { AppearanceSettingsView(model: model.appearancePreferences).id(model.language) }
             if let appExtension { appExtension.settingsSection(window: window) }
             if let topics = model.aiTopics { SettingsGroup(L10n.text("topicsTitle")) { AITopicSettings(manager: topics) } }
             SettingsGroup(L10n.text("settings.general")) {
                 if let onReplayGuide { Button(L10n.text("guide.menu"), action: onReplayGuide) }
                 HStack {
                     Text(L10n.text("settings.language")); Spacer()
-                    LanguagePicker(model: model).frame(width: 140, height: 24)
+                    LanguagePicker(model: model).frame(width: 140, height: 28)
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(L10n.text("settings.login"), isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin))
@@ -316,7 +314,7 @@ private struct SettingsForm: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(L10n.text("settings.shortcut")); Spacer()
-                        ShortcutRecorder(model: model).frame(width: 120, height: 24)
+                        ShortcutRecorder(model: model).frame(width: 120, height: 28)
                     }
                     if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
                 }
@@ -398,7 +396,7 @@ private struct SettingsForm: View {
             } header: { Text(L10n.text("settings.excluded")) }
               footer: { hint(L10n.text("settings.excludedHint")) }
             SettingsGroup {
-                ExcludedExtensionsInput(model: model).frame(height: 24)
+                ExcludedExtensionsInput(model: model).frame(height: 28)
             } header: { Text(L10n.text("settings.excludedTypes")) }
               footer: { hint(L10n.text("settings.excludedTypesHint")) }
             SettingsGroup(L10n.text("about.title")) { AboutSettingsView().id(model.language) }
@@ -407,7 +405,7 @@ private struct SettingsForm: View {
           .background(SettingsScrollStyling())
         }
         .scrollContentBackground(.hidden).toggleStyle(SettingsToggleStyle()).buttonStyle(SettingsButtonStyle())
-        .tint(Color(nsColor: appearance.accent)).frame(width: 540)
+        .tint(Color(nsColor: Theme.accent)).frame(width: 540)
 
     }
     private func coverageBinding(_ key: String) -> Binding<Bool> {
@@ -469,12 +467,13 @@ private final class RecorderButton: NSButton {
     override func keyDown(with event: NSEvent) { if event.keyCode == 49 || event.keyCode == 36 { begin() } else { super.keyDown(with: event) } }
     override func resignFirstResponder() -> Bool { onCancel?(); return super.resignFirstResponder() }
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
-        NSColor.labelColor.withAlphaComponent(0.07).setFill(); path.fill()
+        let radius = Theme.Surface.controlRadius
+        let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+        Theme.Control.secondary.setFill(); path.fill()
         if recording {
             let pixel = 1 / (window?.backingScaleFactor ?? 2)
-            NSColor.controlAccentColor.setStroke()
-            let border = NSBezierPath(roundedRect: bounds.insetBy(dx: pixel / 2, dy: pixel / 2), xRadius: 6, yRadius: 6)
+            Theme.accent.setStroke()
+            let border = NSBezierPath(roundedRect: bounds.insetBy(dx: pixel / 2, dy: pixel / 2), xRadius: radius, yRadius: radius)
             border.lineWidth = pixel; border.stroke()
         }
         let attributes: [NSAttributedString.Key: Any] = [.font: font!, .foregroundColor: NSColor.labelColor]
@@ -552,17 +551,28 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.settingsModel = model; window.guide = guide
         window.isOpaque = false; window.backgroundColor = .clear
         window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
+        // The unified title bar aligns the native window controls with our 52 pt header.
+        window.toolbar = NSToolbar(identifier: "FoxFind.Settings")
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
         window.title = L10n.text("settings.title"); window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
+        // SettingsShell already places its own header under the title-bar controls.
+        func host<Content: View>(_ root: Content) {
+            let hosting = NSHostingController(rootView: root)
+            hosting.safeAreaRegions = []
+            hosting.sizingOptions = []
+            window.contentViewController = hosting
+        }
         if let guide {
-            window.contentViewController = NSHostingController(rootView: SettingsShell(model: model) { GuidedSettingsContent(guide: guide, model: model,
+            host(SettingsShell(model: model) { GuidedSettingsContent(guide: guide, model: model,
                 appExtension: appExtension, externalDrives: externalDrives, window: { [weak window] in window },
                 primary: { [weak self] in self?.onGuidePrimary?() }, returnToSearch: { [weak self] in self?.onGuideReturn?() },
                 replay: { [weak self] in self?.onReplayGuide?() }) })
         } else {
-            window.contentViewController = NSHostingController(rootView: SettingsShell(model: model) { SettingsForm(model: model, appExtension: appExtension, externalDrives: externalDrives, window: { [weak window] in window }) })
+            host(SettingsShell(model: model) { SettingsForm(model: model, appExtension: appExtension, externalDrives: externalDrives, window: { [weak window] in window }) })
         }
         model.onContentChange = { [weak self] in self?.resizeToContent() }
         resizeToContent()

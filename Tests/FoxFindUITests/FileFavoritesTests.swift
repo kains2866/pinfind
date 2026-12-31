@@ -26,6 +26,21 @@ final class FileFavoritesTests: XCTestCase {
     private func cell(_ controller: SearchViewController, row: Int = 0) throws -> ResultCell {
         try XCTUnwrap(controller.results.tableView(NSTableView(), viewFor: nil, row: row) as? ResultCell)
     }
+    func testStarKeepsFileHintWhenAppearanceChangesAndLocalizesOnReuse() {
+        _ = NSApplication.shared
+        let previous = L10n.snapshotChinese
+        defer { L10n.snapshotChinese = previous }
+        L10n.snapshotChinese = false
+        let star = FavoriteStarButton(frame: .zero)
+        let hint = star.title + " · report.txt"
+        star.toolTip = hint
+        star.viewDidChangeEffectiveAppearance()
+        XCTAssertEqual(star.toolTip, hint)
+        L10n.snapshotChinese = true
+        star.isFavorite = false
+        XCTAssertEqual(star.title, L10n.text("file.favorite"))
+        XCTAssertEqual(star.toolTip, star.title)
+    }
     func testPersistenceDoesNotConfuseNamesPathsOrDrives() throws {
         try defaults { preferences in
             let favorites = FileFavorites(defaults: preferences)
@@ -116,5 +131,9 @@ final class FileFavoritesTests: XCTestCase {
         let name = try XCTUnwrap(cell.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == item.name })
         XCTAssertLessThan(icon.frame.maxX, name.frame.minX)
         XCTAssertLessThan(name.frame.maxX, cell.favoriteButton.frame.minX)
+        cell.favoriteButton.isHidden = true
+        let point = NSPoint(x: cell.favoriteButton.frame.midX, y: cell.favoriteButton.frame.midY)
+        XCTAssertNil(cell.favoriteButton.hitTest(point))
+        XCTAssertFalse(cell.hitTest(point) === cell.favoriteButton)
     }
 }

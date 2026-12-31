@@ -20,20 +20,20 @@ struct AIConversationContent {
     private var displayParts: (text: NSAttributedString, bodies: [NSRange]) {
         let result = NSMutableAttributedString()
         var bodies = [NSRange]()
-        func append(_ value: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor, spacing: CGFloat = 14) {
+        func append(_ value: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = Theme.Ink.primary, spacing: CGFloat = 14) {
             let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = 4; paragraph.paragraphSpacing = spacing
             result.append(NSAttributedString(string: value + "\n", attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: paragraph]))
         }
         append(topic.title, size: 21, weight: .semibold)
-        if !topic.project.isEmpty { append(topic.project, size: 12, color: .secondaryLabelColor, spacing: 24) }
-        if messages.isEmpty { append(L10n.local("这段对话尚无可预览的文字，可在原应用中查看。", "There is no previewable text yet. View this conversation in its original app."), size: 14, color: .secondaryLabelColor) }
+        if !topic.project.isEmpty { append(topic.project, size: 12, color: Theme.Ink.secondary, spacing: 24) }
+        if messages.isEmpty { append(L10n.local("这段对话尚无可预览的文字，可在原应用中查看。", "There is no previewable text yet. View this conversation in its original app."), size: 14, color: Theme.Ink.secondary) }
         for message in messages {
             let role = message.role == "user" ? L10n.local("你", "You") : message.role == "assistant" ? topic.provider.name : L10n.local("消息", "Message")
-            append(role, size: 12, weight: .semibold, color: .secondaryLabelColor, spacing: 6)
+            append(role, size: 12, weight: .semibold, color: Theme.Ink.secondary, spacing: 6)
             bodies.append(NSRange(location: result.length, length: (message.text as NSString).length))
             append(message.text, size: 14, spacing: 24)
         }
-        if truncated { append(L10n.local("对话较长，此处仅显示部分内容。完整记录请在原应用查看。", "This is part of a long conversation. View the full record in the original app."), size: 12, color: .secondaryLabelColor) }
+        if truncated { append(L10n.local("对话较长，此处仅显示部分内容。完整记录请在原应用查看。", "This is part of a long conversation. View the full record in the original app."), size: 12, color: Theme.Ink.secondary) }
         return (result, bodies)
     }
     func selectedExcerpts(_ selection: NSRange, now: Date = Date()) -> [WorkExcerpt] {
@@ -55,7 +55,7 @@ struct AIConversationContent {
 final class AIConversationWindow: NSWindowController {
     var onOpen: (() -> Void)?, onCopy: (() -> Void)?, onResume: (() -> Void)?
     var onCollect: (([WorkExcerpt]) -> Bool)?
-    private let status = Theme.label(11, .regular, .secondaryLabelColor)
+    private let status = Theme.label(11, .regular, Theme.Ink.glassDetail)
     let textView = NSTextView()
     let scrollView = ResultScrollView()
     let openButton = GlassButton("", symbol: "arrow.up.forward.square", emphasis: .primary)
@@ -70,17 +70,12 @@ final class AIConversationWindow: NSWindowController {
         previewKeys = PreviewKeys(window: window) { [weak self] in self?.close() }
         window.title = content.topic.title + " · " + content.topic.provider.name
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 640, height: 420)
-        window.appearance = NSAppearance(named: .darkAqua)
         window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true; window.hasShadow = true
         let surface = PanelSurface(snapshot: snapshot)
         window.contentView = surface; window.isOpaque = false
-        // The full-size glass covers the title bar too. An opaque neutral fallback
-        // avoids a clear/black strip while the visual-effect layer is being attached.
-        window.backgroundColor = NSColor(name: nil) { appearance in
-            Theme.glassTint(dark: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-        }
-        let heading = Theme.label(12, .medium, .secondaryLabelColor)
+        window.backgroundColor = .clear
+        let heading = Theme.label(12, .medium, Theme.Ink.glassDetail)
         heading.stringValue = content.topic.provider.name + " · " + L10n.local("对话预览", "Conversation preview")
         status.stringValue = content.truncated ? L10n.local("本地副本 · 仅显示部分内容", "Local copy · Partial content") : L10n.local("本地对话副本", "Local conversation copy")
         status.lineBreakMode = .byTruncatingTail
@@ -101,8 +96,8 @@ final class AIConversationWindow: NSWindowController {
         let scroll = scrollView, text = textView
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true
         text.isEditable = false; text.isSelectable = true; text.isRichText = true
-        text.drawsBackground = false; text.textColor = .labelColor; text.font = .systemFont(ofSize: 14)
-        text.selectedTextAttributes = [.backgroundColor: Theme.Control.textSelection, .foregroundColor: NSColor.white]
+        text.drawsBackground = false; text.textColor = Theme.Ink.primary; text.font = .systemFont(ofSize: 14)
+        text.applyGlassSelection()
         text.textContainerInset = NSSize(width: 22, height: 16); text.isVerticallyResizable = true
         text.isHorizontallyResizable = false; text.autoresizingMask = .width; text.textContainer?.widthTracksTextView = true
         text.layoutManager?.allowsNonContiguousLayout = true
@@ -114,7 +109,7 @@ final class AIConversationWindow: NSWindowController {
             heading.topAnchor.constraint(equalTo: surface.topAnchor, constant: 8), heading.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 84), heading.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -24), heading.heightAnchor.constraint(equalToConstant: 22),
             card.topAnchor.constraint(equalTo: surface.topAnchor, constant: 54), card.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 20), card.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -20), card.bottomAnchor.constraint(equalTo: status.topAnchor, constant: -16),
             scroll.topAnchor.constraint(equalTo: card.topAnchor, constant: 8), scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 4), scroll.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -4), scroll.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -8),
-            openButton.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -24), openButton.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -18), openButton.heightAnchor.constraint(equalToConstant: 38), openButton.widthAnchor.constraint(equalToConstant: originalAvailable ? 152 : 176),
+            openButton.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -24), openButton.bottomAnchor.constraint(equalTo: surface.bottomAnchor, constant: -18), openButton.heightAnchor.constraint(equalToConstant: Theme.Control.footerHeight), openButton.widthAnchor.constraint(equalToConstant: originalAvailable ? 152 : 176),
             copyButton.trailingAnchor.constraint(equalTo: openButton.leadingAnchor, constant: -10), copyButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor), copyButton.widthAnchor.constraint(equalToConstant: 126), copyButton.heightAnchor.constraint(equalTo: openButton.heightAnchor),
             collectButton.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 24), collectButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor), collectButton.widthAnchor.constraint(equalToConstant: 152), collectButton.heightAnchor.constraint(equalTo: openButton.heightAnchor),
             status.leadingAnchor.constraint(equalTo: surface.leadingAnchor, constant: 26), status.trailingAnchor.constraint(equalTo: surface.trailingAnchor, constant: -26), status.bottomAnchor.constraint(equalTo: openButton.topAnchor, constant: -8), status.heightAnchor.constraint(equalToConstant: 18)

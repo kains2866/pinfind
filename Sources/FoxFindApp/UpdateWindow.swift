@@ -2,18 +2,6 @@ import AppKit
 import SwiftUI
 import FoxFindCore
 
-private struct UpdateActionStyle: ButtonStyle {
-    var primary = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 16).frame(height: 36)
-            .foregroundStyle(primary ? Color(nsColor: AppearancePreferences.foreground(on: Theme.accent)) : .primary)
-            .background(primary ? Color(nsColor: Theme.accent) : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 10))
-    }
-}
-
 struct UpdateView: View {
     @ObservedObject var model: UpdateManager
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -26,35 +14,40 @@ struct UpdateView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Fox Find").font(.system(size: 16, weight: .semibold))
-                    Text(L10n.local("软件更新", "Software Update")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(L10n.local("软件更新", "Software Update")).font(.system(size: 11)).foregroundStyle(Color(nsColor: Theme.Ink.secondary))
                 }
                 Spacer()
                 if !model.state.installing {
                     Button(action: model.dismiss) {
-                        Image(nsImage: Theme.symbol("xmark", size: 12, weight: .medium)).resizable().scaledToFit()
-                            .frame(width: 12, height: 12).frame(width: 28, height: 28)
-                            .background(Color.primary.opacity(0.05), in: Circle())
-                    }.buttonStyle(.plain).accessibilityLabel(L10n.local("关闭更新窗口", "Close update window"))
+                        Image(nsImage: Theme.symbol("xmark", size: 12, weight: .medium)).renderingMode(.template).resizable().scaledToFit()
+                            .frame(width: 12, height: 12)
+                    }.buttonStyle(GlassActionStyle(height: 28, circular: true))
+                        .help(L10n.local("关闭更新窗口", "Close update window"))
+                        .accessibilityLabel(L10n.local("关闭更新窗口", "Close update window"))
                 }
             }
             Text(title).font(.system(size: 23, weight: .semibold)).tracking(-0.4)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 26)
-            Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(4)
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(Color(nsColor: Theme.Ink.secondary)).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             if let manifest = model.manifest, !isChecking {
+                let group = RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius, style: .continuous)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(Array((L10n.chinese ? manifest.notes.zh : manifest.notes.en).enumerated()), id: \.offset) { _, note in
                             HStack(alignment: .top, spacing: 10) {
-                                Circle().fill(Color(nsColor: Theme.accent).opacity(0.7)).frame(width: 4, height: 4).padding(.top, 6)
+                                Circle().fill(Color(nsColor: Theme.Control.focus)).frame(width: 4, height: 4).padding(.top, 6)
                                 Text(note).font(.system(size: 12)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                }.frame(height: notesHeight).background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12)).padding(.top, 20)
+                }.frame(height: notesHeight).background(Color(nsColor: Theme.Surface.section), in: group)
+                    .clipShape(group)
+                    .overlay { group.strokeBorder(Color(nsColor: Theme.Surface.border), lineWidth: Theme.Surface.stroke).allowsHitTesting(false) }
+                    .padding(.top, 20)
             }
             if case .failed(let reason) = model.state {
-                Text(L10n.text("update.reason." + reason.rawValue)).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(L10n.text("update.reason." + reason.rawValue)).font(.system(size: 12)).foregroundStyle(Color(nsColor: Theme.Ink.secondary))
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 14)
             }
             Spacer(minLength: 24)
@@ -66,7 +59,7 @@ struct UpdateView: View {
                     } else {
                         HStack(spacing: 10) { ProgressView().controlSize(.small); Text(L10n.local("正在校验并安装…", "Verifying and installing…")) }
                     }
-                    Text(L10n.local("完成后将自动重启 Fox Find。", "Fox Find will restart when the update is ready.")).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(L10n.local("完成后将自动重启 Fox Find。", "Fox Find will restart when the update is ready.")).font(.system(size: 11)).foregroundStyle(Color(nsColor: Theme.Ink.secondary))
                 }
             } else if case .available = model.state {
                 HStack(alignment: .center) {
@@ -74,15 +67,15 @@ struct UpdateView: View {
                         Toggle(L10n.local("自动更新", "Automatic updates"), isOn: $model.automatic)
                             .toggleStyle(.checkbox).font(.system(size: 12)).accessibilityIdentifier("update.automatic")
                         Text(L10n.local("每天检查，安装前由你确认", "Check daily. Ask before installing."))
-                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            .font(.system(size: 10.5)).foregroundStyle(Color(nsColor: Theme.Ink.secondary))
                     }
                     Spacer(minLength: 12)
                 }.padding(.bottom, 18)
                 HStack {
-                    Button(L10n.text("update.skip"), action: model.skip).buttonStyle(UpdateActionStyle())
+                    Button(L10n.text("update.skip"), action: model.skip).buttonStyle(GlassActionStyle())
                         .accessibilityIdentifier("update.skip")
                     Spacer()
-                    Button(L10n.text("update.install"), action: model.install).buttonStyle(UpdateActionStyle(primary: true))
+                    Button(L10n.text("update.install"), action: model.install).buttonStyle(GlassActionStyle(emphasis: .primary))
                         .keyboardShortcut(.defaultAction).accessibilityIdentifier("update.install")
                 }
             } else {
@@ -90,16 +83,16 @@ struct UpdateView: View {
                     if isChecking { ProgressView().controlSize(.small) }
                     Spacer()
                     if case .failed = model.state {
-                        Button(L10n.local("关闭", "Close"), action: model.dismiss).buttonStyle(UpdateActionStyle()).keyboardShortcut(.cancelAction)
-                        Button(L10n.text("update.openWebsite"), action: model.openWebsite).buttonStyle(UpdateActionStyle(primary: true)).keyboardShortcut(.defaultAction)
+                        Button(L10n.local("关闭", "Close"), action: model.dismiss).buttonStyle(GlassActionStyle()).keyboardShortcut(.cancelAction)
+                        Button(L10n.text("update.openWebsite"), action: model.openWebsite).buttonStyle(GlassActionStyle(emphasis: .primary)).keyboardShortcut(.defaultAction)
                     } else {
                         Button(isChecking ? L10n.local("关闭", "Close") : L10n.local("我知道了", "Got it"), action: model.dismiss)
-                            .buttonStyle(UpdateActionStyle(primary: true)).keyboardShortcut(.defaultAction).accessibilityIdentifier("update.dismiss")
+                            .buttonStyle(GlassActionStyle(emphasis: .primary)).keyboardShortcut(.defaultAction).accessibilityIdentifier("update.dismiss")
                     }
                 }
             }
         }.font(.system(size: 12)).padding(28).frame(width: 440, height: contentHeight)
-            .background(PanelBackground(snapshot: model.snapshot).allowsHitTesting(false)).clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius))
+            .background(PanelBackground(snapshot: model.snapshot).allowsHitTesting(false)).clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius, style: .continuous))
             .animation(.easeOut(duration: reducedMotion ? 0 : 0.18), value: section)
     }
     private var isChecking: Bool { model.state == .checking || model.state == .idle }

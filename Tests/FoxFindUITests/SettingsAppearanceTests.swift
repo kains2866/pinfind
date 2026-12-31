@@ -1,0 +1,42 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import FoxFindApp
+
+final class SettingsAppearanceTests: XCTestCase {
+    func testAppearanceRowsLeaveRoomForContentSearchInBothLanguages() throws {
+        _ = NSApplication.shared
+        let suite = "FoxFindSettingsAppearance-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let originalLanguage = L10n.snapshotChinese
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            L10n.snapshotChinese = originalLanguage
+        }
+        let preferences = AppearancePreferences(defaults: defaults)
+        for chinese in [true, false] {
+            L10n.snapshotChinese = chinese
+            for mode in AppearancePreferences.Mode.allCases {
+                preferences.select(mode)
+                preferences.setStrength(mode == .dark ? 1 : 0)
+                let host = NSHostingView(rootView: AppearanceSettingsView(model: preferences)
+                    .buttonStyle(SettingsButtonStyle()).tint(Color(nsColor: Theme.accent))
+                    .frame(width: 540 - 2 * Theme.Space.page).fixedSize(horizontal: false, vertical: true))
+                host.appearance = mode.appearance
+                host.layoutSubtreeIfNeeded()
+                XCTAssertEqual(host.fittingSize.height, 96, accuracy: 1, "\(mode), Chinese: \(chinese)")
+            }
+        }
+    }
+
+    func testSettingsWindowAndShellShareTheSameViewport() throws {
+        _ = NSApplication.shared
+        let controller = SettingsWindowController(model: SettingsModel(snapshot: true))
+        let window = try XCTUnwrap(controller.window)
+        defer { window.close() }
+        let content = try XCTUnwrap(window.contentView)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertEqual(window.frame.size, NSSize(width: 540, height: 628))
+        XCTAssertEqual(content.bounds.size, window.frame.size)
+    }
+}

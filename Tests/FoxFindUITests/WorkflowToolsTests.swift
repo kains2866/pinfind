@@ -192,6 +192,104 @@ final class WorkflowToolsTests: XCTestCase {
             owner.close()
         }
     }
+    func testCollectionAppearanceChangeKeepsSelectionAndUpdatesGlassAndCaret() throws {
+        let app = NSApplication.shared, previous = app.appearance
+        defer { app.appearance = previous }
+        try defaults { preferences in
+            let appearance = AppearancePreferences(defaults: preferences)
+            appearance.apply(to: app)
+            let store = WorkCollectionStore(defaults: preferences)
+            store.edit(title: "Example", instructions: "Editable notes")
+            let owner = WorkCollectionWindow(store: store)
+            defer { owner.close() }
+            let window = try XCTUnwrap(owner.window)
+            window.contentView?.layoutSubtreeIfNeeded()
+            let card = try XCTUnwrap(owner.notesCard.layer)
+            let plates = owner.notesCard.subviews.compactMap { $0 as? GlassSection }
+            let notesPlate = try XCTUnwrap(plates.first { $0.frame == owner.notesScroll.frame }?.layer)
+            let heading = try XCTUnwrap(owner.preview.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+            let range = NSRange(location: 2, length: 4)
+            XCTAssertTrue(window.makeFirstResponder(owner.notes))
+            owner.notes.setSelectedRange(range)
+            for mode in [AppearancePreferences.Mode.light, .dark, .system] {
+                appearance.select(mode)
+                window.contentView?.layoutSubtreeIfNeeded()
+                XCTAssertNil(window.appearance)
+                XCTAssertEqual(window.effectiveAppearance.name, app.effectiveAppearance.name)
+                XCTAssertTrue(window.firstResponder === owner.notes)
+                XCTAssertEqual(owner.notes.selectedRange(), range)
+                XCTAssertEqual(card.cornerRadius, Theme.Surface.sectionRadius)
+                window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    XCTAssertEqual(card.backgroundColor, Theme.Surface.section.cgColor)
+                    XCTAssertEqual(card.borderColor, Theme.Surface.border.cgColor)
+                    XCTAssertEqual(notesPlate.cornerRadius, Theme.Surface.controlRadius)
+                    XCTAssertEqual(notesPlate.borderColor, Theme.Control.focus.cgColor)
+                    XCTAssertEqual(heading.usingColorSpace(.sRGB), Theme.Ink.primary.usingColorSpace(.sRGB))
+                    XCTAssertEqual(owner.notes.insertionPointColor.usingColorSpace(.sRGB), Theme.Ink.primary.usingColorSpace(.sRGB))
+                    for text in [owner.notes, owner.preview] {
+                        let ink = text.selectedTextAttributes[.foregroundColor] as? NSColor
+                        let fill = text.selectedTextAttributes[.backgroundColor] as? NSColor
+                        XCTAssertEqual(ink?.usingColorSpace(.sRGB), Theme.Ink.primary.usingColorSpace(.sRGB))
+                        XCTAssertEqual(fill?.usingColorSpace(.sRGB), Theme.Control.textSelection.usingColorSpace(.sRGB))
+                    }
+                }
+            }
+            XCTAssertTrue(window.makeFirstResponder(owner.preview))
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                XCTAssertEqual(notesPlate.borderColor, Theme.Surface.border.cgColor)
+            }
+        }
+    }
+    func testGlassButtonsResolveInteractionColorsInTheirOwnWindow() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 80), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let button = GlassButton("Open", symbol: "arrow.up.forward.square", emphasis: .primary)
+        let secondary = GlassButton("Copy")
+        let quiet = GlassButton("Clear", emphasis: .quiet)
+        button.frame = NSRect(x: 10, y: 10, width: 150, height: 36)
+        for item in [button, secondary, quiet] { window.contentView?.addSubview(item) }
+        let layer = try XCTUnwrap(button.layer)
+        let label = try XCTUnwrap(button.subviews.compactMap { $0 as? FilterTitleView }.first)
+        let icon = try XCTUnwrap(button.subviews.compactMap { $0 as? NSImageView }.first)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        for name: NSAppearance.Name in [.darkAqua, .aqua, .darkAqua] {
+            window.appearance = try XCTUnwrap(NSAppearance(named: name))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let appearance = window.effectiveAppearance
+            appearance.performAsCurrentDrawingAppearance {
+                XCTAssertEqual(secondary.layer?.backgroundColor, Theme.Control.secondary.cgColor)
+                XCTAssertEqual(quiet.layer?.backgroundColor, NSColor.clear.cgColor)
+                XCTAssertEqual(quiet.layer?.borderColor, NSColor.clear.cgColor)
+            }
+            func check(_ fill: NSColor, border: NSColor = Theme.Control.border) {
+                appearance.performAsCurrentDrawingAppearance {
+                    XCTAssertEqual(layer.backgroundColor, fill.cgColor)
+                    XCTAssertEqual(layer.borderColor, border.cgColor)
+                    XCTAssertEqual(label.textColor.usingColorSpace(.sRGB), Theme.Control.primaryInk.usingColorSpace(.sRGB))
+                    XCTAssertEqual(icon.contentTintColor?.usingColorSpace(.sRGB), label.textColor.usingColorSpace(.sRGB))
+                    XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(label.textColor, fill), 4.5)
+                    XCTAssertEqual(layer.cornerRadius, Theme.Surface.controlRadius)
+                }
+            }
+            check(Theme.Control.primary)
+            button.mouseEntered(with: event); check(Theme.Control.primaryHover)
+            button.highlight(true); check(Theme.Control.primaryPressed)
+            button.highlight(false); check(Theme.Control.primaryHover)
+            button.mouseExited(with: event); check(Theme.Control.primary)
+            XCTAssertTrue(window.makeFirstResponder(button))
+            check(Theme.Control.primary, border: Theme.Control.focus)
+            XCTAssertTrue(window.makeFirstResponder(nil)); check(Theme.Control.primary)
+            button.isEnabled = false
+            XCTAssertFalse(button.acceptsFirstResponder)
+            XCTAssertLessThan(button.alphaValue, 1)
+            let disabledFill = layer.backgroundColor
+            button.mouseEntered(with: event)
+            XCTAssertEqual(layer.backgroundColor, disabledFill)
+            button.mouseExited(with: event); button.isEnabled = true
+        }
+    }
     func testNativeTextShortcutsRespectFocusedEditorAndReadOnlyPreview() throws {
         _ = NSApplication.shared
         try defaults { preferences in
@@ -239,21 +337,28 @@ final class WorkflowToolsTests: XCTestCase {
             for language in ["zh", "en"] {
                 L10n.snapshotChinese = language == "zh"
                 defer { L10n.snapshotChinese = nil }
-                let candidate = OriginalCandidatesWindow(reference: WorkFile(path: reference.path), candidates: [WorkFile(path: copy.path)], offline: [])
-                XCTAssertEqual(candidate.window?.appearance?.name, .darkAqua)
+                let candidate = OriginalCandidatesWindow(reference: WorkFile(path: reference.path), candidates: [WorkFile(path: copy.path)], offline: [], snapshot: true)
+                XCTAssertNil(candidate.window?.appearance)
+                XCTAssertEqual(candidate.window?.effectiveAppearance.name, NSApp.effectiveAppearance.name)
                 defer { candidate.close() }
                 let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in candidate.report != nil }, object: nil)
                 wait(for: [ready], timeout: 3)
                 XCTAssertEqual(candidate.report?.matches.count, 1)
                 try snapshot(candidate, name: "original-" + language)
+                let preview = ContentPreviewWindow(preview: .init(path: "/FoxFindDemo/Projects/Brief.md",
+                    text: L10n.local("春季设计提案\n\n使用浅色背景，保留图形与文字的比例。\n\n设计评审时请提供两种尺寸。", "Spring design\n\nKeep the artwork and typography in proportion on a light background.\n\nProvide two sizes for the design review."),
+                    note: "", isOnline: false, isCached: true), query: L10n.local("设计", "design"), snapshot: true)
+                defer { preview.close() }
+                try snapshot(preview, name: "preview-" + language)
                 try defaults { preferences in
                     let store = WorkCollectionStore(defaults: preferences)
                     store.add(WorkFile(path: "/Projects/Studio/Brand guidelines.pdf"))
                     store.add(WorkFile(path: "/Projects/Studio/Product-original.png"))
                     store.add([excerpt(L10n.local("保留中性灰背景，交付可编辑源文件与预览图片。", "Keep the neutral gray background. Deliver editable sources and preview images."))])
                     store.edit(title: L10n.local("产品摄影 · 继续整理", "Product photography · Continue"), instructions: L10n.local("确认图片版本，沿用已选定的视觉方向。", "Confirm the image version and keep the selected visual direction."))
-                    let collection = WorkCollectionWindow(store: store); defer { collection.close() }
-                    XCTAssertEqual(collection.window?.appearance?.name, .darkAqua)
+                    let collection = WorkCollectionWindow(store: store, snapshot: true); defer { collection.close() }
+                    XCTAssertNil(collection.window?.appearance)
+                    XCTAssertEqual(collection.window?.effectiveAppearance.name, NSApp.effectiveAppearance.name)
                     try snapshot(collection, name: "collection-" + language)
                     XCTAssertEqual(collection.list.rows.count, 3)
                 }
@@ -261,15 +366,26 @@ final class WorkflowToolsTests: XCTestCase {
         }
     }
     private func snapshot(_ controller: NSWindowController, name: String) throws {
-        guard let destination = ProcessInfo.processInfo.environment["FOX_WORKFLOW_SNAPSHOTS"], let view = controller.window?.contentView else { return }
-        view.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        controller.window?.appearance?.performAsCurrentDrawingAppearance { view.cacheDisplay(in: view.bounds, to: bitmap) }
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let window = try XCTUnwrap(controller.window)
+        let view = try XCTUnwrap(window.contentView as? PanelSurface)
+        let tint = try XCTUnwrap(view.subviews.compactMap { $0 as? TintPlate }.first)
+        XCTAssertEqual(tint.color(tint).alphaComponent, 1)
+        guard let destination = ProcessInfo.processInfo.environment["FOX_WORKFLOW_SNAPSHOTS"] else { return }
+        let previous = window.appearance
+        defer { window.appearance = previous }
         let directory = URL(fileURLWithPath: destination)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try png.write(to: directory.appendingPathComponent(name + ".png"))
+        for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = try XCTUnwrap(NSAppearance(named: appearance))
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            view.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            window.effectiveAppearance.performAsCurrentDrawingAppearance { view.cacheDisplay(in: view.bounds, to: bitmap) }
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: directory.appendingPathComponent("\(name)-\(suffix).png"))
+            // Preserve the original dark snapshot path for existing review scripts.
+            if appearance == .darkAqua { try png.write(to: directory.appendingPathComponent(name + ".png")) }
+        }
     }
 }

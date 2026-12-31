@@ -13,7 +13,7 @@ private final class AssetTile: FlippedView {
         super.init(frame: frame)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
-        layer?.cornerRadius = 12
+        layer?.cornerRadius = Theme.Surface.sectionRadius; layer?.cornerCurve = .continuous
         image.imageScaling = .scaleProportionallyUpOrDown
         actions.iconOnly = true; actions.title = L10n.text("hint.actions")
         actions.toolTip = L10n.text("workspace.actions"); actions.setAccessibilityLabel(L10n.text("hint.actions"))
@@ -68,6 +68,7 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
     let collection: NSCollectionView = AssetCollection()
     let scroll = ResultScrollView()
     private let flow = AssetGridLayout()
+    var pageSize: Int { flow.pageSize(height: scroll.contentView.bounds.height) }
     private let metadata = AssetMetadataReader(), work = OperationQueue(), imageWork = OperationQueue(), metadataWork = OperationQueue()
     private let icons = IconProvider(pixelSize: 256)
     private let thumbnails = NSCache<NSString, NSImage>()

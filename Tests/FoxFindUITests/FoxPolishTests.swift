@@ -9,7 +9,8 @@ final class FoxPolishTests: XCTestCase {
         defer { L10n.snapshotChinese = nil }
         for chinese in [false, true] {
             L10n.snapshotChinese = chinese
-            let bar = FooterBar(frame: NSRect(x: 0, y: 0, width: 720, height: Theme.footerHeight))
+            let bar = FooterBar(frame: NSRect(x: 0, y: 0, width: 680, height: Theme.footerHeight))
+            bar.spacePreview = true
             bar.collectionCount = 100; bar.text = "Old"; bar.statusHelp = "Folder"
             bar.text = L10n.text("footer.partialContent", "300,003", "5,000")
             bar.prioritizeRanking(total: 300003, sorted: 5000)
@@ -323,11 +324,11 @@ final class FoxPolishTests: XCTestCase {
         let bar = SearchToolsBar(frame: NSRect(x: 0, y: 0, width: 900, height: Theme.toolsHeight))
         bar.layoutSubtreeIfNeeded()
         for button in [bar.scope, bar.refine, bar.match] {
-            XCTAssertEqual(button.iconFrame.minX, 16)
+            XCTAssertEqual(button.iconFrame.midX, button.bounds.midX)
             XCTAssertEqual(button.iconFrame.midY, button.bounds.midY)
         }
-        XCTAssertEqual(bar.refine.frame.minX - bar.scope.frame.maxX, 4)
-        XCTAssertEqual(bar.match.frame.minX - bar.refine.frame.maxX, 4)
+        XCTAssertEqual(bar.refine.frame.minX - bar.scope.frame.maxX, 2)
+        XCTAssertEqual(bar.match.frame.minX - bar.refine.frame.maxX, 2)
     }
 
     func testSettingsUsesSharedScrollThumbAndPreservesFullContent() throws {

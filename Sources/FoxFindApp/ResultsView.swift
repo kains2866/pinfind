@@ -31,7 +31,7 @@ final class ResultCell: NSTableCellView {
     private let icon = NSImageView()
     let favoriteButton = FavoriteStarButton(frame: .zero)
     let actionsButton = ToolbarButton(symbol: "ellipsis")
-    private let nameLabel = Theme.label(13.5, .medium, .labelColor)
+    private let nameLabel = Theme.label(14, .medium, .labelColor)
     private let detailLabel = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
     private let pathLabel = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
     private let dateLabel = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
@@ -39,6 +39,10 @@ final class ResultCell: NSTableCellView {
     private(set) var configuration = 0
     private var displayedItem: ResultItem?
     var displayedResult: ResultItem? { displayedItem }
+    func showAccessories(_ show: Bool) {
+        actionsButton.isHidden = !show
+        favoriteButton.isHidden = !show && !favoriteButton.isFavorite
+    }
     private var displayedQuery = ""
     private var displayingThumbnail = false
     private var detailTextWidth: CGFloat = 0
@@ -47,6 +51,7 @@ final class ResultCell: NSTableCellView {
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         pathLabel.lineBreakMode = .byTruncatingMiddle
+        nameLabel.lineBreakMode = .byTruncatingMiddle
         detailLabel.lineBreakMode = .byTruncatingTail
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.imageAlignment = .alignCenter
@@ -61,17 +66,18 @@ final class ResultCell: NSTableCellView {
     override func layout() {
         super.layout()
         let compact = bounds.width < 650
-        Theme.place(icon, NSRect(x: 22, y: (bounds.height - 34) / 2, width: 34, height: 34))
+        Theme.place(icon, NSRect(x: 20, y: bounds.midY - 15, width: 30, height: 30))
         Theme.place(favoriteButton, NSRect(x: bounds.width - 74, y: (bounds.height - 30) / 2, width: 30, height: 30))
         Theme.place(actionsButton, NSRect(x: bounds.width - 42, y: (bounds.height - 30) / 2, width: 30, height: 30))
-        let width = max(0, bounds.width - (compact ? 156 : 292))
-        Theme.place(nameLabel, NSRect(x: 68, y: 11, width: width, height: 18))
+        let textX: CGFloat = 58, top = bounds.midY - 17
+        let width = max(0, bounds.width - (compact ? 88 : 224) - textX)
+        Theme.place(nameLabel, NSRect(x: textX, y: top, width: width, height: 18))
         let detailWidth = detailLabel.isHidden ? 0 : min(width * 0.67, detailTextWidth)
-        Theme.place(detailLabel, NSRect(x: 68, y: 34, width: detailWidth, height: 16))
-        Theme.place(pathLabel, NSRect(x: 68 + detailWidth, y: 34, width: max(0, width - detailWidth), height: 16))
+        Theme.place(detailLabel, NSRect(x: textX, y: top + 18, width: detailWidth, height: 16))
+        Theme.place(pathLabel, NSRect(x: textX + detailWidth, y: top + 18, width: max(0, width - detailWidth), height: 16))
         if dateLabel.isHidden != compact { dateLabel.isHidden = compact; sizeLabel.isHidden = compact }
-        Theme.place(dateLabel, NSRect(x: bounds.width - 206, y: 12, width: 124, height: 16))
-        Theme.place(sizeLabel, NSRect(x: bounds.width - 206, y: 34, width: 124, height: 16))
+        Theme.place(dateLabel, NSRect(x: bounds.width - 206, y: top + 1, width: 124, height: 16))
+        Theme.place(sizeLabel, NSRect(x: bounds.width - 206, y: top + 18, width: 124, height: 16))
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -93,14 +99,14 @@ final class ResultCell: NSTableCellView {
         displayedItem = item; displayedQuery = query.raw
         favoriteButton.isFavorite = isFavorite
         favoriteButton.onPress = onToggleFavorite; favoriteButton.isEnabled = onToggleFavorite != nil
-        favoriteButton.toolTip = L10n.text(isFavorite ? "file.unfavorite" : "file.favorite") + " · " + item.name
+        favoriteButton.toolTip = favoriteButton.title + " · " + item.name
         configuration += 1
         let token = configuration
         displayingThumbnail = false
         updateThumbnailStyle()
         let name = NSMutableAttributedString(string: item.name, attributes: [.font: nameLabel.font!, .foregroundColor: item.source.isOnline ? NSColor.labelColor : Theme.Ink.glassDetail])
         for range in item.source.isOnline ? Presentation.highlightRanges(name: item.name, query: query) : [] {
-            name.addAttributes([.foregroundColor: Theme.accentText(self), .font: NSFont.systemFont(ofSize: 13.5, weight: .semibold)], range: range)
+            name.addAttributes([.foregroundColor: Theme.accentText(self), .font: NSFont.systemFont(ofSize: 14, weight: .semibold)], range: range)
         }
         nameLabel.attributedStringValue = name
         pathLabel.stringValue = Presentation.abbreviate(path: item.parentPath, home: NSHomeDirectory()) + (item.source.isOnline ? "" : " · " + L10n.text("source.offline"))
@@ -361,12 +367,18 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     private let hoverPlate = TintPlate(radius: Theme.Surface.rowRadius) { _ in NSColor.labelColor.withAlphaComponent(0.04) }
     private let selectionPlate = TintPlate(radius: Theme.Surface.rowRadius, finish: .selection) { view in
-        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.14 : 0.19)
+        Theme.accent.withAlphaComponent(Theme.dark(view) ? 0.27 : 0.13)
     }
     private var refreshing = false, repeating = false
     private var pressGeneration = 0
     private var pendingPress = false
-    private var hoverRow: Int?
+    private var hoverRow: Int? {
+        didSet {
+            guard hoverRow != oldValue else { return }
+            if let oldValue { updateAccessories(at: oldValue) }
+            if let hoverRow { updateAccessories(at: hoverRow) }
+        }
+    }
     private var liveScrolling = false, wheelScrolling = false, momentumScrolling = false, dragging = false
     private var scrollEnd: DispatchWorkItem?
     // Keep background work idle throughout a long gesture, without publishing on
@@ -407,7 +419,26 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     var onInteractionActivity: (() -> Void)?
     var onRefreshApplied: ((SearchPresentation) -> Void)?
     // Selection belongs to the result, not to the hidden list's cached row count.
-    private(set) var selectedRow = -1
+    private(set) var selectedRow = -1 {
+        didSet {
+            guard selectedRow != oldValue else { return }
+            updateAccessories(at: oldValue); updateAccessories(at: selectedRow)
+        }
+    }
+    private var accessibilityObservers: [NSKeyValueObservation] = []
+    private var alwaysShowAccessories = false
+    @objc private func refreshAccessoryVisibility() {
+        let workspace = NSWorkspace.shared
+        let show = NSApp.isFullKeyboardAccessEnabled || workspace.isVoiceOverEnabled || workspace.isSwitchControlEnabled
+        guard show != alwaysShowAccessories else { return }
+        alwaysShowAccessories = show
+        table.enumerateAvailableRowViews { _, row in updateAccessories(at: row) }
+    }
+    private func updateAccessories(at row: Int) {
+        guard row >= 0, row < table.numberOfRows,
+              let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ResultCell else { return }
+        cell.showAccessories(alwaysShowAccessories || row == selectedRow || row == hoverRow)
+    }
     var selectedID: UInt32? {
         guard let result, selectedRow >= 0 && selectedRow < result.count else { return nil }
         return result.row(selectedRow)?.id
@@ -416,7 +447,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         super.init(frame: frame)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
+        scroll.contentInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
         wantsLayer = true; table.wantsLayer = true
         table.style = .plain
         table.backgroundColor = .clear; table.headerView = nil; table.rowHeight = Theme.rowHeight
@@ -453,6 +484,13 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         }
         scroll.contentView.postsBoundsChangedNotifications = true
         notifications.addObserver(self, selector: #selector(clipBoundsChanged), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        notifications.addObserver(self, selector: #selector(refreshAccessoryVisibility), name: NSApplication.didBecomeActiveNotification, object: nil)
+        accessibilityObservers = [\NSWorkspace.isVoiceOverEnabled, \NSWorkspace.isSwitchControlEnabled].map { key in
+            NSWorkspace.shared.observe(key) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.refreshAccessoryVisibility() }
+            }
+        }
+        refreshAccessoryVisibility()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func layout() {
@@ -472,9 +510,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         table.minimumDocumentHeight = 0
         self.result = result; reloadTable()
         select(selection)
-        if resetScroll { scroll.contentView.scroll(to: NSPoint(x: 0, y: -6)); scroll.reflectScrolledClipView(scroll.contentView) }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
+        scroll.reflectScrolledClipView(scroll.contentView)
         updateSelection(animated: false); refreshing = false
-        rememberSelection(); recomputeHover(); reloadGrid(); if resetScroll { grid.resetScroll() }; onSelection?()
+        rememberSelection(); recomputeHover(); reloadGrid(); grid.resetScroll(); onSelection?()
     }
     func clear(preservingViewport: Bool = false) {
         cancelPendingRefresh()
@@ -699,7 +738,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if !repeatKey && (target < 0 || target >= result.count) { nudge(delta) }
         select(target, repeatKey: repeatKey)
     }
-    func page(_ delta: Int, repeatKey: Bool = false) { select(max(0, selectedRow) + delta * max(1, Int(scroll.contentSize.height / Theme.rowHeight)), repeatKey: repeatKey) }
+    func page(_ delta: Int, repeatKey: Bool = false) {
+        let step = gridMode ? grid.pageSize : max(1, Int(scroll.contentSize.height / Theme.rowHeight))
+        select(max(0, selectedRow) + delta * step, repeatKey: repeatKey)
+    }
     private func updateSelection(animated: Bool) {
         if gridMode { grid.select(selectedRow, reveal: false); return }
         guard selectedRow >= 0, selectedRow < table.numberOfRows else { selectionPlate.isHidden = true; return }
@@ -774,6 +816,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
                 guard let current = self.item(at: row), current.path == item.path, current.source.id == item.source.id else { return }
                 self.select(row); self.onToggleFavorite?(current)
             }, onlyIfChanged: onlyIfChanged)
+            cell.showAccessories(alwaysShowAccessories || row == selectedRow || row == hoverRow)
         }
     }
     private func rememberSelection() {
