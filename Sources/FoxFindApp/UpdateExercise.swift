@@ -2,7 +2,7 @@
 import AppKit
 import FoxFindCore
 
-// An isolated exercise uses the production client, verifier, installer and relauncher.
+// This exercise supplies a test manifest and shares the installer and relauncher.
 enum UpdateExercise {
     static func handles(_ arguments: [String]) -> Bool {
         arguments.contains("--update-e2e") || arguments.contains("--update-e2e-restarted")

@@ -12,6 +12,7 @@ assert 'FoxUpdatePublicKey' not in info
 for path in (root / 'Sources').rglob('*.swift'):
     text = path.read_text()
     assert 'github.com/livindesign/fox-find' not in text.lower(), path
+    assert 'find.oiloil.org' not in text.lower(), path
     assert 'Library/Application Support/Oil Find' not in text, path
     assert 'Library/Caches/Oil Find' not in text, path
     assert 'Library/Application Support/Local Find' not in text, path

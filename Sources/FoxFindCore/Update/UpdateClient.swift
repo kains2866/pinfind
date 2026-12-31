@@ -1,11 +1,12 @@
+#if DEBUG
 import Foundation
 
+/// The isolated installer exercise supplies its own unsigned test manifest.
 public final class UpdateClient {
-    public static let latestURL = URL(string: "https://find.oiloil.org/updates/latest.json")!
     private let manifestURL: URL
     private let version: String
     private let allowLocalhost: Bool
-    public init(version: String, manifestURL: URL = UpdateClient.latestURL, allowLocalhost: Bool = false) {
+    public init(version: String, manifestURL: URL, allowLocalhost: Bool = false) {
         self.version = version; self.manifestURL = manifestURL; self.allowLocalhost = allowLocalhost
     }
     private func configuration() -> URLSessionConfiguration {
@@ -79,3 +80,4 @@ private final class UpdateDownload: UpdateNoRedirect, URLSessionDownloadDelegate
         callback?(result); session.finishTasksAndInvalidate()
     }
 }
+#endif
