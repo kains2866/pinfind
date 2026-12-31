@@ -119,7 +119,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var trackedMenus: Set<ObjectIdentifier> = []
     private var manualMenuTracking = false
     private var trashing: Set<URL> = []
-    private var selectionAnchor: (sourceID: String, store: IndexStore, id: UInt32, path: String)?
+    private var selectionAnchor: (sourceID: String, store: IndexStore?, id: UInt32, path: String)?
+    private var cachedCatalogs: [ObjectIdentifier] = []
+    private var hiddenScrollOrigin: NSPoint?
     private var pendingNewSearch: Bool?
     private(set) var searchInFlight = false
     private var refreshRequested = false
@@ -153,8 +155,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     func sourcesChanged() {
         fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
-        supplementaryProvider?.sourcesDidChange(searchSources)
+        let sources = searchSources
+        supplementaryProvider?.sourcesDidChange(sources)
         results.cancelPress()
+        let hidden = isViewLoaded && view.window?.isVisible == false
+        releaseRetiredCatalogs(sources, hidden: hidden)
+        if hidden && hiddenScrollOrigin != nil { return }
         let contentDisabled = supplementaryProvider?.isEnabled != true && results.result?.hasSupplements == true
         if contentDisabled && results.actionsSuspended {
             // Dropping content matches must not republish the previous query's filenames.
@@ -167,7 +173,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         // Invalidate displayed actions immediately, including while the panel is hidden.
         if results.selectedItem?.source.isOnline != true { quickLook.close() }
         if let presented = results.result, let multi = presented.multiple {
-            let current = Set(searchSources.map(\.id))
+            let current = Set(sources.map(\.id))
             if multi.sources.contains(where: { !current.contains($0.id) }) && current.isEmpty {
                 results.clear(preservingViewport: true); setState(.empty)
                 footer.text = L10n.text("footer.results", Presentation.countText(0), Presentation.elapsedText(0))
@@ -503,11 +509,38 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         searchInFlight = false; semanticPending = false
         refreshWork?.cancel(); refreshWork = nil
         aiTopics?.cancelSearch()
+        releaseRetiredCatalogs(searchSources, hidden: true)
     }
     func indexChanged() {
         fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
-        supplementaryProvider?.sourcesDidChange(searchSources)
-        if view.window?.isVisible == true { refreshSearch() }
+        let sources = searchSources, visible = view.window?.isVisible == true
+        supplementaryProvider?.sourcesDidChange(sources)
+        releaseRetiredCatalogs(sources, hidden: !visible)
+        if visible { refreshSearch() }
+    }
+    private func releaseRetiredCatalogs(_ sources: [SearchSource], hidden: Bool) {
+        // An incremental update keeps the same store. Only a replaced store can
+        // leave an entire obsolete catalog in the last query's cache.
+        let retired = cachedCatalogs.filter { id in !sources.contains { ObjectIdentifier($0.store) == id } }
+        if !retired.isEmpty {
+            results.releaseInactiveItems()
+            cachedCatalogs.removeAll { retired.contains($0) }
+            queue.async { [weak self] in
+                guard let self else { return }
+                self.cache.removeAll()
+                for (key, id) in self.sourceCacheStores where retired.contains(id) {
+                    self.sourceCaches[key] = nil; self.sourceCacheStores[key] = nil
+                }
+            }
+        }
+        if let store = selectionAnchor?.store, !sources.contains(where: { $0.store === store }) { selectionAnchor?.store = nil }
+        guard hidden, let result = results.result,
+              result.sources.contains(where: { old in !sources.contains { $0.store === old.store } }) else { return }
+        // The old entry ID cannot be used in the replacement. Keep the path
+        // and viewport so the normal reopen search can restore the selection.
+        hiddenScrollOrigin = results.scrollOrigin
+        refreshWork?.cancel(); refreshWork = nil
+        results.clear(); inlinePreview.clear(); quickLook.close()
     }
     func managerStateChanged(_ state: IndexManager.State) {
         aiTopics?.backgroundIndexingChanged(state == .scanning)
@@ -532,6 +565,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     func startSearch(preserveSelection: Bool = false) {
+        if !preserveSelection { hiddenScrollOrigin = nil }
         liveSearchActive = view.window?.isVisible == true && !filters.aiSelected && !inputIsEmpty
         aiTopics?.cancelSearch()
         if !preserveSelection && searchField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { guide?.resultsChanged(available: false, previewable: false) }
@@ -602,6 +636,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         var options = filters.options
         if !snapshot { options.pinyin = UserDefaults.standard.bool(forKey: "pinyinEnabled") }
         let query = editingQuery(store: store), previous = results.result
+        cachedCatalogs = sources.map { ObjectIdentifier($0.store) }
         searchInFlight = true
         let atomicRefresh = (refresh || preserveSelection) && previous?.query.raw == query.raw
         let cancelled = { [generation] in !generation.current(token) }
@@ -874,6 +909,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     func present(_ result: SearchPresentation, selection: Int = 0, resetScroll: Bool = true) {
         results.show(result, selection: selection, resetScroll: resetScroll)
         resultDidChange(result)
+        if let point = hiddenScrollOrigin { results.restoreScroll(point); hiddenScrollOrigin = nil }
         if let state = restoreViewport { results.select(state.selection); results.restoreScroll(state.scroll); restoreViewport = nil }
     }
     private func editingQuery(store: IndexStore?) -> Query {

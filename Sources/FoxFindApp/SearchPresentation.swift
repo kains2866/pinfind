@@ -363,7 +363,7 @@ final class SearchPresentation {
     var hasSupplements: Bool { supplementedRows != nil }
     var hasContentHits: Bool { !details.isEmpty }
     func withoutSupplements() -> SearchPresentation { single.map(SearchPresentation.init) ?? SearchPresentation(multiple!) }
-    func index(sourceID: String, store: IndexStore, id: UInt32, path: String) -> Int? {
+    func index(sourceID: String, store: IndexStore?, id: UInt32, path: String) -> Int? {
         guard let sourceIndex = sources.firstIndex(where: { $0.id == sourceID }) else { return nil }
         let source = sources[sourceIndex]
         let resolved: UInt32? = source.store === store ? id : source.store.read { source.store.hashReady ? source.store.resolve(path: path) : nil }

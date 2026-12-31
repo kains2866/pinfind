@@ -141,8 +141,12 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         work.cancelAllOperations(); imageWork.cancelAllOperations(); metadataWork.cancelAllOperations()
         for case let cell as AssetGridItem in collection.visibleItems() { cell.cancelPreview() }
     }
+    func releaseItems() {
+        for case let cell as AssetGridItem in collection.visibleItems() { cell.clear() }
+    }
     func collectionView(_ collectionView: NSCollectionView, didEndDisplaying item: NSCollectionViewItem, forRepresentedObjectAt indexPath: IndexPath) {
-        (item as? AssetGridItem)?.cancelPreview()
+        // The cached image identity and actions also hold the old catalog.
+        (item as? AssetGridItem)?.clear()
     }
     func resetScroll() { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
     func select(_ row: Int, reveal: Bool) {

@@ -39,6 +39,12 @@ final class ResultCell: NSTableCellView {
     private(set) var configuration = 0
     private var displayedItem: ResultItem?
     var displayedResult: ResultItem? { displayedItem }
+    func releaseItem() {
+        displayedItem = nil
+        favoriteButton.onPress = nil
+        actionsButton.onPress = nil
+        configuration += 1
+    }
     func showAccessories(_ show: Bool) {
         actionsButton.isHidden = !show
         favoriteButton.isHidden = !show && !favoriteButton.isFavorite
@@ -730,6 +736,19 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
             table.selectRowIndexes(IndexSet(integer: selectedRow), byExtendingSelection: false)
         } else { table.deselectAll(nil) }
     }
+    // Inactive views defer reloads until the next switch. Release prepared
+    // cells on catalog replacement without rebuilding either presentation.
+    func releaseInactiveItems() {
+        if gridMode {
+            table.enumerateAvailableRowViews { view, _ in
+                (view.view(atColumn: 0) as? ResultCell)?.releaseItem()
+            }
+            tableNeedsReload = true
+        } else {
+            grid.releaseItems()
+            gridNeedsReload = true
+        }
+    }
     private func reloadTable() {
         guard !gridMode else { tableNeedsReload = true; return }
         let wasRefreshing = refreshing; refreshing = true
@@ -799,6 +818,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if let layer = selectionPlate.layer { Theme.Motion.animate(layer, "transform.scale", to: 1, using: Theme.Motion.basic(Theme.Motion.press)) }
     }
     func numberOfRows(in tableView: NSTableView) -> Int { result?.count ?? 0 }
+    func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+        // AppKit pools offscreen rows. A single ResultItem owns its full catalog.
+        (rowView.view(atColumn: 0) as? ResultCell)?.releaseItem()
+    }
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let identifier = NSUserInterfaceItemIdentifier("row")
         let view = tableView.makeView(withIdentifier: identifier, owner: self) as? ResultRow ?? ResultRow(frame: .zero)

@@ -29,6 +29,69 @@ private final class StabilityProvider: SupplementarySearchProvider {
 }
 
 final class SearchStabilityTests: XCTestCase {
+    func testHiddenSearchReleasesReplacedCatalogAndRestoresSelection() throws {
+        for (sourceID, grid) in [("startup", false), ("archive", true)] {
+            let controller = SearchViewController(snapshot: true)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 650), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentViewController = controller
+            defer { window.close() }
+            var current = fixture()
+            let released = { [weak current] in current == nil }
+            controller.additionalSources = { [SearchSource(id: sourceID, displayName: "", isOnline: true, store: current)] }
+            controller.searchField.text = "item"
+            controller.startSearch()
+            waitUntil { !controller.searchInFlight && controller.results.result?.count == 120 }
+            controller.view.layoutSubtreeIfNeeded()
+            controller.results.gridMode = grid
+            controller.view.layoutSubtreeIfNeeded()
+            controller.results.select(35)
+            controller.view.layoutSubtreeIfNeeded()
+            let scroll = controller.results.scrollOrigin
+            let selection = try XCTUnwrap(controller.results.selectedItem?.path)
+            controller.panelWillHide()
+            current.write { current.version &+= 1 }
+            controller.indexChanged()
+            XCTAssertEqual(controller.results.result?.count, 120, "An incremental update keeps the current presentation")
+            current = fixture()
+            current.buildHash()
+            if sourceID == "archive" { controller.sourcesChanged() } else { controller.indexChanged() }
+            waitUntil(released)
+            XCTAssertNil(controller.results.result, "Wait until reopen before searching a replacement catalog")
+            XCTAssertFalse(controller.searchInFlight)
+            controller.panelWillShow()
+            waitUntil { !controller.searchInFlight && controller.results.result?.count == 120 }
+            XCTAssertEqual(controller.results.selectedItem?.path, selection)
+            XCTAssertTrue(controller.results.result?.store === current)
+            XCTAssertEqual(controller.results.scrollOrigin.y, scroll.y, accuracy: 1)
+        }
+    }
+
+    func testInactiveViewDoesNotRetainCatalogAfterVisibleRefresh() throws {
+        for grid in [true, false] {
+            let controller = SearchViewController(snapshot: true)
+            let window = NSPanel(contentRect: NSRect(origin: .zero, size: Theme.panelSize), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.contentViewController = controller
+            window.orderFront(nil)
+            defer { window.close() }
+            var current = fixture()
+            let released = { [weak current] in current == nil }
+            controller.additionalSources = { [SearchSource(id: "startup", displayName: "", isOnline: true, store: current)] }
+            controller.results.gridMode = !grid
+            controller.searchField.text = "item"; controller.startSearch()
+            waitUntil { !controller.searchInFlight && controller.results.result?.count == 120 }
+            controller.view.layoutSubtreeIfNeeded()
+            controller.results.gridMode = grid
+            controller.view.layoutSubtreeIfNeeded()
+            current = fixture(); current.buildHash()
+            controller.indexChanged()
+            waitUntil { !controller.searchInFlight && controller.results.result?.store === current }
+            controller.panelWillHide(); window.orderOut(nil)
+            waitUntil(released)
+            XCTAssertEqual(controller.results.result?.count, 120)
+        }
+    }
+
     func testCatalogChangeDuringMergeRetriesTheCurrentQuery() throws {
         let local = fixture(), archive = fixture(), controller = SearchViewController(snapshot: true)
         _ = controller.view
