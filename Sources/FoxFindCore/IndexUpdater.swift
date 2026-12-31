@@ -243,28 +243,19 @@ public final class IndexUpdater {
         var roots: [String: Bool] = [:]
         for request in requests {
             let path = String(decoding: disk[request.change].bytes.prefix(request.end), as: UTF8.self)
-            roots[path] = (roots[path] ?? false) || request.reconcile
+            // Sorting with the separator keeps a/ next to a/b/ even when a-1/ exists.
+            let prefix = path == "/" ? path : path + "/"
+            roots[prefix] = (roots[prefix] ?? false) || request.reconcile
         }
-        var outer: [(String, Bool)] = []
-        for path in roots.keys.sorted() {
-            if let i = outer.firstIndex(where: { path == $0.0 || path.hasPrefix($0.0 == "/" ? "/" : $0.0 + "/") }) {
-                outer[i].1 = outer[i].1 || roots[path]!
-            } else { outer.append((path, roots[path]!)) }
+        var outer: [(prefix: String, reconcile: Bool)] = []
+        for prefix in roots.keys.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
+            if let last = outer.last, prefix.utf8.starts(with: last.prefix.utf8) {
+                if roots[prefix] == true { outer[outer.count - 1].reconcile = true }
+            } else { outer.append((prefix, roots[prefix]!)) }
         }
         guard !isCancelled else { return summary }
         onPhase3?()
-        let prepared = outer.compactMap { path, reconcile -> (root: [UInt8], isRoot: Bool, parentEnd: Int, reconcile: Bool, tree: Subtree)? in
-            guard let tree = readSubtree(path) else { return nil }
-            let bytes = Array(path.utf8), isRoot = path == config.rootPath
-            let parentEnd = isRoot ? 0 : (bytes.lastIndex(of: 47) == 0 ? 1 : bytes.lastIndex(of: 47)!)
-            return (bytes, isRoot, parentEnd, reconcile, tree)
-        }
-        guard !isCancelled else { return summary }
-        summary.scannedDirs = prepared.count
-        let ids = UnsafeMutablePointer<UInt32>.allocate(capacity: max(1, prepared.map { $0.tree.count }.max() ?? 0))
-        defer { ids.deallocate() }
         let beforeDeleted = store.read { store.deletedCount }
-        var reconcileRoots = Set<UInt32>()
         var reconcileBits: UnsafeMutablePointer<UInt8>?, bitsCapacity = 0
         defer { free(reconcileBits) }
         func mark(_ i: UInt32, bit: UInt8) {
@@ -276,13 +267,17 @@ public final class IndexUpdater {
             }
             reconcileBits![Int(i)] |= bit
         }
-        for item in prepared {
+        // Keep only one subtree and its ID map alive, even during a wide directory burst.
+        for (prefix, reconcile) in outer {
             if isCancelled { return summary }
-            let tree = item.tree
-            let rootParent = store.read {
-                item.root.withUnsafeBufferPointer { store.resolve(bytes: UnsafeBufferPointer(start: $0.baseAddress, count: item.parentEnd)) }
-            }
-            guard item.isRoot || rootParent != nil else { continue }
+            let path = prefix == "/" ? prefix : String(prefix.dropLast())
+            guard let tree = readSubtree(path) else { continue }
+            summary.scannedDirs += 1
+            let isRoot = path == config.rootPath
+            let parent = isRoot ? path : (path as NSString).deletingLastPathComponent
+            guard let rootParent = store.read({ store.resolve(path: parent) }) else { continue }
+            let ids = UnsafeMutablePointer<UInt32>.allocate(capacity: tree.count)
+            defer { ids.deallocate() }
             var j = 0
             while j < tree.count {
                 if isCancelled { return summary }
@@ -291,9 +286,9 @@ public final class IndexUpdater {
                     var changed = false
                     let end = min(tree.count, j + 20_000)
                     while j < end {
-                        if j == 0 && item.isRoot { ids[j] = 0 }
+                        if j == 0 && isRoot { ids[j] = 0 }
                         else {
-                            let p = j == 0 ? rootParent! : ids[Int(tree.parent[j])]
+                            let p = j == 0 ? rootParent : ids[Int(tree.parent[j])]
                             let name = tree.name(j), attrs = tree.attrs(j)
                             if let i = store.lookup(parent: p, name: name) {
                                 ids[j] = update(i, name: name, attrs: attrs)
@@ -303,7 +298,7 @@ public final class IndexUpdater {
                             }
                             changed = true
                         }
-                        if item.reconcile { mark(ids[j], bit: 2) }
+                        if reconcile { mark(ids[j], bit: 2) }
                         j += 1
                     }
                     if changed { store.version &+= 1 }
@@ -311,13 +306,13 @@ public final class IndexUpdater {
                 }
                 onMergeChunk?()
             }
-            if item.reconcile { reconcileRoots.insert(ids[0]); mark(ids[0], bit: 1) }
+            if reconcile { mark(ids[0], bit: 1) }
         }
         guard !isCancelled else { return summary }
         store.write {
             let begin = CFAbsoluteTimeGetCurrent()
             var changed = false
-            if !reconcileRoots.isEmpty {
+            if reconcileBits != nil {
                 // Mark all reconciliation roots together, then delete untouched descendants.
                 // Non-reconciled merges may have grown the store after the last mark.
                 mark(UInt32(store.count - 1), bit: 0)

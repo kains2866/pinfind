@@ -149,6 +149,42 @@ final class M7LiveTests: XCTestCase {
         XCTAssertEqual(contents(s), contents(try f.scan()))
         print("T79 roots=100 full-index passes=\(passes) removed=\(summary.removed)")
     }
+    func testSiblingTreesAreMergedAsTheyAreRead() throws {
+        let f = try Fixture(), s = try f.scan(), updater = IndexUpdater(config: f.config)
+        // A punctuation-suffixed sibling sorts between a directory and its child.
+        for name in ["a/b", "a-1", "aa"] { try f.mkdir(name); try f.file(name + "/hit.txt") }
+        var opened = 0, firstMerge: Int?
+        updater.onSubtreeDirectoryOpen = { _ in opened += 1 }
+        updater.onMergeChunk = { if firstMerge == nil { firstMerge = opened } }
+        let summary = updater.apply(f.events(["a", "a-1", "a/b", "aa"], flags: UInt32(kFSEventStreamEventFlagMustScanSubDirs)), to: s)
+        XCTAssertEqual(summary.scannedDirs, 3)
+        XCTAssertEqual(opened, 4)
+        XCTAssertLessThan(try XCTUnwrap(firstMerge), opened)
+        XCTAssertEqual(contents(s), contents(try f.scan()))
+    }
+    func testSiblingTreeWorkload() throws {
+        guard ProcessInfo.processInfo.environment["FOX_INDEX_WORKLOAD"] == "1" else { throw XCTSkip("Opt-in directory burst") }
+        let f = try Fixture(), s = try f.scan(), updater = IndexUpdater(config: f.config)
+        let roots = (0..<1_000).map { "batch-\($0)" }
+        for name in roots { try f.mkdir(name); try f.file(name + "/leaf.txt") }
+        func heap() -> Int {
+            var stats = malloc_statistics_t(); malloc_zone_statistics(nil, &stats)
+            return Int(stats.size_in_use)
+        }
+        let events = f.events(roots, flags: UInt32(kFSEventStreamEventFlagMustScanSubDirs))
+        let initial = heap()
+        var peak = initial, chunks = 0
+        updater.onMergeChunk = {
+            if chunks.isMultiple(of: 50) { peak = max(peak, heap()) }
+            chunks += 1
+        }
+        let summary = updater.apply(events, to: s)
+        XCTAssertEqual(summary.scannedDirs, roots.count)
+        XCTAssertEqual(contents(s), contents(try f.scan()))
+        try s.save(to: f.db.path)
+        let size = try XCTUnwrap(f.db.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        print("FOX_INDEX roots=\(roots.count) entries=\(s.liveCount) elapsed_ms=\(summary.elapsedMs) mutation_ms=\(summary.mutationMs) merge_sample_heap_delta=\(peak - initial) index_ram_bytes=\(s.allocatedBytes) index_disk_bytes=\(size)")
+    }
     func testT79MergeChunksReleaseWriteLock() throws {
         try skipIfCI("The 20,000-entry merge stress test is performance-sensitive in CI.")
         let f = try Fixture(), s = try f.scan(), updater = IndexUpdater(config: f.config)
