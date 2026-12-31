@@ -14,10 +14,38 @@ public struct ScanBuffer {
     }
 }
 public struct ScanOutput {
+    private let supplied: [ScanBuffer]?
+    private let workers: [ScanWorker]
     public init(buffers: [ScanBuffer], count: Int, homeIndex: UInt32, elapsed: Double, finishedAt: UInt64, coverage: CoverageStats = CoverageStats()) {
-        self.buffers = buffers; self.count = count; self.homeIndex = homeIndex; self.elapsed = elapsed; self.finishedAt = finishedAt; self.coverage = coverage
+        supplied = buffers; workers = []; self.count = count; self.homeIndex = homeIndex; self.elapsed = elapsed; self.finishedAt = finishedAt; self.coverage = coverage
     }
-    public let buffers: [ScanBuffer]
+    init(workers: [ScanWorker], count: Int, homeIndex: UInt32, elapsed: Double, finishedAt: UInt64, coverage: CoverageStats = CoverageStats()) {
+        supplied = nil; self.workers = workers; self.count = count; self.homeIndex = homeIndex; self.elapsed = elapsed; self.finishedAt = finishedAt; self.coverage = coverage
+    }
+    // Preserve the public array view for callers that explicitly request it.
+    // The index builder reads the completed workers directly after they join.
+    public var buffers: [ScanBuffer] {
+        supplied ?? workers.map { worker in
+            var buffer = ScanBuffer()
+            worker.forEach { row, name in
+                buffer.append(id: row.id, parent: row.parent, size: row.size, mtime: row.mtime, flags: row.flags, depth: row.depth, kind: row.kind, name: name)
+            }
+            return buffer
+        }
+    }
+    var workerCount: Int { supplied?.count ?? workers.count }
+    var nameByteCount: Int { supplied?.reduce(0) { $0 + $1.nameBytes.count } ?? workers.reduce(0) { $0 + $1.nameByteCount } }
+    func forEachEntry(in worker: Int, _ body: (ScanRecord, UnsafeBufferPointer<UInt8>) -> Void) {
+        guard let buffer = supplied?[worker] else { workers[worker].forEach(body); return }
+        buffer.nameBytes.withUnsafeBufferPointer { bytes in
+            var offset = 0
+            for i in buffer.ids.indices {
+                let row = ScanRecord(id: buffer.ids[i], parent: buffer.parents[i], size: buffer.sizes[i], mtime: buffer.mtimes[i], length: buffer.nameLens[i], flags: buffer.flags[i], depth: buffer.depths[i], kind: buffer.kinds[i])
+                body(row, UnsafeBufferPointer(start: bytes.baseAddress?.advanced(by: offset), count: Int(row.length)))
+                offset += Int(row.length)
+            }
+        }
+    }
     public let count: Int
     public let homeIndex: UInt32
     public let elapsed: Double
@@ -37,22 +65,6 @@ private struct Candidate {
         if let normalized { return normalized.withUnsafeBufferPointer(body) }
         return body(UnsafeBufferPointer(start: namePtr, count: nameLen))
     }
-}
-// Each worker owns one slot, and snapshots are read only after concurrentPerform joins.
-private final class ScanBufferSlots: @unchecked Sendable {
-    private let pointer: UnsafeMutablePointer<ScanBuffer>
-    private let count: Int
-    init(count: Int) {
-        self.count = count
-        pointer = UnsafeMutablePointer<ScanBuffer>.allocate(capacity: count)
-        pointer.initialize(repeating: ScanBuffer(), count: count)
-    }
-    deinit { pointer.deinitialize(count: count); pointer.deallocate() }
-    subscript(index: Int) -> ScanBuffer {
-        get { pointer[index] }
-        set { pointer[index] = newValue }
-    }
-    func snapshot() -> [ScanBuffer] { Array(UnsafeBufferPointer(start: pointer, count: count)) }
 }
 private final class DirectoryOpenHook: @unchecked Sendable {
     let body: (String) -> Void
@@ -165,13 +177,13 @@ public final class Scanner {
         tasks = (excluded(Array(config.rootPath.utf8)) || (!config.indexPackageContents && rootIsPackage)) ? [] : [DirTask(path: rootTaskPath, name: [], parentName: [], grandparentName: [], fileid: UInt64(rootStat.st_ino), dev: rootDev, id: 0, depth: UInt8(min(config.rootPath.split(separator: "/").count, 255)), inherited: 0)]
         home = config.rootPath == NSHomeDirectory() ? 0 : UInt32.max
         condition.unlock()
-        let bufferSlots = ScanBufferSlots(count: threads)
+        let workers = (0..<threads).map { _ in ScanWorker() }
         DispatchQueue.concurrentPerform(iterations: threads) { worker in
-            var local = ScanBuffer()
+            let local = workers[worker]
             let scratchSize = 256 * 1024
             let scratch = UnsafeMutableRawPointer.allocate(byteCount: scratchSize, alignment: 8)
             let entries = UnsafeMutablePointer<foxfind_dirent>.allocate(capacity: scratchSize / 32)
-            defer { scratch.deallocate(); entries.deallocate(); bufferSlots[worker] = local }
+            defer { scratch.deallocate(); entries.deallocate() }
             while true {
                 condition.lock()
                 while tasks.isEmpty && active > 0 && !cancelled { condition.wait() }
@@ -295,7 +307,6 @@ public final class Scanner {
         }
         condition.lock(); let wasCancelled = cancelled, count = Int(nextId), homeIndex = home; condition.unlock()
         if wasCancelled { return nil }
-        let buffers = bufferSlots.snapshot()
-        return ScanOutput(buffers: buffers, count: count, homeIndex: homeIndex, elapsed: CFAbsoluteTimeGetCurrent() - start, finishedAt: UInt64(Date().timeIntervalSince1970), coverage: coverage)
+        return ScanOutput(workers: workers, count: count, homeIndex: homeIndex, elapsed: CFAbsoluteTimeGetCurrent() - start, finishedAt: UInt64(Date().timeIntervalSince1970), coverage: coverage)
     }
 }

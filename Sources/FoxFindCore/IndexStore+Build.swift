@@ -22,48 +22,31 @@ private struct AltReference {
 
 extension IndexStore {
     public convenience init(scan: ScanOutput, config: IndexConfig) {
-        let workerCount = scan.buffers.count
-        var lengths = [UInt32](repeating: 0, count: scan.count)
-        lengths.withUnsafeMutableBufferPointer { lengthPointer in
-            DispatchQueue.concurrentPerform(iterations: workerCount) { worker in
-                let buffer = scan.buffers[worker]
-                for j in buffer.ids.indices { lengthPointer[Int(buffer.ids[j])] = buffer.nameLens[j] }
-            }
-        }
-        var off = [UInt32](repeating: 0, count: scan.count + 1)
-        for i in 0..<scan.count { off[i+1] = off[i] + lengths[i] }
-        let rawLen = Int(off[scan.count])
+        let workerCount = scan.workerCount, rawLen = scan.nameByteCount
 
         _ = Pinyin.shared
         var altBuffers = Array(repeating: AltBuildBuffer(), count: workerCount)
         altBuffers.withUnsafeMutableBufferPointer { outputs in
             DispatchQueue.concurrentPerform(iterations: workerCount) { worker in
-                let buffer = scan.buffers[worker]
                 var output = AltBuildBuffer()
                 var full: [UInt8] = [], initials: [UInt8] = []
                 full.reserveCapacity(2048); initials.reserveCapacity(2048)
-                buffer.nameBytes.withUnsafeBufferPointer { allNames in
-                    var offset = 0
-                    for j in buffer.ids.indices {
-                        let len = Int(buffer.nameLens[j])
-                        let name = UnsafeBufferPointer(start: allNames.baseAddress!.advanced(by: offset), count: len)
-                        offset += len
-                        if !name.contains(where: { $0 >= 128 }) { continue }
-                        if Pinyin.shared.keys(for: name, full: &full, initials: &initials) {
-                            output.append(owner: buffer.ids[j], key: full)
-                            output.append(owner: buffer.ids[j], key: initials)
-                        } else {
-                            full.removeAll(keepingCapacity: true)
-                            full.append(contentsOf: String(decoding: name, as: UTF8.self).lowercased().utf8)
-                            var differs = full.count != name.count
-                            if !differs {
-                                for k in name.indices {
-                                    let byte = name[k]
-                                    if full[k] != (byte >= 65 && byte <= 90 ? byte | 32 : byte) { differs = true; break }
-                                }
+                scan.forEachEntry(in: worker) { row, name in
+                    guard name.contains(where: { $0 >= 128 }) else { return }
+                    if Pinyin.shared.keys(for: name, full: &full, initials: &initials) {
+                        output.append(owner: row.id, key: full)
+                        output.append(owner: row.id, key: initials)
+                    } else {
+                        full.removeAll(keepingCapacity: true)
+                        full.append(contentsOf: String(decoding: name, as: UTF8.self).lowercased().utf8)
+                        var differs = full.count != name.count
+                        if !differs {
+                            for k in name.indices {
+                                let byte = name[k]
+                                if full[k] != (byte >= 65 && byte <= 90 ? byte | 32 : byte) { differs = true; break }
                             }
-                            if differs { output.append(owner: buffer.ids[j], key: full) }
                         }
+                        if differs { output.append(owner: row.id, key: full) }
                     }
                 }
                 outputs[worker] = output
@@ -85,20 +68,21 @@ extension IndexStore {
         self.init(rootPath: config.rootPath, count: scan.count, namesLen: rawLen, altCount: refs.count, altLen: altLen, fingerprint: config.fingerprint, homeIndex: scan.homeIndex, finishedAt: scan.finishedAt, caseSensitiveNames: caseSensitiveNames)
         scopeFingerprint = config.scopeFingerprint
         coverage = scan.coverage
-        nameOff.update(from: off, count: off.count)
+        // IDs are disjoint across workers. Convert lengths into offsets in the
+        // final array so a full scan needs no additional per-entry scratch arrays.
+        nameOff.initialize(repeating: 0, count: scan.count + 1)
+        DispatchQueue.concurrentPerform(iterations: workerCount) { worker in
+            scan.forEachEntry(in: worker) { row, _ in nameOff[Int(row.id) + 1] = row.length }
+        }
+        for i in 0..<scan.count { nameOff[i + 1] += nameOff[i] }
         parent[0] = 0; sizeC[0] = 0; mtime[0] = 0; flags[0] = SiftFlag.dir
         depth[0] = UInt8(min(config.rootPath.split(separator: "/").count, 255)); kind[0] = 1
         DispatchQueue.concurrentPerform(iterations: workerCount) { worker in
-            let buffer = scan.buffers[worker]
-            buffer.nameBytes.withUnsafeBufferPointer { raw in
-                var position = 0
-                for j in buffer.ids.indices {
-                    let i = Int(buffer.ids[j]), len = Int(buffer.nameLens[j])
-                    parent[i] = buffer.parents[j]; sizeC[i] = buffer.sizes[j]; mtime[i] = buffer.mtimes[j]
-                    flags[i] = buffer.flags[j]; depth[i] = buffer.depths[j]; kind[i] = buffer.kinds[j]
-                    if len > 0 { names.advanced(by: Int(off[i])).update(from: raw.baseAddress!.advanced(by: position), count: len) }
-                    position += len
-                }
+            scan.forEachEntry(in: worker) { row, name in
+                let i = Int(row.id)
+                parent[i] = row.parent; sizeC[i] = row.size; mtime[i] = row.mtime
+                flags[i] = row.flags; depth[i] = row.depth; kind[i] = row.kind
+                if !name.isEmpty { names.advanced(by: Int(nameOff[i])).update(from: name.baseAddress!, count: name.count) }
             }
         }
         var altPosition = 0

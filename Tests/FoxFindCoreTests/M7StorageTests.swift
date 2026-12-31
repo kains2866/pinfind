@@ -62,6 +62,46 @@ final class M7StorageTests: XCTestCase {
         return store
     }
 
+    func testScanBlocksPreserveInterleavedEntriesAndPersistedKeys() throws {
+        let config = IndexConfig(rootPath: "/Synthetic")
+        var original = [ScanBuffer(), ScanBuffer(), ScanBuffer()]
+        let workers = original.map { _ in ScanWorker() }
+        let count = 32_000
+        for i in 1...count {
+            let worker = i % 2, id = UInt32(i)
+            let name = i.isMultiple(of: 127) ? "项目纪要-\(i).md" : String(repeating: "z", count: i % 199) + "-\(i)"
+            Array(name.utf8).withUnsafeBufferPointer {
+                original[worker].append(id: id, parent: 0, size: id, mtime: id + 1, flags: 128, depth: 1, kind: 3, name: $0)
+                workers[worker].append(id: id, parent: 0, size: id, mtime: id + 1, flags: 128, depth: 1, kind: 3, name: $0)
+            }
+        }
+        let scan = ScanOutput(workers: workers, count: count + 1, homeIndex: .max, elapsed: 0, finishedAt: 1)
+        let exported = scan.buffers
+        XCTAssertEqual(exported.count, original.count)
+        for (a, b) in zip(exported, original) {
+            XCTAssertEqual(a.ids, b.ids); XCTAssertEqual(a.nameBytes, b.nameBytes); XCTAssertEqual(a.nameLens, b.nameLens)
+        }
+        let expected = IndexStore(scan: ScanOutput(buffers: original, count: count + 1, homeIndex: .max, elapsed: 0, finishedAt: 1), config: config)
+        let store = IndexStore(scan: scan, config: config)
+        XCTAssertEqual(store.namesLen, expected.namesLen)
+        XCTAssertEqual(store.altCount, expected.altCount)
+        for i in 0...count {
+            let id = UInt32(i)
+            XCTAssertEqual(store.name(id), expected.name(id)); XCTAssertEqual(store.size(id), expected.size(id))
+            XCTAssertEqual(store.mtime[i], expected.mtime[i]); XCTAssertEqual(store.flags[i], expected.flags[i])
+            XCTAssertEqual(store.depth[i], expected.depth[i]); XCTAssertEqual(store.kind[i], expected.kind[i])
+        }
+        store.buildHash()
+        XCTAssertEqual(store.resolve(path: "/Synthetic/项目纪要-127.md"), 127)
+        XCTAssertEqual(Searcher.search(.parse("xmjy"), in: store)?.total, count / 127)
+        try withTempDirectory { directory in
+            let path = directory.appendingPathComponent("blocks.oilfind").path
+            _ = try store.saveSnapshot(to: path)
+            let loaded = try XCTUnwrap(IndexStore.loadSnapshot(from: path))
+            XCTAssertEqual(Searcher.search(.parse("xiangmujiyao"), in: loaded)?.total, count / 127)
+        }
+    }
+
     func testPublishedSnapshotReleasesHeapNamesAndPreservesPrivateUpdates() throws {
         try withTempDirectory { directory in
             let db = directory.appendingPathComponent("snapshot.oilfind").path
