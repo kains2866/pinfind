@@ -644,7 +644,11 @@ public enum Searcher {
         var key = cursor, score: Int?
         while key < count && owners[key] == id {
             let start = Int(store.altOff[key]), length = Int(store.altOff[key + 1]) - start
-            let position = sift_find(store.altNames.advanced(by: start), length, 0, atom.bytes, atom.length, 0)
+            let bytes = store.altNames.advanced(by: start)
+            // Pinyin keys are already folded. A matching prefix earns the best
+            // alternate score without a second case-insensitive substring scan.
+            if atom.ascii, let needle = atom.bytes, length >= atom.length, memcmp(bytes, needle, atom.length) == 0 { return 500 }
+            let position = sift_find(bytes, length, 0, atom.bytes, atom.length, 0)
             if position == 0 && atom.ascii { return 500 }
             if position >= 0 {
                 if !atom.ascii { return 350 }
