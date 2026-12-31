@@ -44,15 +44,6 @@ final class DropdownChevron: FlippedView {
 final class ToolbarButton: ChromeButton {
     enum Selection { case underline, tint, segment }
     var selection: Selection = .tint
-    var shortcutHint: String? { didSet { needsLayout = true; needsDisplay = true } }
-    var quietHint = false {
-        didSet {
-            if quietHint && hintLabel == nil { let label = Theme.label(11.5, .regular, Theme.Ink.glassDetail); addSubview(label); hintLabel = label }
-            hintLabel?.isHidden = !quietHint; needsLayout = true; needsDisplay = true
-        }
-    }
-    private var hintLabel: NSTextField?
-    var shortcutWidth: CGFloat { shortcutHint.map { max(22, Theme.textWidth($0, font: .systemFont(ofSize: 10.5, weight: .medium)) + 10) } ?? 0 }
     var symbolName: String? { didSet { icon.image = symbolName.map { Theme.symbol($0, size: 14, weight: .medium) }; needsLayout = true } }
     var showsChevron = false { didSet { needsLayout = true } }
     var sortWidth: CGFloat { Theme.textWidth(title, font: font!) + 38 }
@@ -87,7 +78,7 @@ final class ToolbarButton: ChromeButton {
             icon.frame = NSRect(x: (bounds.width - 18) / 2, y: (bounds.height - 18) / 2, width: 18, height: 18)
             textRect = .zero
         } else {
-            let prefix: CGFloat = shortcutHint != nil ? shortcutWidth + 8 : symbolName == nil ? 0 : 22
+            let prefix: CGFloat = symbolName == nil ? 0 : 22
             let suffix: CGFloat = trailingSymbol != nil ? 18 : showsChevron ? 14 : 0
             let available = max(0, bounds.width - 16 - prefix - suffix)
             let textWidth = min(available, Theme.textWidth(title, font: font!))
@@ -100,8 +91,6 @@ final class ToolbarButton: ChromeButton {
             }
             let height = (title as NSString).size(withAttributes: [.font: font!]).height
             textRect = NSRect(x: x + prefix, y: (bounds.height - height) / 2, width: textWidth, height: height + 1)
-            hintLabel?.stringValue = title; hintLabel?.font = font
-            hintLabel?.frame = NSRect(x: textRect.minX, y: (bounds.height - 16) / 2, width: textWidth + 4, height: 16)
             chevron.frame = NSRect(x: textRect.maxX + 5, y: (bounds.height - 8) / 2, width: 8, height: 8)
         }
     }
@@ -122,16 +111,8 @@ final class ToolbarButton: ChromeButton {
             NSBezierPath(roundedRect: NSRect(x: 12, y: bounds.height - 3, width: bounds.width - 24, height: 2), xRadius: 1, yRadius: 1).fill()
         }
         let color = isEnabled ? ink : ink.withAlphaComponent(ink.alphaComponent * 0.4)
-        hintLabel?.textColor = color
         icon.contentTintColor = color; chevron.tint = color
-        if let shortcutHint {
-            let rect = NSRect(x: textRect.minX - shortcutWidth - 8, y: (bounds.height - 20) / 2, width: shortcutWidth, height: 20)
-            NSColor.labelColor.withAlphaComponent(0.09).setFill(); NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
-            let font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
-            let size = (shortcutHint as NSString).size(withAttributes: [.font: font])
-            (shortcutHint as NSString).draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: [.font: font, .foregroundColor: color])
-        }
-        if !iconOnly && !quietHint {
+        if !iconOnly {
             let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingMiddle
             (title as NSString).draw(in: textRect, withAttributes: [.font: font!, .foregroundColor: color, .paragraphStyle: paragraph])
         }

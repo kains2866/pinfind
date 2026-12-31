@@ -31,7 +31,35 @@ final class FoxPolishTests: XCTestCase {
             L10n.snapshotChinese = chinese
             let footer = FooterBar(frame: NSRect(x: 0, y: 0, width: 960, height: Theme.footerHeight))
             footer.layoutSubtreeIfNeeded()
-            let label = try XCTUnwrap(footer.actions.subviews.compactMap { $0 as? NSTextField }.first)
+            let action = try XCTUnwrap(footer.actions.subviews.compactMap { $0 as? KeyHint }.first)
+            let label = action.label
+            let hints = footer.subviews.compactMap { $0 as? KeyHint } + [action]
+            XCTAssertEqual(hints.count, 4)
+            var previous: NSRect?
+            for hint in hints {
+                let cap = hint.cap.convert(hint.cap.bounds, to: footer)
+                let caption = hint.label.convert(hint.label.bounds, to: footer).insetBy(dx: 2, dy: 0)
+                XCTAssertEqual(cap.minY, 12, accuracy: 0.5)
+                XCTAssertEqual(cap.height, 20); XCTAssertGreaterThanOrEqual(cap.width, 28)
+                XCTAssertEqual(caption.minX - cap.maxX, 6, accuracy: 0.5)
+                XCTAssertEqual(caption.midY, cap.midY, accuracy: 0.5)
+                if let previous { XCTAssertEqual(cap.minX - previous.maxX, 20, accuracy: 0.5) }
+                previous = caption
+            }
+            let point = action.cap.convert(NSPoint(x: 10, y: 10), to: footer)
+            XCTAssertTrue(footer.hitTest(point) === footer.actions)
+            var invoked = false
+            footer.onActions = { invoked = true }; footer.actions.performClick(nil)
+            XCTAssertTrue(invoked)
+            invoked = false
+            let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                        windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                                        isARepeat: false, keyCode: 36))
+            footer.actions.keyDown(with: enter)
+            XCTAssertTrue(invoked)
+            XCTAssertTrue(hints[1].label.accessibilityLabel()?.contains("⌘Y") == true)
+            footer.spacePreview = true
+            XCTAssertTrue(hints[1].label.accessibilityLabel()?.contains(L10n.text("hint.space")) == true)
             XCTAssertEqual(label.stringValue, L10n.text("hint.actions"))
             XCTAssertGreaterThanOrEqual(label.frame.width, label.cell!.cellSize.width)
             for (name, hex) in [(NSAppearance.Name.darkAqua, "303544"), (.aqua, "DBE3ED")] {

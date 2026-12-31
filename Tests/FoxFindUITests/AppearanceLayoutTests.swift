@@ -27,8 +27,8 @@ final class AppearanceLayoutTests: XCTestCase {
         _ = NSApplication.shared; defer { L10n.snapshotChinese = nil }
         for chinese in [true, false] {
             L10n.snapshotChinese = chinese
-            for width: CGFloat in [720, 900, 1200] {
-                let footer = FooterBar(frame: NSRect(x: 0, y: 0, width: width, height: 34))
+            for width: CGFloat in [680, 720, 759, 760, 799, 800, 960, 1200] {
+                let footer = FooterBar(frame: NSRect(x: 0, y: 0, width: width, height: Theme.footerHeight))
                 for collectionCount in [0, 3, 100] {
                 footer.collectionCount = collectionCount
                 for actionable in [false, true] { for warning in [false, true] { for space in [false, true] {
@@ -46,6 +46,7 @@ final class AppearanceLayoutTests: XCTestCase {
                     }
                     for pair in zip(hints, hints.dropFirst()) { XCTAssertLessThan(pair.0.frame.maxX, pair.1.frame.minX) }
                     let status = footer.subviews.compactMap { $0 as? NSTextField }.first!
+                    XCTAssertGreaterThanOrEqual(status.frame.width, 100)
                     XCTAssertLessThanOrEqual(status.frame.maxX, hints[0].frame.minX)
                     XCTAssertEqual(status.toolTip, footer.text)
                     XCTAssertEqual(footer.collectionButton.isHidden, collectionCount == 0)

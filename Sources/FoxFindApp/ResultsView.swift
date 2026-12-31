@@ -238,6 +238,7 @@ final class ResultScrollView: NSScrollView {
     private let viewportMask = CALayer()
     private let edgeMask = CAGradientLayer()
     private let scrollerMask = CALayer()
+    var edgeFadeHeight: CGFloat = 24
     private var boundsObserver: NSObjectProtocol?
     private var idleTimer: Timer?
     private var lastScroll = Date.distantPast
@@ -321,7 +322,7 @@ final class ResultScrollView: NSScrollView {
         // Keep the narrow thumb fully visible, outside the fading content area.
         scrollerMask.frame = scrollerRect
         if changed {
-            let edge = min(24 / rect.height, 0.12)
+            let edge = min(edgeFadeHeight / rect.height, 0.12)
             edgeMask.locations = [0, NSNumber(value: Double(edge)), NSNumber(value: Double(1 - edge)), 1]
             let top = isFlipped ? up : down, bottom = isFlipped ? down : up
             edgeMask.colors = [(top ? NSColor.clear : .black).cgColor, NSColor.black.cgColor, NSColor.black.cgColor, (bottom ? NSColor.clear : .black).cgColor]
@@ -458,7 +459,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         super.init(frame: frame)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        // Leave ten 50 pt rows readable in the standard 510 pt viewport, including
+        // the last path when there are more results below the fold.
+        scroll.edgeFadeHeight = 12
+        scroll.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
         wantsLayer = true; table.wantsLayer = true
         table.style = .plain
         table.backgroundColor = .clear; table.headerView = nil; table.rowHeight = Theme.rowHeight

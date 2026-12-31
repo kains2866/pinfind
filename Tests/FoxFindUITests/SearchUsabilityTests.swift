@@ -4,18 +4,18 @@ import FoxFindCore
 @testable import FoxFindApp
 
 final class SearchUsabilityTests: XCTestCase {
-    private func fixture() throws -> (SearchViewController, IndexStore) {
+    private func fixture(count: Int = 80) throws -> (SearchViewController, IndexStore) {
         _ = NSApplication.shared
         let suite = "FoxUsability-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
-        let names = [""] + (1...80).map { "photography-\($0).pdf" }
+        let names = [""] + (1...count).map { "photography-\($0).pdf" }
         var b = ScanBuffer()
-        b.ids = (0...80).map(UInt32.init); b.parents = Array(repeating: 0, count: 81)
-        b.sizes = Array(repeating: 2048, count: 81); b.mtimes = Array(repeating: 10, count: 81)
-        b.flags = [1] + Array(repeating: 128, count: 80); b.depths = [0] + Array(repeating: 1, count: 80)
-        b.kinds = [1] + Array(repeating: 3, count: 80); b.nameLens = names.map { UInt32($0.utf8.count) }; b.nameBytes = Array(names.joined().utf8)
-        let store = IndexStore(scan: ScanOutput(buffers: [b], count: 81, homeIndex: .max, elapsed: 0, finishedAt: 0), config: IndexConfig(rootPath: "/usability-fixture"))
+        b.ids = names.indices.map(UInt32.init); b.parents = Array(repeating: 0, count: names.count)
+        b.sizes = Array(repeating: 2048, count: names.count); b.mtimes = Array(repeating: 10, count: names.count)
+        b.flags = [1] + Array(repeating: 128, count: count); b.depths = [0] + Array(repeating: 1, count: count)
+        b.kinds = [1] + Array(repeating: 3, count: count); b.nameLens = names.map { UInt32($0.utf8.count) }; b.nameBytes = Array(names.joined().utf8)
+        let store = IndexStore(scan: ScanOutput(buffers: [b], count: names.count, homeIndex: .max, elapsed: 0, finishedAt: 0), config: IndexConfig(rootPath: "/usability-fixture"))
         defaults.set(true, forKey: "search.inlinePreview") // Legacy split-view settings must not restore eager preview.
         let controller = SearchViewController(snapshot: true, preferences: defaults)
         controller.view.frame = NSRect(x: 0, y: 0, width: 900, height: 650)
@@ -23,13 +23,24 @@ final class SearchUsabilityTests: XCTestCase {
         controller.resultPasteboard = NSPasteboard(name: .init("FoxUsability-" + UUID().uuidString))
         return (controller, store)
     }
+    func testTenResultsNeedNeitherScrollingNorFade() throws {
+        let (c, _) = try fixture(count: 10)
+        c.view.setFrameSize(Theme.panelSize)
+        c.view.needsLayout = true; c.view.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(c.results.subviews.compactMap { $0 as? ResultScrollView }.first)
+        let table = try XCTUnwrap(scroll.documentView as? NSTableView)
+        scroll.updateEdgeFade()
+        XCTAssertEqual(table.numberOfRows, 10)
+        XCTAssertLessThanOrEqual(table.rect(ofRow: 9).maxY + scroll.contentInsets.bottom, scroll.contentView.bounds.maxY)
+        XCTAssertFalse(scroll.fadesBottom)
+    }
     func testCompactPanelReservesSpaceForTenCompleteDoubleLineRows() throws {
         let (c, _) = try fixture()
         c.view.setFrameSize(Theme.panelSize)
         c.view.needsLayout = true; c.view.layoutSubtreeIfNeeded()
         XCTAssertEqual(c.searchField.frame.height, 56)
         XCTAssertTrue(c.searchField.subviews.compactMap { $0 as? TintPlate }.isEmpty)
-        XCTAssertEqual(c.footer.frame.height, 36)
+        XCTAssertEqual(c.footer.frame.height, 44)
         XCTAssertEqual(c.filters.frame.midY, c.toolsBar.frame.midY, accuracy: 0.5)
         XCTAssertLessThanOrEqual(c.filters.frame.maxX, c.toolsBar.frame.minX)
         XCTAssertLessThanOrEqual(c.results.frame.minY, 97)
@@ -42,6 +53,11 @@ final class SearchUsabilityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(table.numberOfRows, 10)
         XCTAssertGreaterThanOrEqual(table.rect(ofRow: 0).minY, table.visibleRect.minY)
         XCTAssertLessThanOrEqual(table.rect(ofRow: 9).maxY, table.visibleRect.maxY)
+        let tenth = try XCTUnwrap(table.view(atColumn: 0, row: 9, makeIfNecessary: true))
+        tenth.layoutSubtreeIfNeeded()
+        for label in tenth.subviews.compactMap({ $0 as? NSTextField }) where !label.isHidden {
+            XCTAssertLessThanOrEqual(label.convert(label.bounds, to: table).maxY, table.visibleRect.maxY - scroll.edgeFadeHeight)
+        }
         let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true))
         cell.layoutSubtreeIfNeeded()
         for child in cell.subviews where !child.isHidden && !child.frame.isEmpty {

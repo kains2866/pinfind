@@ -126,7 +126,7 @@ enum Theme {
     static let searchHeight: CGFloat = 56
     static let filterHeight: CGFloat = 40
     static let toolsHeight = filterHeight
-    static let footerHeight: CGFloat = 36
+    static let footerHeight: CGFloat = 44
     static let rowHeight: CGFloat = 50
     static var accent: NSColor { AppearancePreferences.shared.accent }
     static func glassTint(dark: Bool) -> NSColor {
