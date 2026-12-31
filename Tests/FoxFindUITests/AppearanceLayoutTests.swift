@@ -3,6 +3,27 @@ import XCTest
 @testable import FoxFindApp
 
 final class AppearanceLayoutTests: XCTestCase {
+    func testIdlePromptAndFolderShortcutsSitJustAboveCenter() throws {
+        _ = NSApplication.shared
+        let idle = StateView(.idle)
+        let labels = idle.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden }
+        let title = try XCTUnwrap(labels.first { $0.stringValue == L10n.text("idle.title") })
+        let body = try XCTUnwrap(labels.first { $0.stringValue == L10n.text("idle.body") })
+        let buttons = idle.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+        XCTAssertEqual(buttons.count, 4)
+        for size in [NSSize(width: 960, height: 510), NSSize(width: 680, height: 478)] {
+            idle.setFrameSize(size); idle.layoutSubtreeIfNeeded()
+            let row = buttons.reduce(NSRect.null) { $0.union($1.frame) }
+            XCTAssertEqual(title.frame.union(row).midY, idle.bounds.midY - 9)
+            XCTAssertEqual(row.midX, idle.bounds.midX)
+            XCTAssertEqual(body.frame.minY - title.frame.maxY, 10)
+            XCTAssertEqual(row.minY - body.frame.maxY, 14)
+        }
+        var selected: [String] = []
+        idle.onFolder = { selected.append(($0 as NSString).lastPathComponent) }
+        for button in buttons { button.performClick(nil) }
+        XCTAssertEqual(selected, ["Downloads", "Documents", "Desktop", "Applications"])
+    }
     func testCategoryTitleRenderedInkIsCentered() throws {
         _ = NSApplication.shared
         for title in ["全部", "文件夹", "应用", "文档", "图片", "视频", "音频", "代码", "压缩包", "All", "Folders", "Apps", "Documents", "Images", "Video", "Audio", "Code", "Archives"] {

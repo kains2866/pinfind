@@ -95,12 +95,13 @@ final class StateView: FlippedView {
     override func layout() {
         super.layout()
         if state == .idle {
-            let center = bounds.midY - 64
-            titleLabel.frame = NSRect(x: 24, y: center, width: bounds.width - 48, height: 30)
-            body.frame = NSRect(x: 24, y: center + 40, width: bounds.width - 48, height: 36)
+            let rowOffset: CGFloat = 90, rowHeight: CGFloat = 68
+            let top = bounds.midY - (rowOffset + rowHeight) / 2 - 9
+            titleLabel.frame = NSRect(x: 24, y: top, width: bounds.width - 48, height: 30)
+            body.frame = NSRect(x: 24, y: top + 40, width: bounds.width - 48, height: 36)
             let total: CGFloat = 352
             for (index, button) in folderButtons.enumerated() {
-                button.frame = NSRect(x: (bounds.width - total) / 2 + CGFloat(index) * 88, y: center + 90, width: 88, height: 68)
+                button.frame = NSRect(x: (bounds.width - total) / 2 + CGFloat(index) * 88, y: top + rowOffset, width: 88, height: rowHeight)
             }
             return
         }
