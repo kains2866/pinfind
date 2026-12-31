@@ -2,15 +2,17 @@
 
 ## Live filename results and filesystem bursts · 2026-12-31
 
-Run these Debug workloads separately on an idle Mac. Both use disposable directories,
-private test indexes and real macOS file events. The panel test uses AppKit with
-snapshot preferences. It sends no system keyboard events and opens no search result.
+Run these Debug workloads separately on an idle Mac. They use disposable directories
+and private test indexes. The manifest and rename tests use real macOS file events.
+The AppKit panels use snapshot preferences. They send no system keyboard events
+and open no search result.
 
 ```sh
 source scripts/swift-environment.sh
 bash scripts/build-llama.sh
 nice -n 15 env FOX_INDEX_WORKLOAD=1 swift test --jobs 1 --filter 'M7LiveTests.testLiveManifest|M7LiveTests.testSiblingTreeWorkload'
 nice -n 15 env FOX_LIVE_SEARCH=1 swift test --jobs 1 --filter InteractionStressTests.testFirstActionable
+nice -n 15 env FOX_LIVE_SEARCH=1 swift test --jobs 1 --filter ContentIntegrationTests.testFilenameSearchInterrupts
 ```
 
 The [manifest test](../Tests/FoxFindCoreTests/M7LiveTests.swift) checks individual file
@@ -51,9 +53,51 @@ scan took 32.46 ms. The scan took 287 ms in this run.
 Each rename starts after the preceding result becomes actionable. The active
 startup-disk query uses a 350 ms minimum notification interval. A hidden panel
 or an empty query keeps the one-second interval. A new query runs immediately.
-These tests exclude physical keystrokes, final display presentation, a full-disk
+The table excludes physical keystrokes, final display presentation, a full-disk
 catalog, active document extraction and the Spotlight window. The scoped `MDQuery`
 benchmark below has a different endpoint and cannot establish an interactive speed ratio.
+
+The panel workload also hides the window, saves the private catalog and measures
+CPU time and physical footprint in the test process. `FOX_LIVE_IDLE_SECONDS`
+sets the hidden interval from 1 to 259,200 seconds (default 3). The test samples
+at most 30 seconds apart, then renames a file while hidden and checks the selection
+after reopening. Use `FOX_LIVE_IDLE_SECONDS=60` for a short check. Longer runs
+need an awake Mac. The CPU percentage uses one core as 100%. Footprint includes
+AppKit and XCTest. A sample can miss a transient peak.
+
+In a 60-second run, the process averaged 0.19% CPU and its footprint went from
+86.61 to 85.64 MiB. The saved index occupied 334,176 bytes. The rename-to-action
+P95 was 357.72 ms. A minute of inactivity cannot establish daily power use or
+long-term stability.
+
+The [extraction test](../Tests/FoxFindContentTests/ContentIntegrationTests.swift)
+starts a filename query on the first content publication. In one run, 1 of 120
+text files had been indexed at input. The correct file was actionable after
+46.14 ms. Typing gives the foreground search priority. Afterward the test checked
+that all 120 bodies were searchable through a term absent from their filenames.
+This is one interruption and recovery sample, with no OCR or model inference.
+
+### Release matcher and scoped Spotlight recheck
+
+The [Release tests](../Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift)
+used the `FOX_SPOTLIGHT_FIXTURES` command below. The in-memory catalog had
+300,000 synthetic names and allocated 16,425,027 bytes for the index. Each of
+eight queries returned its expected count on all 60 timed runs. P95 was 2.08 ms
+for `Product`, 1.96 ms for `产品`, 2.85 ms for `chanpinguihua` and 3.05 ms for
+`cpgh`. Each matched 50,000 files. The largest P95 was 3.96 ms for `ext:pdf`.
+
+The separate scoped test waited for Spotlight to index all 3,000 files. It
+alternated the order of the APIs and discarded the first timing per query. Each
+cell below shows the median and P95 for the remaining 30 calls in milliseconds.
+The test checks counts. It does not compare ranking or the time to first paint.
+
+| Filename query | Matches in each engine | Fox Find | Spotlight synchronous `MDQuery` |
+| --- | ---: | ---: | ---: |
+| `预算-1428` | 1 | 0.051 / 0.105 | 195.681 / 207.400 |
+| `invoice-2719` | 1 | 0.057 / 0.093 | 199.800 / 212.186 |
+| `预算` | 1,500 | 0.177 / 0.229 | 196.769 / 223.041 |
+| `invoice` | 1,500 | 0.165 / 0.213 | 204.522 / 222.356 |
+| `missing739` | 0 | 0.050 / 0.093 | 199.601 / 227.710 |
 
 ## Compact search window · 2026-12-31
 
