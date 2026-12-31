@@ -230,6 +230,64 @@ final class M7LiveTests: XCTestCase {
         let size = try XCTUnwrap(f.db.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         print("FOX_INDEX roots=\(roots.count) entries=\(s.liveCount) elapsed_ms=\(summary.elapsedMs) mutation_ms=\(summary.mutationMs) merge_sample_heap_delta=\(peak - initial) index_ram_bytes=\(s.allocatedBytes) index_disk_bytes=\(size)")
     }
+    func testLiveManifestAcrossBurstsAndRestart() throws {
+        guard ProcessInfo.processInfo.environment["FOX_INDEX_WORKLOAD"] == "1" else { throw XCTSkip("Opt-in native file event burst") }
+        let f = try Fixture()
+        var config = f.config
+        config.userExcludedPaths = [f.root.path + "/excluded"]
+        config.excludedExtensions = ["log"]
+        for dir in ["a", "b", "excluded", "excluded-copy", "Demo.app/Contents", "node_modules/lib", ".git", "项目"] { try f.mkdir(dir) }
+        var expected: Set<String> = ["a/same.txt", "b/same.txt", ".hidden", "LICENSE", "项目/项目纪要.md", "项目/cafe\u{301}.txt",
+                                     "Demo.app/Contents/executable", "node_modules/lib/index.js", ".git/HEAD", "excluded-copy/keep.LOG.txt", "文件 📁.unknown"]
+        for file in expected.union(["excluded/secret.txt", "a/debug.LOG"]) { try f.file(file) }
+        func files(_ store: IndexStore) -> [String] {
+            store.read {
+                (1..<store.count).compactMap { i in
+                    guard store.isLive(UInt32(i)), store.flags[i] & SiftFlag.dir == 0 else { return nil }
+                    return String(store.path(UInt32(i)).dropFirst(f.root.path.count + 1))
+                }
+            }
+        }
+        func verify(_ manager: IndexManager, _ stage: String) throws {
+            let start = ProcessInfo.processInfo.systemUptime
+            let ready = eventually {
+                guard manager.state == .ready, let store = manager.store else { return false }
+                let actual = files(store)
+                return expected.count == actual.count && expected == Set(actual)
+            }
+            let store = try XCTUnwrap(manager.store), actual = files(store), paths = Set(actual)
+            let missing = expected.subtracting(paths), extra = paths.subtracting(expected)
+            print("FOX_MANIFEST stage=\(stage) expected=\(expected.count) missing=\(missing.count) stale_or_excluded=\(extra.count) duplicates=\(actual.count - paths.count) settle_ms=\((ProcessInfo.processInfo.systemUptime - start) * 1000)")
+            XCTAssertTrue(ready, "\(stage): missing \(missing.prefix(4)), extra \(extra.prefix(4))")
+            for (query, hits) in [("same.txt", ["a/same.txt", "b/same.txt"]), ("xmjy", ["项目/项目纪要.md"]), (".hidden", [".hidden"]), ("LICENSE", ["LICENSE"]), ("secret.txt", [])] {
+                let result = try XCTUnwrap(Searcher.search(Query.parse(query), in: store))
+                XCTAssertEqual(store.read { Set(result.items.map(store.path)) }, Set(hits.map { f.root.path + "/" + $0 }), query)
+            }
+        }
+        let manager = IndexManager(config: config, dbURL: f.db, settingsDefaults: nil)
+        manager.start(); defer { if manager.state != .idle { manager.stop() } }
+        try verify(manager, "initial")
+        for i in 0..<1_000 {
+            let path = "a/item-\(i).txt"
+            try f.file(path); expected.insert(path)
+        }
+        try verify(manager, "create")
+        for i in 0..<1_000 {
+            let path = "a/item-\(i).txt"
+            expected.remove(path)
+            if i % 4 == 0 { try f.remove(path); continue }
+            let newPath = ["", "b/item-\(i).txt", "a/renamed-\(i).txt", "excluded/hidden-\(i).txt"][i % 4]
+            try f.move(path, newPath)
+            if i % 4 != 3 { expected.insert(newPath) }
+        }
+        try verify(manager, "mixed")
+        manager.stop()
+        try f.move("excluded/hidden-3.txt", "b/restored.txt"); expected.insert("b/restored.txt")
+        try f.remove("a/renamed-2.txt"); expected.remove("a/renamed-2.txt")
+        let restarted = IndexManager(config: config, dbURL: f.db, settingsDefaults: nil)
+        restarted.start(); defer { restarted.stop() }
+        try verify(restarted, "restart")
+    }
     func testT79MergeChunksReleaseWriteLock() throws {
         try skipIfCI("The 20,000-entry merge stress test is performance-sensitive in CI.")
         let f = try Fixture(), s = try f.scan(), updater = IndexUpdater(config: f.config)
