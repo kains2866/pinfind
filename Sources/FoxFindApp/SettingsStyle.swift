@@ -18,7 +18,7 @@ public struct SettingsGroup<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: Theme.Surface.sectionRadius, style: .continuous)
         VStack(alignment: .leading, spacing: Theme.Space.small) {
             if let header {
-                header.font(.system(size: 14, weight: .semibold)).frame(minHeight: 18).padding(.horizontal, 8)
+                header.font(.system(size: 14, weight: .semibold)).frame(minHeight: 18).padding(.horizontal, Theme.Space.group)
                     .accessibilityAddTraits(.isHeader)
             }
             VStack(alignment: .leading, spacing: rows ? 0 : Theme.Space.control) { content }
@@ -29,21 +29,22 @@ public struct SettingsGroup<Content: View>: View {
                     shape.strokeBorder(contrast == .increased ? Color.primary.opacity(0.65) : Color.white.opacity(0.22),
                                        lineWidth: contrast == .increased ? 1 : Theme.Surface.stroke).allowsHitTesting(false)
                 }
-            if let footer { footer.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 4) }
+            if let footer { footer.font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, Theme.Space.group) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 /// Align the SF Symbol with the first line, even when the explanation wraps.
 public struct SettingsOptionLabel: View {
+    static let iconWidth: CGFloat = 20, gap: CGFloat = 10
     private let title: String, symbol: String, note: String?
     public init(_ title: String, symbol: String, note: String? = nil) {
         self.title = title; self.symbol = symbol; self.note = note
     }
     public var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: Self.gap) {
             Image(systemName: symbol).font(.system(size: 15, weight: .medium))
-                .frame(width: 20).foregroundStyle(Color(nsColor: Theme.Ink.body)).accessibilityHidden(true)
+                .frame(width: Self.iconWidth).foregroundStyle(Color(nsColor: Theme.Ink.body)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 if let note {
@@ -56,6 +57,13 @@ public struct SettingsOptionLabel: View {
 }
 
 extension View {
+    func settingsRow(first: Bool = false) -> some View {
+        padding(.vertical, Theme.Space.small).frame(minHeight: 48)
+            .overlay(alignment: .top) {
+                if !first { Divider().padding(.leading, SettingsOptionLabel.iconWidth + SettingsOptionLabel.gap) }
+            }
+    }
+
     @ViewBuilder func settingsButtons() -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
@@ -102,30 +110,34 @@ private struct SettingsButtonBody: View {
 }
 
 struct SettingsShell<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var model: SettingsModel
     @ViewBuilder var content: Content
     var body: some View {
-        VStack(spacing: 0) {
-            HStack { Text(L10n.text("settings.title")).font(.system(size: 16, weight: .semibold)); Spacer() }
-                .padding(.leading, 90).frame(height: 52)
-            content.frame(maxHeight: .infinity)
-        }.frame(width: 540, height: model.contentHeight)
-            .background {
-                PanelBackground(snapshot: model.snapshot && !previewGlass, preferences: model.appearancePreferences, withinWindow: previewGlass)
-                    .allowsHitTesting(false)
-            }
-            #if DEBUG
-            .accessibilityHidden(previewGlass)
-            .allowsHitTesting(!previewGlass)
-            .background {
-                if previewGlass {
-                    // Synthetic opaque wallpaper keeps the desktop out of WindowServer samples.
-                    LinearGradient(colors: [Color(red: 0.12, green: 0.15, blue: 0.35), Color(red: 0.29, green: 0.5, blue: 0.72),
-                                            Color(red: 0.9, green: 0.69, blue: 0.48)], startPoint: .bottomLeading, endPoint: .topTrailing)
+        ZStack {
+            // Only the material extends under AppKit's native title and toolbar.
+            PanelBackground(snapshot: model.snapshot && !previewGlass, preferences: model.appearancePreferences, withinWindow: previewGlass)
+                .overlay(alignment: .top) {
+                    // Preserve the contrast of AppKit's small accent-colored labels on clear glass.
+                    let dark = scheme == .dark
+                    let tint = Color(nsColor: Theme.glassTint(dark: dark)).opacity(dark ? 0.8 : 0.55)
+                    LinearGradient(stops: [.init(color: tint, location: 0.5), .init(color: .clear, location: 1)],
+                                   startPoint: .top, endPoint: .bottom).frame(height: 160)
                 }
-            }
-            #endif
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius, style: .continuous)).ignoresSafeArea()
+                #if DEBUG
+                .background {
+                    if previewGlass {
+                        // Synthetic opaque wallpaper keeps the desktop out of WindowServer samples.
+                        LinearGradient(colors: [Color(red: 0.12, green: 0.15, blue: 0.35), Color(red: 0.29, green: 0.5, blue: 0.72),
+                                                Color(red: 0.9, green: 0.69, blue: 0.48)], startPoint: .bottomLeading, endPoint: .topTrailing)
+                    }
+                }
+                #endif
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius, style: .continuous))
+                .ignoresSafeArea().allowsHitTesting(false)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, Theme.Space.small)
+        }
+        .accessibilityHidden(previewGlass).allowsHitTesting(!previewGlass)
     }
     private var previewGlass: Bool {
         #if DEBUG

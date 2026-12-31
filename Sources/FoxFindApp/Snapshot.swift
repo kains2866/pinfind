@@ -199,7 +199,10 @@ enum Snapshot {
                 capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), output]
                 try capture.run(); capture.waitUntilExit()
                 guard capture.terminationStatus == 0 else { throw SnapshotError.failed("Cannot capture settings window") }
-            } else { try write(view: view, appearance: window.appearance, output: output) }
+            } else {
+                // AppKit owns the toolbar outside the full-size hosting view.
+                try write(view: view.superview ?? view, appearance: window.appearance, output: output)
+            }
             return
         }
         let snapshotSuite = "app.localfind.snapshot." + UUID().uuidString

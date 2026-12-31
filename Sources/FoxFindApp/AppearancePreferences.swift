@@ -100,7 +100,7 @@ struct AppearanceSettingsView: View {
                 .labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(width: 244, height: 32)
                 .accessibilityIdentifier("settings.appearance")
             }
-            .frame(minHeight: 48)
+            .settingsRow(first: true)
             HStack {
                 SettingsOptionLabel(strength, symbol: "drop.halffull").accessibilityHidden(true)
                 Spacer()
@@ -112,7 +112,7 @@ struct AppearanceSettingsView: View {
                 }
                 .frame(width: 244, height: 28)
             }
-            .frame(minHeight: 48).overlay(alignment: .top) { Divider().padding(.leading, 30) }
+            .settingsRow()
         }
     }
 }

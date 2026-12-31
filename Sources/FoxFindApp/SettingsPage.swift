@@ -1,8 +1,21 @@
 import AppKit
-import SwiftUI
 
 enum SettingsPage: String, CaseIterable {
     case general, index, scope, content, drives, chats, about
+
+    var identifier: NSToolbarItem.Identifier { .init(rawValue) }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .index: return "square.stack.3d.up"
+        case .scope: return "folder"
+        case .content: return "doc.text"
+        case .drives: return "externaldrive"
+        case .chats: return "bubble.left.and.bubble.right"
+        case .about: return "info.circle"
+        }
+    }
 
     var title: String {
         switch self {
@@ -17,40 +30,33 @@ enum SettingsPage: String, CaseIterable {
     }
 }
 
-struct SettingsNavigation: NSViewRepresentable {
-    @ObservedObject var model: SettingsModel
-
-    final class Control: NSSegmentedControl {
-        weak var model: SettingsModel?
-        @objc func choosePage() {
-            guard let model, model.pages.indices.contains(selectedSegment) else { return }
-            model.selectPage(model.pages[selectedSegment], in: window)
-            selectedSegment = model.pages.firstIndex(of: model.page) ?? 0
-        }
+extension SettingsWindowController: NSToolbarDelegate {
+    func installNavigation(in window: NSWindow) {
+        let toolbar = NSToolbar(identifier: "FoxFind.Settings")
+        toolbar.displayMode = .iconAndLabel
+        if #available(macOS 15, *) { toolbar.allowsDisplayModeCustomization = false }
+        toolbar.delegate = self
+        window.toolbarStyle = .preference
+        window.toolbar = toolbar
+        toolbar.selectedItemIdentifier = model.page.identifier
     }
 
-    func makeNSView(context: Context) -> Control {
-        let control = Control(frame: .zero)
-        control.controlSize = .large
-        control.font = .systemFont(ofSize: 12.5, weight: .medium)
-        control.segmentDistribution = .fill
-        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) { control.borderShape = .capsule }
-        #endif
-        control.trackingMode = .selectOne
-        control.setAccessibilityIdentifier("settings.navigation")
-        control.target = control; control.action = #selector(Control.choosePage)
-        return control
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { model.pages.map(\.identifier) }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { model.pages.map(\.identifier) }
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { model.pages.map(\.identifier) }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard let page = model.pages.first(where: { $0.identifier == identifier }) else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = page.title
+        item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
+        item.target = self; item.action = #selector(choosePage(_:))
+        return item
     }
 
-    func updateNSView(_ control: Control, context: Context) {
-        control.model = model
-        control.setAccessibilityLabel(L10n.text("panel.settings"))
-        if control.segmentCount != model.pages.count { control.segmentCount = model.pages.count }
-        for (index, page) in model.pages.enumerated() where control.label(forSegment: index) != page.title {
-            control.setLabel(page.title, forSegment: index)
-        }
-        control.selectedSegment = model.pages.firstIndex(of: model.page) ?? 0
+    @objc private func choosePage(_ item: NSToolbarItem) {
+        guard let page = SettingsPage(rawValue: item.itemIdentifier.rawValue) else { return }
+        model.selectPage(page, in: window)
     }
 }

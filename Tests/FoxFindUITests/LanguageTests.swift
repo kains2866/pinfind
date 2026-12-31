@@ -104,10 +104,10 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(recorder.title, "⌥ 空格")
         XCTAssertEqual(recorder.frame.size, picker.frame.size)
         XCTAssertEqual(recorder.bezelStyle, picker.bezelStyle)
-        let navigation = try XCTUnwrap(descendants(view).compactMap { $0 as? NSSegmentedControl }.first { $0.segmentCount > 3 })
-        XCTAssertEqual(navigation.label(forSegment: 0), "通用")
-        XCTAssertNil(navigation.enclosingScrollView)
-        XCTAssertEqual(navigation.selectedSegment, 0)
+        let navigation = try XCTUnwrap(window.toolbar)
+        XCTAssertEqual(navigation.items.map(\.itemIdentifier), model.pages.map(\.identifier))
+        XCTAssertEqual(navigation.items.first?.label, "通用")
+        XCTAssertEqual(navigation.selectedItemIdentifier, SettingsPage.general.identifier)
         let english = try XCTUnwrap(menu.items.firstIndex { $0.title == "English" })
         menu.performActionForItem(at: english)
         settle(window)
@@ -116,7 +116,7 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(window.title, "Fox Find Settings")
         XCTAssertTrue(picker.itemTitles.contains("Follow System"))
         XCTAssertEqual(recorder.title, "⌥ Space")
-        XCTAssertEqual(navigation.label(forSegment: 0), "General")
+        XCTAssertEqual(navigation.items.first?.label, "General")
         var registrations = 0
         model.registerHotKey = { code, flags in
             XCTAssertEqual(code, 49); XCTAssertEqual(flags, 2048); registrations += 1; return true
@@ -124,8 +124,9 @@ final class LanguageTests: XCTestCase {
         recorder.performClick(nil); settle(window)
         XCTAssertTrue(model.recording)
         XCTAssertEqual(recorder.title, L10n.text("settings.record"))
-        navigation.selectedSegment = 1
-        XCTAssertTrue(navigation.sendAction(navigation.action, to: navigation.target)); settle(window)
+        let item = navigation.items[1]
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item)); settle(window)
+        XCTAssertEqual(navigation.selectedItemIdentifier, SettingsPage.index.identifier)
         XCTAssertFalse(model.recording); XCTAssertEqual(registrations, 1)
         XCTAssertNil(recorder.window)
         model.setLanguage(.system)

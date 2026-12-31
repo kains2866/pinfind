@@ -23,17 +23,23 @@ final class SettingsPresentationTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.06)); view.layoutSubtreeIfNeeded()
         }
         settle()
-        let tabs = try XCTUnwrap(descendants(view).compactMap { $0 as? SettingsNavigation.Control }.first)
-        let frame = tabs.convert(tabs.bounds, to: view)
-        XCTAssertNil(tabs.enclosingScrollView)
-        XCTAssertEqual(tabs.segmentCount, 7)
+        let tabs = try XCTUnwrap(window.toolbar)
+        let material = try XCTUnwrap(descendants(view).compactMap { $0 as? PanelSurface }.first)
+        XCTAssertEqual(material.convert(material.bounds, to: nil), NSRect(origin: .zero, size: window.frame.size))
+        let frame = window.contentLayoutRect
+        XCTAssertEqual(window.toolbarStyle, .preference)
+        XCTAssertEqual(tabs.displayMode, .iconAndLabel)
+        XCTAssertEqual(tabs.items.map(\.itemIdentifier), SettingsPage.allCases.map(\.identifier))
+        XCTAssertEqual(tabs.selectedItemIdentifier, SettingsPage.general.identifier)
         XCTAssertEqual(model.page, .general)
         for (index, page) in SettingsPage.allCases.enumerated() {
-            tabs.selectedSegment = index
-            XCTAssertTrue(tabs.sendAction(tabs.action, to: tabs.target)); settle()
+            let item = tabs.items[index]
+            XCTAssertNotNil(item.image); XCTAssertEqual(item.label, page.title)
+            XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item)); settle()
             XCTAssertEqual(model.page, page)
-            XCTAssertEqual(tabs.label(forSegment: index), page.title)
+            XCTAssertEqual(tabs.selectedItemIdentifier, page.identifier)
             let scroll = try XCTUnwrap(descendants(view).compactMap { $0 as? NSScrollView }.first)
+            XCTAssertLessThanOrEqual(scroll.convert(scroll.bounds, to: nil).maxY, frame.maxY + 1)
             let document = try XCTUnwrap(scroll.documentView)
             XCTAssertEqual(scroll.contentView.bounds.minY, 0, accuracy: 1)
             if page == .general { XCTAssertLessThanOrEqual(document.frame.height, scroll.contentView.bounds.height + 1) }
@@ -42,7 +48,7 @@ final class SettingsPresentationTests: XCTestCase {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: document.frame.height - scroll.contentView.bounds.height))
                 scroll.reflectScrolledClipView(scroll.contentView); settle()
             }
-            XCTAssertEqual(tabs.convert(tabs.bounds, to: view), frame)
+            XCTAssertEqual(window.contentLayoutRect, frame)
         }
         content.start(chinese: true) { [weak controller] in controller?.present(page: .content) }
         defer { content.stop() }
@@ -61,7 +67,23 @@ final class SettingsPresentationTests: XCTestCase {
         model.selectPage(.chats, in: window); settle()
         XCTAssertFalse(guide.active)
         controller.close(); controller.present(); settle()
-        XCTAssertEqual(model.page, .general); XCTAssertEqual(tabs.selectedSegment, 0)
+        XCTAssertEqual(model.page, .general); XCTAssertEqual(tabs.selectedItemIdentifier, SettingsPage.general.identifier)
+        XCTAssertEqual(tabs.visibleItems?.map(\.label), model.pages.map(\.title))
+        if ProcessInfo.processInfo.environment["FOX_SETTINGS_SNAPSHOTS"] != nil {
+            // Exercise the actual title-bar hit area in the opt-in window test. With seven
+            // centered toolbar items, the middle of the toolbar is the Content button.
+            let point = NSPoint(x: window.frame.width / 2, y: window.contentLayoutRect.maxY + 32)
+            let target = try XCTUnwrap(view.superview?.hitTest(point))
+            func mouse(_ kind: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [],
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            }
+            NSApp.postEvent(try mouse(.leftMouseUp), atStart: true)
+            target.mouseDown(with: try mouse(.leftMouseDown)); settle()
+            XCTAssertEqual(model.page, .content)
+            XCTAssertEqual(tabs.selectedItemIdentifier, SettingsPage.content.identifier)
+        }
     }
 
     func testAppearanceControlsWithContentSettingsOpen() throws {
@@ -98,10 +120,11 @@ final class SettingsPresentationTests: XCTestCase {
             }
             settle()
             XCTAssertEqual(view.bounds.size, NSSize(width: 540, height: 628))
-            if #available(macOS 26.0, *) {
-                let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
-                XCTAssertEqual(window.frame.height - close.convert(close.bounds, to: nil).midY, 26, accuracy: 2)
-            }
+            let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+            XCTAssertGreaterThan(close.convert(close.bounds, to: nil).minY, window.contentLayoutRect.maxY)
+            let toolbar = try XCTUnwrap(window.toolbar)
+            XCTAssertEqual(toolbar.visibleItems?.map(\.label), model.pages.map(\.title))
+            XCTAssertEqual(toolbar.items.count, 6)
             for (segment, mode) in AppearancePreferences.Mode.allCases.enumerated() {
                 let picker = try XCTUnwrap(controls(view).compactMap { $0 as? NSSegmentedControl }.first { $0.segmentCount == 3 })
                 picker.selectedSegment = segment

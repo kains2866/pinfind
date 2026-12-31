@@ -13,6 +13,8 @@ final class SettingsModel: ObservableObject {
         if !pages.contains(page) { page = .general }
     }
     func selectPage(_ destination: SettingsPage, in window: NSWindow?) {
+        // Also restore the toolbar's selection when editing or a sheet vetoes a switch.
+        defer { window?.toolbar?.selectedItemIdentifier = page.identifier }
         let next = pages.contains(destination) ? destination : .general
         guard next != page, let window, window.attachedSheet == nil else { return }
         // Commit field editors before SwiftUI removes their controls.
@@ -348,65 +350,64 @@ private struct SettingsForm: View {
     var guideHeader: GuideSettingsHeader?
     var onReplayGuide: (() -> Void)?
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsNavigation(model: model).frame(width: 540 - 2 * Theme.Space.page, height: 32)
-                .padding(.bottom, 4)
-            ScrollView {
-                if model.page == .content { guideHeader }
-                VStack(alignment: .leading, spacing: Theme.Space.group) {
-                    switch model.page {
-                    case .general: general
-                    case .index: index
-                    case .scope: scope
-                    case .content: appExtension?.settingsSection(window: window)
-                    case .drives:
-                        SettingsGroup(L10n.text("drivesTitle")) {
-                            ExternalDriveSettings(catalog: externalDrives, chinese: L10n.chinese, window: window)
-                        }
-                        appExtension?.offlineDriveSettings
-                    case .chats:
-                        if let topics = model.aiTopics { SettingsGroup(L10n.text("topicsTitle")) { AITopicSettings(manager: topics) } }
-                    case .about: SettingsGroup(L10n.text("about.title")) { AboutSettingsView().id(model.language) }
+        ScrollView {
+            if model.page == .content { guideHeader }
+            VStack(alignment: .leading, spacing: Theme.Space.group) {
+                switch model.page {
+                case .general: general
+                case .index: index
+                case .scope: scope
+                case .content: appExtension?.settingsSection(window: window)
+                case .drives:
+                    SettingsGroup(L10n.text("drivesTitle")) {
+                        ExternalDriveSettings(catalog: externalDrives, chinese: L10n.chinese, window: window)
                     }
+                    appExtension?.offlineDriveSettings
+                case .chats:
+                    if let topics = model.aiTopics { SettingsGroup(L10n.text("topicsTitle")) { AITopicSettings(manager: topics) } }
+                case .about: SettingsGroup(L10n.text("about.title")) { AboutSettingsView().id(model.language) }
                 }
-                .padding(.horizontal, Theme.Space.page).padding(.top, 12).padding(.bottom, 24)
-                .background(SettingsScrollStyling())
             }
-            // Entering the guide on an already scrolled Content page must reveal its first step.
-            .id(guideHeader != nil ? "contentSetup" : model.page.rawValue)
-            .scrollContentBackground(.hidden).toggleStyle(SettingsToggleStyle()).settingsButtons()
-        }.frame(width: 540)
+            .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.small).padding(.bottom, Theme.Space.page)
+            .background(SettingsScrollStyling())
+        }
+        // Entering the guide on an already scrolled Content page must reveal its first step.
+        .id(guideHeader != nil ? "contentSetup" : model.page.rawValue)
+        .scrollContentBackground(.hidden).toggleStyle(SettingsToggleStyle()).settingsButtons()
+        .frame(width: 540)
     }
     @ViewBuilder private var general: some View {
             AppearanceSettingsView(model: model.appearancePreferences).id(model.language)
-            SettingsGroup {
+            SettingsGroup(rows: true) {
                 HStack {
                     SettingsOptionLabel(L10n.text("settings.language"), symbol: "globe"); Spacer()
                     LanguagePicker(model: model).modifier(SettingsValueControl(symbol: "chevron.up.chevron.down"))
-                }
+                }.settingsRow(first: true)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         SettingsOptionLabel(L10n.text("settings.shortcut"), symbol: "keyboard"); Spacer()
                         ShortcutRecorder(model: model).modifier(SettingsValueControl(symbol: "pencil", recording: model.recording))
                     }
                     if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
-                }
+                }.settingsRow()
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)) {
                         SettingsOptionLabel(L10n.text("settings.login"), symbol: "power")
                     }
                     if let error = model.loginError { hint(error).foregroundStyle(.red) }
-                }
+                }.settingsRow()
             }
-            SettingsGroup {
+            SettingsGroup(rows: true) {
                 Toggle(isOn: Binding(get: { model.pinyinEnabled }, set: model.setPinyin)) {
                     SettingsOptionLabel(L10n.text("settings.pinyin"), symbol: "character.phonetic", note: L10n.text("settings.pinyinHint"))
-                }
+                }.settingsRow(first: true)
                 Toggle(isOn: Binding(get: { model.previewWithSpace }, set: model.setPreviewWithSpace)) {
                     SettingsOptionLabel(L10n.text("settings.previewSpace"), symbol: "eye", note: L10n.text("settings.previewSpaceHint"))
-                }
+                }.settingsRow()
             }
-            if let onReplayGuide { Button(L10n.text("guide.menu"), action: onReplayGuide) }
+            if let onReplayGuide {
+                Button(action: onReplayGuide) { Label(L10n.text("guide.menu"), systemImage: "questionmark.circle") }
+            }
     }
     private var index: some View {
             SettingsGroup(L10n.text("settings.index")) {
@@ -634,19 +635,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         model.configurePages(hasContent: appExtension != nil)
         if guide?.step == .contentSetup { model.selectPage(.content, in: window) }
         window.isOpaque = false; window.backgroundColor = .clear
-        window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
-        // The unified title bar aligns the native window controls with our 52 pt header.
-        window.toolbar = NSToolbar(identifier: "FoxFind.Settings")
-        window.toolbarStyle = .unified
+        window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
         window.title = L10n.text("settings.title"); window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
-        // SettingsShell already places its own header under the title-bar controls.
+        installNavigation(in: window)
         func host<Content: View>(_ root: Content) {
             let hosting = NSHostingController(rootView: root)
-            hosting.safeAreaRegions = []
+            hosting.safeAreaRegions = .container
             hosting.sizingOptions = []
             window.contentViewController = hosting
         }
@@ -670,6 +668,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
     private func resizeToContent() {
         window?.title = L10n.text("settings.title")
+        for item in window?.toolbar?.items ?? [] {
+            if let page = SettingsPage(rawValue: item.itemIdentifier.rawValue), item.label != page.title { item.label = page.title }
+        }
         if let window {
             var frame = window.frame
             frame.origin.y += frame.height - model.contentHeight
