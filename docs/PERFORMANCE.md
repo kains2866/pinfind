@@ -1,5 +1,80 @@
 # Performance / 性能实测
 
+## Saved filename indexes · 2026-12-31
+
+The manager can reuse the filename bytes in its own private snapshots on the
+startup data volume. It maps complete pages privately, copies the partial tail
+and keeps space for inserts. A case-only rename dirties the affected pages.
+Public imports, small or shared files, other devices and failed mappings keep
+independent storage. A save still publishes a new file by atomic rename. It
+prepares the new pages before trying to swap them in. A busy reader or a newer
+event keeps the existing buffer. No periodic reads or new timers are required.
+
+Run the [saved catalog benchmark](../Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift)
+on the startup volume with macOS process resource counters available.
+
+```sh
+FOX_SNAPSHOT_BENCHMARK=1 bash scripts/benchmark-search.sh
+```
+
+The command builds one synthetic snapshot in a separate process and alternates
+the copy and mapping paths in six pairs of fresh Release test processes. Both
+paths use the current matcher. Each trial checks result counts and IDs for a
+unique English name, Chinese text, full pinyin, initials and a miss. The
+`FOX_SNAPSHOT` lines include raw timings and process counters. A separate
+query follows a full save. The timer excludes query parsing and UI rendering.
+
+For the following comparison the control instead compiled the original
+`b76db41` core and matcher with the same test driver. Eight pairs used the
+same cached snapshot of 4.6 million synthetic filenames. Times and process
+counters are medians except for the pooled P95 of 480 queries per version.
+
+| Measurement | b76db41 | Mapped names and updated matcher |
+| --- | ---: | ---: |
+| Test process physical footprint after load and hash | 224.55 MiB | 111.56 MiB |
+| RSS increase during load and hash | 218.98 MiB | 218.98 MiB |
+| Load and hash | 278.49 ms | 263.27 ms |
+| First query after hash construction | 4.09 ms | 3.01 ms |
+| Query P95 | 4.37 ms | 3.18 ms |
+| Process energy for 60 queries including result checks | 3.267 J | 2.228 J |
+| Full snapshot save | 24.68 ms | 28.71 ms |
+| Process energy for one save | 0.085 J | 0.086 J |
+| First query after save | 3.85 ms | 2.90 ms |
+
+Across all cached trials the query phase read 48 KiB in the control and zero
+bytes in the mapped version. In four additional pairs each process loaded a new
+private copy written with `F_NOCACHE`. Mean reads during load and hash were
+196.32 and 195.82 MiB respectively. Both recorded zero query reads after load.
+These counters cover the test process, including potential unrelated I/O.
+
+Clean file-backed pages can remain resident and be reclaimed by macOS. The
+footprint reduction therefore differs from the change in resident memory.
+Under memory pressure macOS may need to read reclaimed pages again. These
+short runs do not measure prolonged memory pressure, full desktop app memory,
+personal file coverage or battery life. The speed and energy comparison includes
+the ARM64 matcher improvement and cannot be attributed to mapping alone.
+
+### Hidden native window
+
+A separate Release comparison used a saved flat catalog with 4,621,055 entries
+including the root, 100,937,209 bytes of synthetic filenames and 8,652 alternate
+keys. Each of four fresh processes per version loaded the same file, built its
+lookup table, selected 20 disposable targets in a snapshot panel and hid it.
+The panel settled for one second before a five-second idle sample. All 80
+selections per version matched the expected path and enabled Open. Neither
+version recorded any disk reads or writes during those idle samples.
+
+| Snapshot panel process | b76db41 | Updated |
+| --- | ---: | ---: |
+| Median hidden physical footprint | 264.16 MiB | 167.84 MiB |
+| Median hidden RSS | 354.48 MiB | 354.34 MiB |
+| Median first selection across four launches | 68.73 ms | 63.91 ms |
+| P95 of the 76 subsequent selections | 20.74 ms | 18.58 ms |
+
+The first selection includes window startup work. All four trials include
+that first selection in the correctness checks. The panel uses the same
+in-process selection timing boundaries as the native benchmark below.
+
 ## Recovery after FSEvents overflow · 2026-12-31
 
 A separate root event stream reported 54 `MustScanSubDirs | UserDropped`

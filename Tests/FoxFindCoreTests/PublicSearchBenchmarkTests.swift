@@ -4,6 +4,94 @@ import XCTest
 @testable import FoxFindCore
 
 final class PublicSearchBenchmarkTests: XCTestCase {
+    func testSavedCatalogResources() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["FOX_SNAPSHOT_FIXTURE"], let mode = env["FOX_SNAPSHOT_MODE"] else {
+            throw XCTSkip("Opt-in saved catalog footprint, I/O and energy comparison")
+        }
+        let count = 4_600_000
+        if mode == "prepare" {
+            guard !FileManager.default.fileExists(atPath: path) else { return XCTFail("Fixture must be a new file") }
+            var buffer = ScanBuffer()
+            for i in 1...count {
+                let name = i.isMultiple(of: 1000) ? "项目纪要-\(i).md" : "project-report-\(i).txt"
+                Array(name.utf8).withUnsafeBufferPointer {
+                    buffer.append(id: UInt32(i), parent: 0, size: 32, mtime: 1, flags: SiftFlag.userArea, depth: 1, kind: 3, name: $0)
+                }
+            }
+            let output = ScanOutput(buffers: [buffer], count: count + 1, homeIndex: .max, elapsed: 0, finishedAt: 0)
+            try IndexStore(scan: output, config: IndexConfig(rootPath: "/Synthetic")).save(to: path)
+            return
+        }
+        func usage() throws -> rusage_info_v6 {
+            var info = rusage_info_v6()
+            let status = withUnsafeMutablePointer(to: &info) { p in
+                p.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V6, $0) }
+            }
+            try XCTSkipUnless(status == 0, "Requires process resource counters")
+            return info
+        }
+        let queries = [("report-3945607", 1), ("项目纪要", 4600), ("xiangmujiyao", 4600), ("xmjy", 4600), ("no-match-792", 0)]
+        let queue = DispatchQueue(label: "foxfind.snapshot-benchmark", qos: .userInteractive)
+        let expectedIDs = Set(stride(from: UInt32(1000), through: UInt32(count), by: 1000))
+        func measure(_ managed: Bool, round: Int) throws {
+            let before = try usage()
+            let start = DispatchTime.now().uptimeNanoseconds
+            let store = try XCTUnwrap(managed ? IndexStore.loadSnapshot(from: path) : IndexStore.load(from: path))
+            store.buildHash()
+            let loadMs = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+            let loaded = try usage()
+            XCTAssertEqual(store.mappedNames != nil, managed)
+            XCTAssertEqual(store.liveCount, count + 1)
+            var times = [Double]()
+            for _ in 0..<12 {
+                for (text, expected) in queries {
+                    let query = Query.parse(text, home: "/Demo", store: store)
+                    let t = DispatchTime.now().uptimeNanoseconds
+                    let result = try XCTUnwrap(queue.sync { Searcher.search(query, in: store) })
+                    times.append(Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6)
+                    XCTAssertEqual(result.total, expected, text)
+                    if expected == 1 { XCTAssertEqual(result.items.first, 3_945_607) }
+                    if expected == 4600 { XCTAssertEqual(Set(result.items), expectedIDs) }
+                }
+            }
+            let end = try usage()
+            // A new snapshot can evict an otherwise hot mapping. Measure the
+            // first query after saving separately from steady-state searches.
+            let output = path + ".\(UUID().uuidString)"
+            defer { try? FileManager.default.removeItem(atPath: output) }
+            let saveStart = DispatchTime.now().uptimeNanoseconds
+            if managed { _ = try store.saveSnapshot(to: output) } else { try store.save(to: output) }
+            let saveMs = Double(DispatchTime.now().uptimeNanoseconds - saveStart) / 1e6
+            let saved = try usage()
+            let query = Query.parse(queries[0].0, home: "/Demo", store: store)
+            let t = DispatchTime.now().uptimeNanoseconds
+            let hit = try XCTUnwrap(queue.sync { Searcher.search(query, in: store) })
+            let postSaveMs = Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
+            XCTAssertEqual(hit.items, [3_945_607])
+            let after = try usage()
+            withExtendedLifetime(store) {}
+            let metrics: [String: Any] = ["managed": managed, "round": round, "load_hash_ms": loadMs,
+                "footprint_before": before.ri_phys_footprint, "footprint_loaded": loaded.ri_phys_footprint, "footprint_after_search": end.ri_phys_footprint,
+                "footprint_delta": Int64(loaded.ri_phys_footprint) - Int64(before.ri_phys_footprint),
+                "loaded_rss_delta": Int64(loaded.ri_resident_size) - Int64(before.ri_resident_size),
+                "load_read_bytes": loaded.ri_diskio_bytesread - before.ri_diskio_bytesread,
+                "load_nj": loaded.ri_energy_nj - before.ri_energy_nj,
+                "save_ms": saveMs, "save_nj": saved.ri_energy_nj - end.ri_energy_nj,
+                "save_read_bytes": saved.ri_diskio_bytesread - end.ri_diskio_bytesread,
+                "post_save_ms": postSaveMs, "post_save_read_bytes": after.ri_diskio_bytesread - saved.ri_diskio_bytesread,
+                "post_save_pageins": after.ri_pageins - saved.ri_pageins,
+                "search_instructions": end.ri_instructions - loaded.ri_instructions,
+                "search_nj": end.ri_energy_nj - loaded.ri_energy_nj,
+                "search_read_bytes": end.ri_diskio_bytesread - loaded.ri_diskio_bytesread,
+                "search_write_bytes": end.ri_diskio_byteswritten - loaded.ri_diskio_byteswritten,
+                "search_pageins": end.ri_pageins - loaded.ri_pageins, "query_ms": times]
+            let report = try JSONSerialization.data(withJSONObject: metrics, options: [.sortedKeys])
+            FileHandle.standardError.write(Data("FOX_SNAPSHOT ".utf8) + report + Data([10]))
+        }
+        try measure(mode == "mapped", round: Int(env["FOX_SNAPSHOT_ROUND"] ?? "0") ?? 0)
+    }
+
     /// Opt-in only. Compare warm, synchronous query APIs with identical filename coverage.
     func testScopedSpotlightComparison() throws {
         guard let parent = ProcessInfo.processInfo.environment["FOX_SPOTLIGHT_FIXTURES"], parent.hasPrefix("/") else {

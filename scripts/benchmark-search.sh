@@ -32,4 +32,18 @@ if ProcessInfo.processInfo.environment["FOX_MERGE_BENCHMARK"] == "1" || ProcessI
     ]
 }
 SWIFT
-nice -n 15 env FOX_SEARCH_BENCHMARK=1 swift test --package-path "$project" -c release --jobs 1
+if [[ "${FOX_SNAPSHOT_BENCHMARK:-0}" == 1 ]]; then
+  # Keep fixture construction and allocator caches out of both measurements.
+  export FOX_SNAPSHOT_FIXTURE="$project/catalog.oilfind"
+  snapshot_test=(swift test --package-path "$project" -c release --jobs 1 --filter PublicSearchBenchmarkTests.testSavedCatalogResources)
+  nice -n 15 env FOX_SNAPSHOT_MODE=prepare "${snapshot_test[@]}"
+  for round in {0..5}; do
+    modes=(copy mapped)
+    if ((round % 2)); then modes=(mapped copy); fi
+    for mode in "${modes[@]}"; do
+      nice -n 15 env FOX_SNAPSHOT_MODE="$mode" FOX_SNAPSHOT_ROUND="$round" "${snapshot_test[@]}" --skip-build
+    done
+  done
+else
+  nice -n 15 env FOX_SEARCH_BENCHMARK=1 swift test --package-path "$project" -c release --jobs 1
+fi
