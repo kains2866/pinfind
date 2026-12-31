@@ -131,6 +131,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         footer.spacePreview = browsing && previewWithSpace
     }
     var manager: IndexManager?
+    private var liveSearchActive = false {
+        didSet { if oldValue != liveSearchActive { manager?.setLiveSearchActive(liveSearchActive) } }
+    }
     var supplementaryProvider: SupplementarySearchProvider?
     private(set) var similarityPath: String?
     private var similarityPreviousOptions: SearchOptions?
@@ -466,6 +469,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         synchronizeQuickVisibility()
     }
     func panelWillShow() {
+        liveSearchActive = !filters.aiSelected && !inputIsEmpty
         auxiliaryWindows.suspend()
         aiTopics?.visibilityChanged(true)
         if filters.aiSelected { startSearch(preserveSelection: true); return }
@@ -490,6 +494,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         _ = previewGeneration.next()
     }
     func panelWillHide() {
+        liveSearchActive = false
         cancelPendingPreviews()
         // Hidden windows need no in-flight model/content query. Preserve the last
         // presentation and revalidate it when the panel becomes visible again.
@@ -527,6 +532,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     func startSearch(preserveSelection: Bool = false) {
+        liveSearchActive = view.window?.isVisible == true && !filters.aiSelected && !inputIsEmpty
         aiTopics?.cancelSearch()
         if !preserveSelection && searchField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { guide?.resultsChanged(available: false, previewable: false) }
         refreshWork?.cancel(); refreshWork = nil; refreshRequested = false

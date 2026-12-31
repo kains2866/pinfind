@@ -29,6 +29,93 @@ final class InteractionStressTests: XCTestCase {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
                         context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
     }
+    func testFirstActionableResultAndLiveRename() throws {
+        guard ProcessInfo.processInfo.environment["FOX_LIVE_SEARCH"] == "1" else { throw XCTSkip("Opt-in search and real FSEvents workload") }
+        _ = NSApplication.shared
+        let fm = FileManager.default, suite = "FoxLiveSearch-" + UUID().uuidString
+        let tmp = try XCTUnwrap(realpath(fm.temporaryDirectory.path, nil)); defer { free(tmp) }
+        let base = URL(fileURLWithPath: String(cString: tmp)).appendingPathComponent(suite)
+        let root = base.appendingPathComponent("tree"), db = base.appendingPathComponent("index.oilfind")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: base) }
+        for i in 0..<3_000 {
+            try Data().write(to: root.appendingPathComponent(String(format: "report-项目纪要-%04d.txt", i)))
+        }
+        var live = root.appendingPathComponent("live-target-0.txt")
+        try Data().write(to: live)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let config = IndexConfig(rootPath: root.path, indexSystemDirs: true)
+        let manager = IndexManager(config: config, dbURL: db, settingsDefaults: defaults)
+        let panel = SearchPanel(snapshot: true, preferences: defaults), c = panel.searchController
+        defer { manager.onIndexChange = nil; panel.close(); manager.stop() }
+        c.manager = manager
+        manager.onIndexChange = { [weak c] in c?.indexChanged() }
+        panel.makeKeyAndOrderFront(nil); c.panelWillShow()
+        let start = CACurrentMediaTime()
+        manager.start()
+        guard wait({ manager.state == .ready }) else { return XCTFail("Fixture scan did not finish") }
+        let scanMs = (CACurrentMediaTime() - start) * 1000
+        func requireResult(_ query: String, _ target: URL, since start: Double) throws -> Double {
+            let ready = wait {
+                c.results.result?.query.raw == query && c.results.result?.count == 1 &&
+                c.results.selectedItem?.path == target.path && c.results.selectedItem?.source.isOnline == true
+            }
+            guard ready else { throw NSError(domain: "FoxLiveSearch", code: 1, userInfo: [NSLocalizedDescriptionKey: "No actionable match for \(query) at \(target.lastPathComponent)"]) }
+            c.view.layoutSubtreeIfNeeded(); c.view.displayIfNeeded(); CATransaction.flush()
+            let ms = (CACurrentMediaTime() - start) * 1000
+            XCTAssertTrue(c.makeFileActions().contains { $0.id == "open" && $0.enabled })
+            return ms
+        }
+        func enter(_ query: String, _ target: URL) throws -> Double {
+            let start = CACurrentMediaTime()
+            c.searchField.text = query; c.searchField.onChange?()
+            return try requireResult(query, target, since: start)
+        }
+        func report(_ name: String, _ samples: [Double]) -> Double {
+            let times = samples.sorted(), p95 = times[Int(ceil(Double(times.count) * 0.95)) - 1]
+            print("FOX_LIVE \(name) n=\(times.count) median_ms=\((times[(times.count - 1)/2] + times[times.count/2])/2) p95_ms=\(p95) max_ms=\(times.last!)")
+            return p95
+        }
+        let first = try enter("live-target", live)
+        print("FOX_LIVE files=3001 scan_ms=\(scanMs) first_query_ms=\(first) footprint_bytes=\(footprint())")
+        for prefix in ["report", "项目纪要", "xiangmujiyao", "xmjy"] {
+            var samples: [Double] = []
+            for i in 0..<40 {
+                let suffix = String(format: "%04d", 1000 + i)
+                let target = root.appendingPathComponent("report-项目纪要-\(suffix).txt")
+                samples.append(try enter("\(prefix) \(suffix)", target))
+            }
+            _ = report(prefix, samples)
+        }
+        _ = try enter("live-target", live)
+        var indexed: [Double] = [], refreshed: [Double] = []
+        for i in 1...20 {
+            let next = root.appendingPathComponent("live-target-\(i).txt")
+            let t = CACurrentMediaTime()
+            try fm.moveItem(at: live, to: next)
+            guard wait({ manager.store.map { s in s.read { s.resolve(path: next.path) != nil && s.resolve(path: live.path) == nil } } == true }) else {
+                return XCTFail("Rename did not reach the index")
+            }
+            indexed.append((CACurrentMediaTime() - t) * 1000)
+            refreshed.append(try requireResult("live-target", next, since: t))
+            live = next
+        }
+        _ = report("rename_index", indexed)
+        XCTAssertLessThan(report("rename_actionable", refreshed), 1000)
+        c.panelWillHide(); panel.orderOut(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let idleStart = CACurrentMediaTime(), initialCPU = clock(), initialMemory = footprint()
+        RunLoop.main.run(until: Date().addingTimeInterval(3))
+        let idleSeconds = CACurrentMediaTime() - idleStart
+        let cpu = Double(clock() - initialCPU) / Double(CLOCKS_PER_SEC) / idleSeconds * 100
+        print("FOX_LIVE hidden_seconds=\(idleSeconds) cpu_percent=\(cpu) footprint_before=\(initialMemory) footprint_after=\(footprint())")
+        let next = root.appendingPathComponent("live-target-reopened.txt")
+        try fm.moveItem(at: live, to: next)
+        guard wait({ manager.store.map { s in s.read { s.resolve(path: next.path) != nil } } == true }) else { return XCTFail("Hidden catalog stopped updating") }
+        panel.makeKeyAndOrderFront(nil); c.panelWillShow()
+        _ = try requireResult("live-target", next, since: CACurrentMediaTime())
+    }
     func testSearchPreviewViewSwitchAndClearStress() throws {
         guard ProcessInfo.processInfo.environment["FOX_INTERACTION_STRESS"] == "1" else { throw XCTSkip("Opt-in native interaction workload") }
         _ = NSApplication.shared

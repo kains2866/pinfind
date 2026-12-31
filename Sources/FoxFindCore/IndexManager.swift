@@ -30,6 +30,7 @@ public final class IndexManager {
     private weak var savedStore: IndexStore?
     private var savedVersion: UInt64 = 0
     private var pendingNotification: DispatchWorkItem?, lastNotification = -Double.infinity
+    private var notificationInterval: TimeInterval = 1
     private var stateCallback: ((State) -> Void)?, indexCallback: (() -> Void)?, batchCallback: ((ApplySummary) -> Void)?
     private var replayCount = 0, dataPrefix = false, hashMs = 0.0
     public init(config: IndexConfig, dbURL: URL, volumeUUID: String? = nil, settingsDefaults: UserDefaults? = .standard) {
@@ -329,9 +330,23 @@ public final class IndexManager {
         recoveryRescanPending = false
         beginRescan()
     }
+    // Keep background catalogs quiet. A visible query needs a shorter trailing
+    // update, including a batch already queued before the search panel opened.
+    public func setLiveSearchActive(_ active: Bool) {
+        eventQueue.async { [weak self] in
+            let interval: TimeInterval = active ? 0.35 : 1
+            guard let self, self.notificationInterval != interval else { return }
+            self.notificationInterval = interval
+            if let pending = self.pendingNotification {
+                pending.cancel(); self.pendingNotification = nil
+                self.notifyIndex(replaced: false)
+            }
+        }
+    }
     private func notifyIndex(replaced: Bool) {
-        let now = CFAbsoluteTimeGetCurrent()
-        if replaced || now-lastNotification >= 1 {
+        let now = ProcessInfo.processInfo.systemUptime
+        let remaining = notificationInterval - (now - lastNotification)
+        if replaced || remaining <= 0 {
             pendingNotification?.cancel(); pendingNotification = nil; lastNotification = now
             let callback = locked { indexCallback }; DispatchQueue.main.async { callback?() }
         } else if pendingNotification == nil {
@@ -339,7 +354,7 @@ public final class IndexManager {
                 guard let self, self.locked({ self.active }) else { return }
                 self.pendingNotification = nil; self.notifyIndex(replaced: false)
             }
-            pendingNotification = work; eventQueue.asyncAfter(deadline: .now() + (1-(now-lastNotification)), execute: work)
+            pendingNotification = work; eventQueue.asyncAfter(deadline: .now() + remaining, execute: work)
         }
     }
     private func startTimer() {
