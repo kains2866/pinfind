@@ -10,7 +10,7 @@ enum UpdateState: Equatable {
 final class UpdateManager: ObservableObject {
     static let shared = UpdateManager()
     nonisolated static var current: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.2"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.3"
     }
     @Published private(set) var state: UpdateState = .idle
     @Published private(set) var release: PinfindRelease?
