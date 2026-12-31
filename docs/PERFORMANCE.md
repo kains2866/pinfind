@@ -24,28 +24,52 @@ unique English name, Chinese text, full pinyin, initials and a miss. The
 `FOX_SNAPSHOT` lines include raw timings and process counters. A separate
 query follows a full save. The timer excludes query parsing and UI rendering.
 
+With the same matcher on both paths, six pairs before the metadata change
+measured 224.53 versus 111.56 MiB of process footprint. Query P95 was 2.93
+versus 2.97 ms over 360 queries per path. Both recorded zero query reads and
+writes. Mapping alone showed no speed advantage in this sample.
+
 For the following comparison the control instead compiled the original
 `b76db41` core and matcher with the same test driver. Eight pairs used the
 same cached snapshot of 4.6 million synthetic filenames. Times and process
 counters are medians except for the pooled P95 of 480 queries per version.
 
-| Measurement | b76db41 | Mapped names and updated matcher |
+| Measurement | b76db41 | afa83dc |
 | --- | ---: | ---: |
-| Test process physical footprint after load and hash | 224.55 MiB | 111.56 MiB |
-| RSS increase during load and hash | 218.98 MiB | 218.98 MiB |
-| Load and hash | 278.49 ms | 263.27 ms |
-| First query after hash construction | 4.09 ms | 3.01 ms |
-| Query P95 | 4.37 ms | 3.18 ms |
-| Process energy for 60 queries including result checks | 3.267 J | 2.228 J |
-| Full snapshot save | 24.68 ms | 28.71 ms |
-| Process energy for one save | 0.085 J | 0.086 J |
-| First query after save | 3.85 ms | 2.90 ms |
+| Test process physical footprint after load and hash | 224.55 MiB | 111.42 MiB |
+| RSS increase during load and hash | 218.98 MiB | 218.84 MiB |
+| Load and hash | 303.05 ms | 303.58 ms |
+| First query after hash construction | 4.03 ms | 3.02 ms |
+| Query median | 4.03 ms | 2.72 ms |
+| Query P95 | 5.25 ms | 3.82 ms |
+| Process energy for 60 queries including result checks | 3.102 J | 2.055 J |
+| Full snapshot save | 24.38 ms | 29.03 ms |
+| Process energy for one save | 0.069 J | 0.070 J |
+| First query after save | 4.07 ms | 3.01 ms |
 
-Across all cached trials the query phase read 48 KiB in the control and zero
-bytes in the mapped version. In four additional pairs each process loaded a new
-private copy written with `F_NOCACHE`. Mean reads during load and hash were
-196.32 and 195.82 MiB respectively. Both recorded zero query reads after load.
-These counters cover the test process, including potential unrelated I/O.
+All five query types improved at P95. English, Chinese, full pinyin, initials
+and missing-name searches took 5.28, 5.81, 4.83, 5.29 and 4.46 ms in the
+control and 4.17, 3.95, 3.30, 3.38 and 2.73 ms in the updated version.
+
+Seven of eight processes per version recorded no reads during the queries.
+The remaining control recorded 48 KiB and the updated process 144 KiB.
+Neither version wrote to disk during queries. Across all eight pairs, reads
+during load, search, save and the first post-save query totaled 1,032 KiB
+in the control and 352 KiB in the updated version. The earlier eight pairs
+with `2c328c8` recorded zero query reads and writes for both versions, with
+P95 of 4.33 and 3.10 ms. The counters include unrelated process activity.
+
+The median full save took 4.65 ms and about 0.001 J more in the final version.
+No trial recorded a disk read on the first query after a save.
+The [manager](../Sources/FoxFindCore/IndexManager.swift) still checks for
+changes every 30 minutes and skips unchanged snapshots. Scan completion and
+shutdown can also trigger saves.
+
+In four pairs comparing `b76db41` and `2c328c8`, each process loaded a fresh copy written
+with `F_NOCACHE`. Mean process reads during load and hash were 196.57 MiB in
+both versions. Median load and hash time fell from 462.03 to 455.83 ms. Both
+recorded zero query reads and writes after load. These counters cover the
+test process, including potential unrelated I/O.
 
 Clean file-backed pages can remain resident and be reclaimed by macOS. The
 footprint reduction therefore differs from the change in resident memory.
@@ -53,6 +77,84 @@ Under memory pressure macOS may need to read reclaimed pages again. These
 short runs do not measure prolonged memory pressure, full desktop app memory,
 personal file coverage or battery life. The speed and energy comparison includes
 the ARM64 matcher improvement and cannot be attributed to mapping alone.
+
+Large private buffers used during scans and compaction now use anonymous memory
+that can be unmapped on publication. In two separate runs starting from a copied
+catalog, the allocator retained about 225 MiB of process footprint after a save.
+With anonymous memory the same transition reduced it to about 112 MiB. Both
+versions published the same data and returned the correct first result.
+
+### Memory after a full scan
+
+The [scanner](../Sources/FoxFindCore/ScanWorker.swift) writes each worker's
+records into anonymous 1 MiB blocks. The builder fills the final name offset
+array directly. Blocks are released with the scan output. The public array
+view remains available to callers that request it explicitly.
+
+Four pairs of fresh Release processes compared `8b194b8` with `e608de5`.
+Both already used mapped snapshots and the same matcher.
+The test generated 4.6 million names, alternated entries between two worker
+buffers, built the index and hash, saved a private snapshot and checked the
+first query. It excluded filesystem enumeration. Median footprint after the
+save fell from 541.68 to 115.74 MiB. Generation and construction took 1,122
+versus 936 ms and 6.68 versus 5.69 J. First search medians were both 2.88 ms.
+These measurements include temporary allocator caches that fresh loads avoid.
+
+Another four pairs started with an existing mapped catalog, kept it searchable
+while building its replacement, then released the old store before saving.
+The block version still retained 221.51 MiB. Large metadata columns and lookup
+tables now use anonymous mappings too. The final four pairs measured 651.03
+MiB after publication for `8b194b8` and 115.89 MiB for `2c328c8`. Construction
+time fell from 1,182 to 1,008 ms and process energy from 6.86 to 5.86 J. The
+first query after saving returned the expected entry in all trials. Its median
+fell from 4.20 to 3.04 ms. The control recorded 64 KiB of reads in one trial
+and the updated version recorded none. The memory figures exclude the peak
+while both catalogs are live and depend on when readers release the old store.
+
+### File coverage after scanning and reloading
+
+`b76db41` and `2c328c8` scanned the same temporary tree with one and four workers. A
+separate manifest listed 8,192 files, 16 directories and the root. Filenames
+included decomposed accents, repeated names in different directories, emoji,
+dotfiles, extensionless names and Chinese. The tree also contained 16 excluded
+`.tmp` files and one file in an excluded directory. The name data totaled
+1,383,366 bytes, enough to exercise both block boundaries and mapped reloads.
+
+All eight checks (two builds, two worker counts, before and after reloading)
+found every expected path exactly once, resolved every path and returned no
+extra entries. `项目纪要`, `xiangmujiyao` and `xmjy` each returned the same
+1,024 paths every time. In the [live event tests](../Tests/FoxFindCoreTests/M7LiveTests.swift),
+the initial, creation, mixed-change and restart inventories contained 11,
+1,011, 511 and 511 expected files. Each had zero missing, stale, excluded or
+duplicate results.
+
+### Queries with many matches
+
+In a 300,000-name in-memory catalog, `2c328c8` was slightly slower on two
+filters. Median times for `kind:image` went from 1.228 to 1.277 ms and
+`ext:pdf` from 3.022 to 3.049 ms. The batch filter already enforces both
+kind constraints and removes deleted rows. For a single positive kind or
+extension, `afa83dc` skips the redundant predicate pass and still checks the
+exact extension. [Regression tests](../Tests/FoxFindCoreTests/M6Tests.swift)
+compare result order and scores with the compound query path.
+
+Eight new pairs ran 3,840 queries per version. All counts matched. Each cell
+shows the medians of the eight per-process P50 and P95 measurements, in ms.
+
+| Query | Matches | b76db41 P50 / P95 | afa83dc P50 / P95 |
+| --- | ---: | ---: | ---: |
+| `Product` | 50,000 | 1.443 / 1.501 | 1.382 / 1.458 |
+| `产品` | 50,000 | 1.424 / 1.487 | 1.352 / 1.402 |
+| `chanpinguihua` | 50,000 | 2.096 / 2.175 | 1.962 / 2.017 |
+| `cpgh` | 50,000 | 2.162 / 2.237 | 2.100 / 2.168 |
+| `ext:pdf` | 50,000 | 3.015 / 3.154 | 1.415 / 1.479 |
+| `kind:image` | 50,000 | 1.232 / 1.311 | 1.102 / 1.140 |
+| `README-000003` | 1 | 0.261 / 0.278 | 0.184 / 0.194 |
+| `not-a-real-file` | 0 | 0.244 / 0.255 | 0.146 / 0.152 |
+
+These runs isolate matching and ranking. Individual timings vary with host
+scheduling. The saved-catalog and panel trials above and below used filename
+queries, which do not pass through the single-filter shortcut.
 
 ### Hidden native window
 
@@ -64,16 +166,28 @@ The panel settled for one second before a five-second idle sample. All 80
 selections per version matched the expected path and enabled Open. Neither
 version recorded any disk reads or writes during those idle samples.
 
-| Snapshot panel process | b76db41 | Updated |
+| Snapshot panel process | b76db41 | 2c328c8 |
 | --- | ---: | ---: |
-| Median hidden physical footprint | 264.16 MiB | 167.84 MiB |
-| Median hidden RSS | 354.48 MiB | 354.34 MiB |
-| Median first selection across four launches | 68.73 ms | 63.91 ms |
-| P95 of the 76 subsequent selections | 20.74 ms | 18.58 ms |
+| Median hidden physical footprint | 263.70 MiB | 166.83 MiB |
+| Median hidden RSS | 349.30 MiB | 348.16 MiB |
+| Median first selection across four launches | 62.90 ms | 53.08 ms |
+| Median of the 76 subsequent selections | 18.53 ms | 16.69 ms |
+| P95 of the 76 subsequent selections | 20.40 ms | 19.89 ms |
 
 The first selection includes window startup work. All four trials include
 that first selection in the correctness checks. The panel uses the same
-in-process selection timing boundaries as the native benchmark below.
+in-process selection timing boundaries as the native benchmark below. The
+96.87 MiB footprint reduction is close to the 96.26 MiB filename payload.
+RSS fell by only 1.14 MiB. The observed footprint range for the updated
+panel was 166.77 to 166.91 MiB. A running app can also hold previews,
+additional volumes, content indexes and other data outside this sample.
+
+The [window lifecycle tests](../Tests/FoxFindUITests/SearchStabilityTests.swift)
+hold a weak reference to the previous catalog after a rescan. They check that
+replacing the catalog releases the old one, including references from cached
+results and inactive list or grid cells. An incremental change keeps the
+presentation. After replacement while hidden, reopening resolves the selected
+path in the new index and restores the viewport.
 
 ## Recovery after FSEvents overflow · 2026-12-31
 
