@@ -8,8 +8,9 @@ final class StateView: FlippedView {
     private var hasNoAccess = false
     private(set) var count = 0
     var onFolder: ((String) -> Void)?
+    var onApplications: (() -> Void)?
     private var folderButtons: [NSButton] = []
-    private let folderNames = ["Downloads", "Documents", "Desktop", "Applications"]
+    private let folderNames = ["Downloads", "Documents", "Desktop"]
     private let icon = NSImageView()
     private let spinner = NSProgressIndicator()
     private let titleLabel = Theme.label(14, .medium, .secondaryLabelColor)
@@ -61,8 +62,9 @@ final class StateView: FlippedView {
         for (button, name) in zip(folderButtons, names) { button.title = name; button.setAccessibilityLabel(name) }
     }
     @objc private func openFolder(_ sender: NSButton) {
+        if sender.tag == folderNames.count { onApplications?(); return }
         let name = folderNames[sender.tag]
-        onFolder?(name == "Applications" ? "/Applications" : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(name).path)
+        onFolder?(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(name).path)
     }
     @objc private func grantAccess() { Permissions.openSettings() }
     @objc private func openAssistance() { onAssistance?() }

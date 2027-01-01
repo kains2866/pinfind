@@ -49,7 +49,64 @@ final class QuickSearchTests: XCTestCase {
         XCTAssertEqual(catalog.matches("liulanqi").first, safari)
         XCTAssertEqual(catalog.matches("llq").first, safari)
         XCTAssertTrue(catalog.matches("*.app").isEmpty)
+        XCTAssertEqual(catalog.matches("Safari.app").first, safari)
         XCTAssertTrue(catalog.matches("").isEmpty)
+    }
+    func testInstalledApplicationNamesSearchAliasesAndRestoreFromFavorites() throws {
+        let c = controller()
+        let idle = try XCTUnwrap(c.view.subviews.compactMap { $0 as? StateView }.first { $0.state == .idle })
+        try XCTUnwrap(idle.subviews.compactMap { $0 as? NSButton }.first { $0.tag == 3 }).performClick(nil)
+        c.filters.options.sort = .name; c.filters.options.ascending = true
+        c.searchField.text = "浏览器"; c.searchField.onChange?()
+        func checkSafari() {
+            let end = Date().addingTimeInterval(2)
+            while (c.results.result == nil || c.results.actionsSuspended) && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            XCTAssertEqual(c.results.selectedItem?.path, safari.path)
+            XCTAssertTrue(c.quickResults.items.isEmpty)
+        }
+        checkSafari()
+        XCTAssertTrue(c.handleKey(key(2, "d", [.command, .shift])))
+        c.enterFolder("/Applications")
+        let menu = c.makeSearchLibraryMenu()
+        let position = try XCTUnwrap(menu.items.firstIndex { ($0.representedObject as? SavedSearch)?.query == "浏览器" })
+        menu.performActionForItem(at: position)
+        checkSafari()
+        XCTAssertTrue(c.contextBar.depth.isHidden); XCTAssertFalse(c.browsingFolder)
+    }
+    func testInstalledApplicationSearchRespectsPinyinPreference() throws {
+        let c = controller()
+        let index = try XCTUnwrap(c.applicationCatalog.index)
+        for enabled in [true, false] {
+            c.filters.options.pinyin = enabled
+            for query in ["浏览器", "llq", "liulanqi"] {
+                let expected = enabled || query == "浏览器" ? 1 : 0
+                let result = try XCTUnwrap(index.search(.parse(query), options: SearchOptions(kind: 2, pinyin: enabled), cancelled: { false }))
+                XCTAssertEqual(result.total, expected, query)
+                c.searchField.text = query; c.startSearch()
+                XCTAssertEqual(c.quickResults.items.count, expected, query)
+            }
+        }
+    }
+    func testBrowserTitleArrivesAfterFileResultsAndScopeUsesContainingFolder() throws {
+        let c = controller()
+        let folder = "/Users/demo/Applications/ego (lite) Apps.localized"
+        let app = LauncherApplication(path: folder + "/X.app", name: "X", bundleID: "test.x", browser: "Ego")
+        let store = ApplicationIndex([app]).store
+        c.view.setFrameSize(Theme.panelSize)
+        c.present(try XCTUnwrap(Searcher.search(.parse("X.app"), in: store)))
+        c.view.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(c.results.subviews.compactMap { $0 as? ResultScrollView }.first)
+        let table = try XCTUnwrap(scroll.documentView as? NSTableView)
+        func rowTitle() throws -> String? {
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? ResultCell)
+            return cell.displayedResult?.displayName
+        }
+        XCTAssertEqual(try rowTitle(), "X.app")
+        c.applicationCatalog.replace([app]); c.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(try rowTitle(), "X · Ego")
+        let menu = c.makeScopeMenu()
+        let item = try XCTUnwrap(menu.items.first { $0.title == L10n.local("选中结果所在文件夹", "Folder of Selected Result") })
+        XCTAssertEqual(item.representedObject as? String, folder)
     }
     func testAppDiscoveryStopsAtBundlesAndSkipsBackgroundOnly() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -73,6 +130,86 @@ final class QuickSearchTests: XCTestCase {
         XCTAssertTrue(apps.contains { $0.path.hasSuffix("Menu.app") })
         XCTAssertEqual(apps.filter { $0.searchNames.contains("浏览器") }.count, 1)
         XCTAssertTrue(apps.contains { $0.searchNames.contains("liulanqi") })
+    }
+    func testHomeApplicationsListsBrowserAppsOnceAndOpensTheSelectedBundle() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = ["Applications", "Users/demo/Applications", "System/Applications"].map { root.appendingPathComponent($0) }
+        let chrome = folders[1].appendingPathComponent("Chrome Apps.localized/X.app")
+        let ego = folders[1].appendingPathComponent("ego (lite) Apps.localized/X.app")
+        let paths = [folders[0].appendingPathComponent("Example.app"), chrome, ego, folders[2].appendingPathComponent("Notes.app")]
+        for app in paths {
+            let executable = app.appendingPathComponent("Contents/MacOS/run")
+            try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: executable); try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+            var info = ["CFBundlePackageType": "APPL", "CFBundleExecutable": "run", "CFBundleName": app.deletingPathExtension().lastPathComponent]
+            if app == chrome || app == ego {
+                info["CrBundleIdentifier"] = app == chrome ? "com.google.Chrome" : "com.citrolabs.ego.lite"
+                info["CrAppModeShortcutID"] = "sample"
+            }
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        }
+        let c = controller()
+        let apps = ApplicationCatalog.discover(roots: folders)
+        // Directory enumeration can return /private/var for a fixture created in /var.
+        let egoPath = try XCTUnwrap(apps.first { $0.path.hasSuffix("/ego (lite) Apps.localized/X.app") }).path
+        let chromePath = try XCTUnwrap(apps.first { $0.path.hasSuffix("/Chrome Apps.localized/X.app") }).path
+        c.applicationCatalog.replace(apps)
+        c.searchField.text = "x"; c.startSearch()
+        XCTAssertEqual(c.quickResults.items.prefix(2).map(\.title), ["X · Chrome", "X · Ego"])
+        c.searchField.clear.performClick(nil)
+        let idle = try XCTUnwrap(c.view.subviews.compactMap { $0 as? StateView }.first { $0.state == .idle })
+        let button = try XCTUnwrap(idle.subviews.compactMap { $0 as? NSButton }.first { $0.tag == 3 })
+        button.performClick(nil)
+        XCTAssertNil(c.toolsBar.folder); XCTAssertFalse(c.browsingFolder)
+        XCTAssertTrue(c.toolsBar.scope.active); XCTAssertEqual(c.toolsBar.scope.title, L10n.installedApps)
+        XCTAssertEqual(c.filters.options.kind, 2)
+        func rows(_ count: Int) throws -> [ResultItem] {
+            let end = Date().addingTimeInterval(2)
+            while (c.results.result?.count != count || c.results.actionsSuspended) && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+            XCTAssertEqual(c.results.result?.count, count); XCTAssertTrue(c.quickResults.items.isEmpty)
+            return try (0..<count).map { try XCTUnwrap(c.results.item(at: $0)) }
+        }
+        let all = try rows(4)
+        XCTAssertEqual(Set(all.map(\.path)), Set(apps.map(\.path)))
+        for query in ["X", "x", "X.app"] {
+            c.searchField.text = query; c.searchField.onChange?()
+            let items = try rows(query == "X.app" ? 2 : 3)
+            XCTAssertEqual(Set(items.prefix(2).map(\.path)), [egoPath, chromePath])
+            XCTAssertEqual(Set(items.prefix(2).map(\.displayName)), ["X · Ego", "X · Chrome"])
+        }
+        c.navigateBack(); XCTAssertNil(c.filters.options.kind); XCTAssertTrue(c.searchField.text.isEmpty)
+        c.navigateForward()
+        let items = try rows(2)
+        let selected = try XCTUnwrap(items.firstIndex { $0.path == egoPath })
+        XCTAssertEqual(items[selected].name, "X.app")
+        var opened: URL?
+        c.openResource = { opened = $0; return true }
+        c.results.select(selected); XCTAssertTrue(c.handleKey(key(36, "\r")))
+        let deadline = Date().addingTimeInterval(1)
+        while opened == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        XCTAssertEqual(opened?.path, egoPath)
+        c.applicationCatalog.replace(apps.filter { $0.path != chromePath })
+        XCTAssertEqual(try rows(1).first?.path, egoPath)
+        c.filters.select(0); c.searchField.text = "X"; c.startSearch()
+        XCTAssertFalse(c.toolsBar.scope.active)
+        XCTAssertEqual(c.quickResults.items.first?.title, "X · Ego")
+        c.enterFolder("/Applications"); c.searchField.text = "X"; c.startSearch()
+        XCTAssertEqual(c.toolsBar.folder, "/Applications"); XCTAssertTrue(c.quickResults.items.isEmpty)
+    }
+    func testAllLocationsExitsDirectoryBrowsingAndRestoresLaunchers() throws {
+        let c = controller()
+        c.enterFolder("/Applications"); c.filters.select(2)
+        c.searchField.text = "Safari"; c.searchField.onChange?()
+        XCTAssertTrue(c.browsingFolder); XCTAssertTrue(c.quickResults.items.isEmpty)
+        XCTAssertFalse(c.contextBar.depth.isHidden)
+        let menu = c.makeScopeMenu()
+        XCTAssertEqual(c.toolsBar.folder, "/Applications")
+        menu.performActionForItem(at: 0)
+        XCTAssertNil(c.toolsBar.folder); XCTAssertFalse(c.browsingFolder)
+        XCTAssertTrue(c.contextBar.depth.isHidden); XCTAssertTrue(c.contextBar.up.isHidden)
+        XCTAssertEqual(c.filters.options.kind, 2); XCTAssertEqual(c.searchField.text, "Safari")
+        XCTAssertEqual(c.quickResults.items, [.application(safari)])
     }
     func testCalculatorWithoutFileIndexCopiesAndClears() throws {
         let c = controller(), pasteboard = NSPasteboard.withUniqueName(); c.resultPasteboard = pasteboard

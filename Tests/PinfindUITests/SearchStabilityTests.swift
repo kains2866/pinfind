@@ -29,6 +29,27 @@ private final class StabilityProvider: SupplementarySearchProvider {
 }
 
 final class SearchStabilityTests: XCTestCase {
+    func testApplicationListSurvivesDiskReplacementWithoutHoldingItsIndex() throws {
+        var disk = fixture()
+        let released = { [weak disk] in disk == nil }
+        let c = SearchViewController(snapshot: true); _ = c.view
+        c.additionalSources = { [SearchSource(id: "startup", displayName: "", isOnline: true, store: disk)] }
+        c.applicationCatalog.replace([.init(path: "/Applications/Example.app", name: "Example", bundleID: "test.example")])
+        c.searchField.text = "item"; c.startSearch()
+        waitUntil { !c.searchInFlight && c.results.result?.count == 120 }
+        c.searchField.clear.performClick(nil)
+        let idle = try XCTUnwrap(c.view.subviews.compactMap { $0 as? StateView }.first { $0.state == .idle })
+        try XCTUnwrap(idle.subviews.compactMap { $0 as? NSButton }.first { $0.tag == 3 }).performClick(nil)
+        waitUntil { !c.searchInFlight && c.results.result?.count == 1 }
+        disk = fixture(); c.indexChanged()
+        waitUntil(released)
+        XCTAssertEqual(c.results.selectedItem?.path, "/Applications/Example.app")
+        c.makeScopeMenu().performActionForItem(at: 0)
+        c.filters.select(0); c.searchField.text = "item"; c.startSearch()
+        waitUntil { !c.searchInFlight && c.results.result?.count == 120 }
+        XCTAssertTrue(c.results.result?.store === disk)
+    }
+
     func testHiddenSearchReleasesReplacedCatalogAndRestoresSelection() throws {
         for (sourceID, grid) in [("startup", false), ("archive", true)] {
             let controller = SearchViewController(snapshot: true)

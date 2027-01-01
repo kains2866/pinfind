@@ -63,6 +63,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var adoptedNaturalWarning: String?
     private var naturalWarning: String? { naturalPlan?.warning ?? adoptedNaturalWarning ?? NaturalSearch.unresolvedConstraint(naturalPlan?.query ?? searchField.text) }
     private(set) var browsingFolder = false
+    private var browsingApplications: Bool {
+        get { toolsBar.installedApplications }
+        set { toolsBar.installedApplications = newValue }
+    }
     private(set) var recursiveFolder = false
     private var backStack: [SearchNavigationState] = [], forwardStack: [SearchNavigationState] = []
     private var restoreViewport: SearchNavigationState?
@@ -155,10 +159,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let primary = manager?.store.map { SearchSource(id: "startup", displayName: "", isOnline: true, store: $0) }
         return primary.map { [$0] + (additionalSources?() ?? []) } ?? (additionalSources?() ?? [])
     }
+    // Content indexing, favorites and external drives still use the actual disk sources.
+    private var resultSources: [SearchSource] {
+        guard browsingApplications else { return searchSources }
+        guard let index = applicationCatalog.index else { return [] }
+        return [SearchSource(id: "startup", displayName: "", isOnline: true, store: index.store)]
+    }
     func sourcesChanged() {
         fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
         let sources = searchSources
         supplementaryProvider?.sourcesDidChange(sources)
+        guard !browsingApplications else { return }
         results.cancelPress()
         let hidden = isViewLoaded && view.window?.isVisible == false
         releaseRetiredCatalogs(sources, hidden: hidden)
@@ -269,6 +280,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             return menu
         }
         idle.onFolder = { [weak self] path in self?.enterFolder(path) }
+        idle.onApplications = { [weak self] in self?.enterApplications() }
         contextBar.back.onPress = { [weak self] in self?.navigateBack() }
         contextBar.forward.onPress = { [weak self] in self?.navigateForward() }
         contextBar.up.onPress = { [weak self] in self?.navigateUp() }
@@ -294,9 +306,18 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         quickLook.onDismiss = { [weak self] in self?.returnToSearch() }
         quickResults.onSelect = { [weak self] index in self?.selectQuickResult(index) }
         quickResults.onActivate = { [weak self] in self?.activateQuickResult() }
+        results.applicationTitle = { [weak self] path in
+            guard let self, let app = self.applicationCatalog.index?.byPath[path] else { return nil }
+            return self.browsingApplications || app.browser != nil ? app.title : nil
+        }
         applicationCatalog.onChange = { [weak self] in
             guard let self else { return }
-            self.updateQuickResults(preserveSelection: true)
+            if self.browsingApplications { self.startSearch(preserveSelection: true) }
+            else {
+                self.updateQuickResults(preserveSelection: true)
+                // File results can arrive before discovery identifies a browser app.
+                if self.results.result != nil { self.results.localize() }
+            }
         }
         if !snapshot { applicationCatalog.refreshIfNeeded() }
         toolsBar.onMode = { [weak self] mode in
@@ -351,7 +372,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         filters.onMenuTracking = { [weak self] tracking in
             self?.trackMenu(tracking)
         }
-        if !snapshot { results.currentSource = { [weak self] id in self?.searchSources.first { $0.id == id } } }
+        if !snapshot { results.currentSource = { [weak self] id in self?.resultSources.first { $0.id == id } } }
         results.onPointerSelection = { [weak self] in
             self?.aiTopics?.userActivity()
             self?.supplementaryProvider?.userActivity(visible: true, typing: true)
@@ -499,8 +520,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         // Continue validates the original snapshot before doing more work.
         if let result = results.result, (result.refinementPaused || (result.refinementRunning && searchInFlight)),
            result.query.raw == currentQuery.raw, result.refinementFilter == effectiveRefinement,
-           result.hasSameSources(as: searchSources) { return }
-        if !refreshRequested, let result = results.result, result.isCurrent(searchSources),
+           result.hasSameSources(as: resultSources) { return }
+        if !refreshRequested, let result = results.result, result.isCurrent(resultSources),
            result.query.raw == currentQuery.raw, !currentQuery.isTimeDependent,
            Date().timeIntervalSince(result.createdAt) <= 600 { return }
         startSearch(preserveSelection: true)
@@ -519,12 +540,13 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         searchInFlight = false; semanticPending = false
         refreshWork?.cancel(); refreshWork = nil
         aiTopics?.cancelSearch()
-        releaseRetiredCatalogs(searchSources, hidden: true)
+        releaseRetiredCatalogs(resultSources, hidden: true)
     }
     func indexChanged() {
         fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
         let sources = searchSources, visible = view.window?.isVisible == true
         supplementaryProvider?.sourcesDidChange(sources)
+        guard !browsingApplications else { return }
         releaseRetiredCatalogs(sources, hidden: !visible)
         if visible { refreshSearch() }
     }
@@ -554,12 +576,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     func managerStateChanged(_ state: IndexManager.State) {
         aiTopics?.backgroundIndexingChanged(state == .scanning)
-        guard !filters.aiSelected else { return }
+        guard !filters.aiSelected, !browsingApplications else { return }
         refreshProgress()
         if manager?.store == nil && !inputIsEmpty && quickResults.items.isEmpty { setState(.indexing) }
     }
     private func refreshProgress() {
-        guard !filters.aiSelected else { return }
+        guard !filters.aiSelected, !browsingApplications else { return }
         guard view.window?.isVisible == true || snapshot else { return }
         let status = supplementaryProvider?.contentStatus(in: effectiveFolder)
         if let result = results.result, result.query.isEmpty || status != contentStatusSnapshot {
@@ -589,6 +611,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             _ = conversationOpenGeneration.next(); openingConversation = nil
         }
         naturalPlan = filters.aiSelected || similarityPath != nil || searchField.editor.hasMarkedText() ? nil : NaturalSearch.parse(searchField.text, projects: projects.folders)
+        if filters.options.kind != 2 || toolsBar.folder != nil || toolsBar.mode == .contents || filters.aiSelected { browsingApplications = false }
         updateContextBar()
         _ = assetGeneration.next()
         if !snapshot && !preserveSelection && !filters.aiSelected { scheduleHistory() }
@@ -639,12 +662,15 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             results.clear(); quickLook.close(); textPreview?.close(); setState(.empty)
             synchronizeQuickVisibility(); updateQuickFooter(); return
         }
-        let sources = searchSources
+        let sources = resultSources
+        // Disk replacement notifications don't refresh the installed-app list.
+        // Release the previous disk cache before switching its store identity.
+        if browsingApplications { releaseRetiredCatalogs(sources, hidden: false) }
         guard let store = sources.first?.store else {
             results.clear(); setState(.indexing); synchronizeQuickVisibility(); refreshProgress(); updateQuickFooter(); return
         }
         var options = filters.options
-        if !snapshot { options.pinyin = UserDefaults.standard.bool(forKey: "pinyinEnabled") }
+        options.pinyin = pinyinEnabled
         let query = editingQuery(store: store), previous = results.result
         cachedCatalogs = sources.map { ObjectIdentifier($0.store) }
         searchInFlight = true
@@ -664,7 +690,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             let info = source.isOnline ? metadataReader.read(path:value.0,modified:value.1,media:refinement.needsMedia) : metadataReader.offline(path:value.0,modified:value.1,media:refinement.needsMedia)
             return info.map { refinement.hasRequiredMetadata($0) && refinement.matches($0) } ?? false
         }
-        let searchContents = toolsBar.mode != .names && !filtersOnly && supplementaryProvider?.isEnabled == true
+        let searchContents = !browsingApplications && toolsBar.mode != .names && !filtersOnly && supplementaryProvider?.isEnabled == true
         let supplementary = similarityPath.map { supplementaryProvider?.prepareSimilarity(path: $0, query: query, options: options, sources: sources, accepts: accepts, isCancelled: cancelled) } ?? (searchContents ? supplementaryProvider?.prepareSearch(query, options: options, sources: sources, contentOnly: contentOnly, isCancelled: cancelled) : nil)
         let semantic = similarityPath == nil && searchContents && naturalWarning == nil && !searchField.editor.hasMarkedText() ? supplementaryProvider?.prepareSemantic(query, options: options, sources: sources, accepts: accepts, isCancelled: cancelled) : nil
         semanticAttempted = semantic != nil || similarityPath != nil
@@ -692,12 +718,16 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         let anchor = refresh || preserveSelection ? selectionAnchor : nil
         let searchCatalogs = self.searchCatalogs
+        let installed = browsingApplications ? applicationCatalog.index : nil
         queue.async { [weak self] in
             guard let self, self.generation.current(token) else { return }
             let found: SearchPresentation
             // The single-store presentation synthesizes a nameless, online startup
             // source. Preserve custom labels and availability through the catalog path.
-            if sources.count == 1, sources[0].id == "startup", sources[0].displayName.isEmpty, sources[0].isOnline {
+            if let installed {
+                guard let result = installed.search(query, options: options, cancelled: cancelled), !cancelled() else { return }
+                found = SearchPresentation(result)
+            } else if sources.count == 1, sources[0].id == "startup", sources[0].displayName.isEmpty, sources[0].isOnline {
                 if !self.sourceCaches.isEmpty { self.sourceCaches.removeAll(); self.sourceCacheStores.removeAll() }
                 if previous?.single?.store !== store { self.cache.removeAll() }
                 guard let result = self.cache.lookup(query: query, options: options, store: store)
@@ -743,11 +773,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                     guard let self, self.generation.current(token) else { return }
                     // Source replacement/removal invalidates IDs. A version change in the same
                     // store is safe to display (rows/actions validate liveness), then reconcile.
-                    guard value.hasSameSources(as: self.searchSources) else {
+                    guard value.hasSameSources(as: self.resultSources) else {
                         if final { self.refreshRequested = true; self.finishSearch(token) }
                         return
                     }
-                    if final && !value.isCurrent(self.searchSources) { self.refreshRequested = true }
+                    if final && !value.isCurrent(self.resultSources) { self.refreshRequested = true }
                     self.diagnostics = query.diagnostics
                     if final { self.semanticPending = false }
                     self.deliver(value, token: token,
@@ -776,9 +806,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
 
     private var inputIsEmpty: Bool { searchField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var pinyinEnabled: Bool { snapshot ? filters.options.pinyin : UserDefaults.standard.bool(forKey: "pinyinEnabled") }
     private func updateQuickResults(preserveSelection: Bool) {
         let text = searchField.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let allowed = similarityPath == nil && !text.isEmpty && !searchField.editor.hasMarkedText() && toolsBar.mode != .contents && effectiveFolder == nil && !effectiveRefinement.active && naturalPlan == nil
+        let allowed = !browsingApplications && similarityPath == nil && !text.isEmpty && !searchField.editor.hasMarkedText() && toolsBar.mode != .contents && effectiveFolder == nil && !effectiveRefinement.active && naturalPlan == nil
         let previous = selectedQuickResult
         var items: [QuickResult] = []
         calculationOnly = false
@@ -786,7 +817,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             items = [.calculation(calculation)]; calculationOnly = true
         } else if allowed, filters.options.kind == nil || filters.options.kind == 2 {
             let learned = filters.options.sort == .relevance ? usage.scores(for: text) : [:]
-            items = applicationCatalog.matches(text, limit: 40).map(QuickResult.application)
+            items = applicationCatalog.matches(text, limit: 40, pinyin: pinyinEnabled).map(QuickResult.application)
             if filters.options.kind == nil {
                 items = shortcuts.matches(text).compactMap { item in item.resolved(for: text).map { QuickResult.shortcut(item, $0) } } + items
             }
@@ -937,7 +968,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func configureEmpty(_ result: SearchPresentation) {
         var assistance: SupplementarySearchStatus?
-        if toolsBar.mode == .contents || similarityPath != nil || (toolsBar.mode != .names && supplementaryProvider?.isEnabled == true) {
+        if toolsBar.mode == .contents || similarityPath != nil || (!browsingApplications && toolsBar.mode != .names && supplementaryProvider?.isEnabled == true) {
             if semanticPending {
                 assistance = .init(title: L10n.text("semantic.searching"), message: L10n.text("semantic.searchingHelp"), actionTitle: "")
             } else if let status = supplementaryProvider?.contentStatus(in: effectiveFolder), !status.canSearch || semanticAttempted {
@@ -993,10 +1024,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         defer {
             if semanticPending && diagnostics.isEmpty { footer.text += L10n.text("semantic.pendingFooter") }
-            else if toolsBar.mode != .names, diagnostics.isEmpty, let status = supplementaryProvider?.contentStatus(in: effectiveFolder), !status.summary.isEmpty {
+            else if !browsingApplications, toolsBar.mode != .names, diagnostics.isEmpty, let status = supplementaryProvider?.contentStatus(in: effectiveFolder), !status.summary.isEmpty {
                 footer.text += " · " + status.summary
             }
-            footer.statusHelp = supplementaryProvider?.contentStatus(in: effectiveFolder).map { $0.message + "\n" + $0.folders.joined(separator: "\n") } ?? ""
+            footer.statusHelp = browsingApplications ? "" : supplementaryProvider?.contentStatus(in: effectiveFolder).map { $0.message + "\n" + $0.folders.joined(separator: "\n") } ?? ""
             if diagnostics.isEmpty, toolsBar.mode != .contents, !result.query.isEmpty, result.sortedCount < result.total {
                 footer.prioritizeRanking(total: result.total, sorted: result.sortedCount)
             }
@@ -1160,7 +1191,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private func allowOnlineAction() -> Bool {
         guard let item = results.selectedItem else { return false }
         // Check the live provider as well as the submitted snapshot during an in-flight refresh.
-        let current = searchSources.first { $0.id == item.source.id }
+        let current = resultSources.first { $0.id == item.source.id }
         guard item.source.isOnline && (snapshot || current?.isOnline == true) else {
             footer.warning = true; footer.actionable = false
             footer.text = L10n.text("source.unavailable", item.source.displayName)
@@ -1284,7 +1315,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook.end(panel) }
 
     private var currentSearch: SavedSearch {
-        SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder, kind: filters.options.kind,
+        SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder, installedApplications: browsingApplications ? true : nil, kind: filters.options.kind,
                     sort: FilterBar.sortName(filters.options.sort), ascending: filters.options.ascending, assetFilter: toolsBar.refinement.media == .all ? nil : toolsBar.refinement.media, finderTag: toolsBar.refinement.tag.isEmpty ? nil : toolsBar.refinement.tag, minWidth: toolsBar.refinement.minWidth, minHeight: toolsBar.refinement.minHeight, captured: toolsBar.refinement.captured, captureMonth: toolsBar.refinement.captureMonth)
     }
     private func scheduleHistory() {
@@ -1376,6 +1407,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         // Legacy saved scopes used an empty query to browse files. Make that intent explicit.
         searchField.text = value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "*" : value.query
         toolsBar.mode = value.mode; toolsBar.folder = value.folder; filters.options = value.options
+        browsingApplications = value.installedApplications == true; browsingFolder = false; recursiveFolder = false
         toolsBar.refinement = AssetRefinement(media: value.assetFilter ?? .all, tag: value.finderTag ?? "", minWidth: value.minWidth, minHeight: value.minHeight, captured: value.captured, captureMonth: value.captureMonth)
         setBrowsing(false); startSearch(); searchField.focus()
     }
@@ -1384,14 +1416,18 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let menu = NSMenu(); menu.delegate = self
         func add(_ title: String, path: String?) {
             let item = NSMenuItem(title: title, action: #selector(selectScope(_:)), keyEquivalent: "")
-            item.target = self; item.representedObject = path; item.state = path == toolsBar.folder ? .on : .off; menu.addItem(item)
+            item.target = self; item.representedObject = path; item.state = !browsingApplications && path == toolsBar.folder ? .on : .off; menu.addItem(item)
         }
         add(L10n.local("全部位置", "All Locations"), path: nil)
+        if browsingApplications {
+            let current = NSMenuItem(title: L10n.installedApps, action: nil, keyEquivalent: "")
+            current.state = .on; menu.addItem(current)
+        }
         for (name, directory) in [(L10n.local("桌面", "Desktop"), FileManager.SearchPathDirectory.desktopDirectory), (L10n.local("文稿", "Documents"), .documentDirectory), (L10n.local("下载", "Downloads"), .downloadsDirectory), (L10n.local("图片", "Pictures"), .picturesDirectory)] {
             if let url = FileManager.default.urls(for: directory, in: .userDomainMask).first { add(name, path: url.path) }
         }
         if let item = results.selectedItem {
-            let path = item.source.store.read { item.source.store.flags[Int(item.id)] & PinfindFlag.dir != 0 ? item.path : URL(fileURLWithPath: item.path).deletingLastPathComponent().path }
+            let path = item.kind != 2 && item.flags & PinfindFlag.dir != 0 ? item.path : item.parentPath
             add(L10n.local("选中结果所在文件夹", "Folder of Selected Result"), path: path)
         }
         menu.addItem(.separator())
@@ -1404,14 +1440,19 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private func showScopeMenu() {
         toolsBar.scope.present(makeScopeMenu())
     }
-    @objc private func selectScope(_ sender: NSMenuItem) { adoptNaturalConditions(); toolsBar.folder = sender.representedObject as? String; startSearch(); searchField.focus() }
+    @objc private func selectScope(_ sender: NSMenuItem) { applyLocation(sender.representedObject as? String) }
+    private func applyLocation(_ folder: String?) {
+        adoptNaturalConditions()
+        browsingApplications = false; browsingFolder = false; recursiveFolder = false
+        toolsBar.folder = folder; startSearch(); searchField.focus()
+    }
     @objc private func chooseScope() {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
         panel.prompt = L10n.local("限定到此文件夹", "Search This Folder")
         guard let window = view.window else { return }
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
-            self.adoptNaturalConditions(); self.toolsBar.folder = url.resolvingSymlinksInPath().path; self.startSearch(); self.searchField.focus()
+            self.applyLocation(url.resolvingSymlinksInPath().path)
         }
     }
     private func previewText() {
@@ -1514,7 +1555,7 @@ extension SearchViewController {
                 first = false
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !cancelled() else { return }
-                    guard ranked.hasSameSources(as: self.searchSources) else {
+                    guard ranked.hasSameSources(as: self.resultSources) else {
                         if final { self.refreshRequested = true; completion?() }
                         return
                     }
@@ -1531,7 +1572,7 @@ extension SearchViewController {
     func continueRefinement() {
         guard let previous = results.result, (previous.refinementPaused || previous.refinementRunning),
               let origin = previous.refinementOrigin else { return }
-        guard previous.refinementFilter == effectiveRefinement, origin.isCurrent(searchSources) else { startSearch(); return }
+        guard previous.refinementFilter == effectiveRefinement, origin.isCurrent(resultSources) else { startSearch(); return }
         let token = generation.next()
         searchInFlight = true
         deliver(origin, token: token, refresh: true, selection: results.selectedRow, completion: { [weak self] in self?.finishSearch(token) }, resume: previous)
@@ -1673,7 +1714,7 @@ extension SearchViewController {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .OK, let url = panel.url else { return }
             let path = url.resolvingSymlinksInPath().path
-            self.projects.add(path); self.toolsBar.folder = path; self.startSearch(); self.searchField.focus()
+            self.projects.add(path); self.applyLocation(path)
         }
     }
     @objc private func removeProject() {
@@ -1688,6 +1729,7 @@ extension SearchViewController {
         let typeNames: [String: UInt8] = ["kind:folder": 1, "kind:app": 2, "kind:doc": 3, "ext:pdf": 3, "kind:image": 4, "kind:video": 5, "kind:audio": 6]
         filters.interpretedKind = (naturalPlan?.conditions ?? adoptedConditions).compactMap { typeNames[$0.token] }.first
         var conditions = [ActiveSearchCondition]()
+        if browsingApplications { conditions.append(.init(id: "installed", title: L10n.installedApps)) }
         if let folder = effectiveFolder { conditions.append(.init(id: "folder", title: URL(fileURLWithPath: folder).lastPathComponent)) }
         if let kind = filters.options.kind, Int(kind) < FilterBar.names.count { conditions.append(.init(id: "kind", title: L10n.text("filter." + FilterBar.names[Int(kind)]))) }
         let refinement = effectiveRefinement
@@ -1727,6 +1769,7 @@ extension SearchViewController {
     func removeSearchCondition(_ id: String) {
         adoptNaturalConditions()
         switch id {
+        case "installed": browsingApplications = false
         case "folder": toolsBar.folder = nil; browsingFolder = false
         case "kind": filters.options.kind = nil
         case "media": toolsBar.refinement.media = .all
@@ -1768,6 +1811,13 @@ extension SearchViewController {
         SearchNavigationState(search: currentSearch, browsing: browsingFolder, recursive: recursiveFolder,
                               selection: results.selectedRow, scroll: results.scrollOrigin, refinement: toolsBar.refinement)
     }
+    private func enterApplications() {
+        backStack.append(navigationState); backStack = Array(backStack.suffix(30)); forwardStack = []
+        if !snapshot { applicationCatalog.refreshIfNeeded() }
+        browsingFolder = false; recursiveFolder = false; browsingApplications = true
+        toolsBar.mode = .combined; toolsBar.folder = nil; toolsBar.refinement = AssetRefinement(); filters.options.kind = 2
+        searchField.indexing = false; searchField.text = "*"; startSearch(); searchField.focus(selectAll: true)
+    }
     func enterFolder(_ path: String) {
         backStack.append(navigationState); backStack = Array(backStack.suffix(30)); forwardStack = []
         browsingFolder = true; recursiveFolder = false
@@ -1796,6 +1846,7 @@ extension SearchViewController {
     }
     private func restoreNavigation(_ state: SearchNavigationState) {
         browsingFolder = state.browsing; recursiveFolder = state.recursive
+        browsingApplications = state.search.installedApplications == true
         toolsBar.mode = state.search.mode; toolsBar.folder = state.search.folder; toolsBar.refinement = state.refinement
         filters.options = state.search.options; searchField.text = state.search.query
         restoreViewport = state; startSearch(); searchField.focus()
@@ -1825,7 +1876,7 @@ extension SearchViewController {
         searchInFlight = false; semanticPending = false
         if selectedQuickResult != nil || results.selectedItem != nil { guide?.send(.useResult) }
         let appearing = actionPalette.isHidden
-        actionPalette.show(makeActions(), title: (filters.aiSelected ? conversations.selected?.title : nil) ?? selectedQuickResult?.title ?? results.selectedItem?.name ?? L10n.text("workspace.actionsTitle"))
+        actionPalette.show(makeActions(), title: (filters.aiSelected ? conversations.selected?.title : nil) ?? selectedQuickResult?.title ?? results.selectedItem?.displayName ?? L10n.text("workspace.actionsTitle"))
         view.needsLayout = true
         if appearing { Theme.Motion.reveal(actionPalette) }
     }

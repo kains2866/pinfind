@@ -2,6 +2,7 @@ import AppKit
 
 extension L10n {
     static func local(_ zh: String, _ en: String) -> String { chinese ? zh : en }
+    static var installedApps: String { local("已安装的应用", "Installed Apps") }
 }
 
 /// Rotate an owned glyph layer, never AppKit's backing layer: AppKit repositions
@@ -145,6 +146,7 @@ final class SearchToolsBar: FlippedView {
     var mode: SearchMode = .combined { didSet { localize() } }
     var folder: String? { didSet { localize() } }
     var contextFolder: String? { didSet { if oldValue != contextFolder { localize() } } }
+    var installedApplications = false { didSet { if oldValue != installedApplications { localize() } } }
     var refinement = AssetRefinement() { didSet { localize() } }
     var gridMode = false { didSet {
         guard gridMode != oldValue else { return }
@@ -165,7 +167,7 @@ final class SearchToolsBar: FlippedView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func refreshColors() {
         match.active = mode != .combined
-        scope.active = contextFolder != nil || folder != nil; refine.active = refinement.active
+        scope.active = installedApplications || contextFolder != nil || folder != nil; refine.active = refinement.active
         list.active = !gridMode; grid.active = gridMode
         list.state = gridMode ? .off : .on; grid.state = gridMode ? .on : .off
         ([match, scope, refine, list, grid, more]).forEach { $0.refreshColors(); $0.needsLayout = true }
@@ -175,8 +177,9 @@ final class SearchToolsBar: FlippedView {
         let key = mode == .combined ? "combined" : mode == .names ? "names" : "contents"
         match.title = L10n.text("tools.method", L10n.text("tools." + key))
         match.toolTip = match.title + "\n" + L10n.text("tools." + key + "Help")
-        scope.title = (contextFolder ?? folder).map { URL(fileURLWithPath: $0).lastPathComponent } ?? L10n.text("project.all")
-        scope.toolTip = L10n.text("filter.location") + "\n" + (contextFolder ?? folder ?? L10n.text("tools.locationHelp"))
+        let location = contextFolder ?? folder
+        scope.title = location.map { URL(fileURLWithPath: $0).lastPathComponent } ?? (installedApplications ? L10n.installedApps : L10n.text("project.all"))
+        scope.toolTip = L10n.text("filter.location") + "\n" + (location ?? (installedApplications ? L10n.installedApps : L10n.text("tools.locationHelp")))
         let count = (refinement.media == .all ? 0 : 1) + (refinement.tag.isEmpty ? 0 : 1) + (refinement.minWidth == nil ? 0 : 1) + (refinement.minHeight == nil ? 0 : 1) + (refinement.hasCaptureFilter ? 1 : 0)
         refine.title = count == 0 ? L10n.text("tools.filters") : L10n.text("tools.filterCount", String(count))
         var conditions: [String] = []

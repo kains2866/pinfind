@@ -8,10 +8,12 @@ struct ResultItem {
     let source: SearchSource
     let name: String, parentPath: String, path: String
     let size: UInt64, modified: Date, flags: UInt8, kind: UInt8
+    var applicationTitle: String?
+    var displayName: String { applicationTitle ?? name }
     func sameDisplay(as other: ResultItem) -> Bool {
         guard id == other.id, source.id == other.source.id, source.store === other.source.store,
               source.isOnline == other.source.isOnline, source.displayName == other.source.displayName,
-              name == other.name, parentPath == other.parentPath, path == other.path,
+              name == other.name, applicationTitle == other.applicationTitle, parentPath == other.parentPath, path == other.path,
               size == other.size, modified == other.modified, flags == other.flags, kind == other.kind else { return false }
         if let detail, let rhs = other.detail { return detail.samePresentation(as: rhs) }
         return detail == nil && other.detail == nil
@@ -105,13 +107,13 @@ final class ResultCell: NSTableCellView {
         displayedItem = item; displayedQuery = query.raw
         favoriteButton.isFavorite = isFavorite
         favoriteButton.onPress = onToggleFavorite; favoriteButton.isEnabled = onToggleFavorite != nil
-        favoriteButton.toolTip = favoriteButton.title + " · " + item.name
+        favoriteButton.toolTip = favoriteButton.title + " · " + item.displayName
         configuration += 1
         let token = configuration
         displayingThumbnail = false
         updateThumbnailStyle()
-        let name = NSMutableAttributedString(string: item.name, attributes: [.font: nameLabel.font!, .foregroundColor: item.source.isOnline ? NSColor.labelColor : Theme.Ink.glassDetail])
-        for range in item.source.isOnline ? Presentation.highlightRanges(name: item.name, query: query) : [] {
+        let name = NSMutableAttributedString(string: item.displayName, attributes: [.font: nameLabel.font!, .foregroundColor: item.source.isOnline ? NSColor.labelColor : Theme.Ink.glassDetail])
+        for range in item.source.isOnline ? Presentation.highlightRanges(name: item.displayName, query: query) : [] {
             name.addAttributes([.foregroundColor: Theme.accentText(self), .font: NSFont.systemFont(ofSize: 14, weight: .semibold)], range: range)
         }
         nameLabel.attributedStringValue = name
@@ -425,6 +427,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         actionsSuspended ? nil : super.hitTest(point)
     }
     var currentSource: ((String) -> SearchSource?)?
+    var applicationTitle: ((String) -> String?)?
     var isFavorite: ((ResultItem) -> Bool)?
     var onToggleFavorite: ((ResultItem) -> Void)?
     var onPointerSelection: (() -> Void)?
@@ -691,9 +694,11 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let store = hit.source.store, id = hit.id
         return store.read {
             guard Int(id) < store.count, store.isLive(id) else { return nil }
-            let name = store.name(id), parent = store.parentPath(id)
-            return ResultItem(detail: result.detail(at: row), id: id, source: source, name: name, parentPath: parent, path: parent == "/" ? "/" + name : parent + "/" + name,
-                              size: store.size(id), modified: store.modified(id), flags: store.flags[Int(id)], kind: store.kind[Int(id)])
+            let name = store.name(id), parent = store.parentPath(id), kind = store.kind[Int(id)]
+            let path = parent == "/" ? "/" + name : parent + "/" + name
+            return ResultItem(detail: result.detail(at: row), id: id, source: source, name: name, parentPath: parent, path: path,
+                              size: store.size(id), modified: store.modified(id), flags: store.flags[Int(id)], kind: kind,
+                              applicationTitle: kind == 2 ? applicationTitle?(path) : nil)
         }
     }
     var selectedItem: ResultItem? { actionsSuspended ? nil : item(at: selectedRow) }

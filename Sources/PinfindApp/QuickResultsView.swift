@@ -11,7 +11,7 @@ enum QuickResult: Equatable {
     }
     var title: String {
         switch self {
-        case .application(let app): return app.name
+        case .application(let app): return app.title
         case .shortcut(let shortcut, _): return shortcut.name
         case .calculation(let calculation): return calculation.errorKey.map { L10n.text($0) } ?? calculation.output
         }
