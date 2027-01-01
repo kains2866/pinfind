@@ -116,6 +116,42 @@ final class SearchTransitionTests: XCTestCase {
         XCTAssertEqual(c.results.selectedItem?.name, "new-a.txt")
     }
 
+    func testSavedFolderDepthRoundTripsWithoutExpandingTheScope() throws {
+        let c = try panel()
+        let root = try disk(c, ["work/report.txt", "work/old/report-copy.txt", "other/report3.txt"])
+        c.enterFolder(root.appendingPathComponent("work").path); type("report", in: c)
+        XCTAssertEqual(c.results.result?.count, 1)
+        try key(2, "d", [.command, .shift], in: c)
+        c.contextBar.depth.performClick(nil); settle(c)
+        XCTAssertEqual(c.results.result?.count, 2)
+        try key(2, "d", [.command, .shift], in: c)
+        for (label, count) in [("workspace.direct", 1), ("workspace.recursive", 2)] {
+            c.makeScopeMenu().performActionForItem(at: 0); settle(c)
+            XCTAssertEqual(c.results.result?.count, 3)
+            let menu = c.makeSearchLibraryMenu()
+            let row = try XCTUnwrap(menu.items.firstIndex { item in
+                (item.representedObject as? SavedSearch)?.query == "report" && item.title.contains(L10n.text(label))
+            })
+            menu.performActionForItem(at: row); settle(c)
+            XCTAssertEqual(c.results.result?.count, count)
+            XCTAssertFalse(c.contextBar.depth.isHidden)
+            XCTAssertEqual(c.contextBar.depth.title, L10n.text(label))
+        }
+    }
+
+    func testLocationMenuChecksTheParsedFolderAndAllowsClearingIt() throws {
+        let c = try panel()
+        type("下载文件夹里最近7天修改的PDF", in: c)
+        let path = try XCTUnwrap(c.toolsBar.contextFolder)
+        let menu = c.makeScopeMenu()
+        XCTAssertEqual(menu.items.filter { $0.state == .on }.compactMap { $0.representedObject as? String }, [path])
+        XCTAssertEqual(menu.items.first?.state, .off)
+        menu.performActionForItem(at: 0); settle(c)
+        XCTAssertEqual(c.makeScopeMenu().items.first?.state, .on)
+        XCTAssertNil(c.toolsBar.folder); XCTAssertNil(c.toolsBar.contextFolder)
+        XCTAssertTrue(c.searchField.text.contains("ext:pdf"))
+    }
+
     func testSwitchingViewsRevealsSelectionInNewAndCachedLayouts() throws {
         let c = try panel()
         _ = try disk(c, (0..<80).map { "Example\($0).txt" })

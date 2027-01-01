@@ -612,7 +612,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             _ = conversationOpenGeneration.next(); openingConversation = nil
         }
         naturalPlan = filters.aiSelected || similarityPath != nil || searchField.editor.hasMarkedText() ? nil : NaturalSearch.parse(searchField.text, projects: projects.folders)
-        if filters.options.kind != 2 || toolsBar.folder != nil || toolsBar.mode == .contents || filters.aiSelected { browsingApplications = false }
+        if filters.options.kind != 2 || effectiveFolder != nil || toolsBar.mode == .contents || filters.aiSelected { browsingApplications = false }
         updateContextBar()
         _ = assetGeneration.next()
         if !snapshot && !preserveSelection && !filters.aiSelected { scheduleHistory() }
@@ -1330,7 +1330,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook.end(panel) }
 
     private var currentSearch: SavedSearch {
-        SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder, installedApplications: browsingApplications ? true : nil, kind: filters.options.kind,
+        SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder,
+                    includeSubfolders: browsingFolder ? recursiveFolder : nil, installedApplications: browsingApplications ? true : nil, kind: filters.options.kind,
                     sort: FilterBar.sortName(filters.options.sort), ascending: filters.options.ascending, assetFilter: toolsBar.refinement.media == .all ? nil : toolsBar.refinement.media, finderTag: toolsBar.refinement.tag.isEmpty ? nil : toolsBar.refinement.tag, minWidth: toolsBar.refinement.minWidth, minHeight: toolsBar.refinement.minHeight, captured: toolsBar.refinement.captured, captureMonth: toolsBar.refinement.captureMonth)
     }
     private func scheduleHistory() {
@@ -1418,20 +1419,29 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         else if NSWorkspace.shared.open(url) { hidePanel?() }
     }
     @objc private func restoreSearch(_ sender: NSMenuItem) {
-        guard let value = sender.representedObject as? SavedSearch else { return }
+        guard var value = sender.representedObject as? SavedSearch else { return }
         // Legacy saved scopes used an empty query to browse files. Make that intent explicit.
-        searchField.text = value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "*" : value.query
+        if value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { value.query = "*" }
+        setBrowsing(false); applySearch(value); startSearch(); searchField.focus()
+    }
+    private func applySearch(_ value: SavedSearch) {
+        clearSimilarityMode(); adoptedConditions = []; adoptedNaturalWarning = nil
+        searchField.text = value.query
         toolsBar.mode = value.mode; toolsBar.folder = value.folder; filters.options = value.options
-        browsingApplications = value.installedApplications == true; browsingFolder = false; recursiveFolder = false
+        browsingApplications = value.installedApplications == true
+        browsingFolder = value.folder != nil && value.includeSubfolders != nil
+        recursiveFolder = browsingFolder && value.includeSubfolders == true
         toolsBar.refinement = AssetRefinement(media: value.assetFilter ?? .all, tag: value.finderTag ?? "", minWidth: value.minWidth, minHeight: value.minHeight, captured: value.captured, captureMonth: value.captureMonth)
-        setBrowsing(false); startSearch(); searchField.focus()
     }
     @objc private func clearSearchHistory() { historyWork?.cancel(); library.clearHistory() }
     func makeScopeMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self
+        let location = effectiveFolder
         func add(_ title: String, path: String?) {
             let item = NSMenuItem(title: title, action: #selector(selectScope(_:)), keyEquivalent: "")
-            item.target = self; item.representedObject = path; item.state = !browsingApplications && path == toolsBar.folder ? .on : .off; menu.addItem(item)
+            item.target = self; item.representedObject = path
+            if !browsingApplications, path == location, !menu.items.contains(where: { $0.state == .on }) { item.state = .on }
+            menu.addItem(item)
         }
         add(L10n.local("全部位置", "All Locations"), path: nil)
         if browsingApplications {
@@ -1714,7 +1724,7 @@ extension SearchViewController {
         let all = NSMenuItem(title: L10n.text("project.all"), action: #selector(selectScope(_:)), keyEquivalent: ""); all.target = self; menu.addItem(all)
         for project in projects.folders {
             let item = NSMenuItem(title: project.name, action: #selector(selectScope(_:)), keyEquivalent: "")
-            item.target = self; item.representedObject = project.path; item.toolTip = project.path; item.state = toolsBar.folder == project.path ? .on : .off; menu.addItem(item)
+            item.target = self; item.representedObject = project.path; item.toolTip = project.path; item.state = effectiveFolder == project.path ? .on : .off; menu.addItem(item)
         }
         menu.addItem(.separator())
         let add = NSMenuItem(title: L10n.text("project.add"), action: #selector(addProject), keyEquivalent: ""); add.target = self; menu.addItem(add)
@@ -1823,9 +1833,8 @@ extension SearchViewController {
         clearSimilarityMode(); searchField.text = ""; startSearch(); searchField.focus()
     }
     private var navigationState: SearchNavigationState {
-        SearchNavigationState(search: currentSearch, browsing: browsingFolder, recursive: recursiveFolder,
-                              selection: results.selectedItem.map(SearchNavigationState.Selection.init), quickKey: selectedQuickResult?.targetKey,
-                              scroll: results.scrollOrigin, refinement: toolsBar.refinement)
+        SearchNavigationState(search: currentSearch, selection: results.selectedItem.map(SearchNavigationState.Selection.init),
+                              quickKey: selectedQuickResult?.targetKey, scroll: results.scrollOrigin)
     }
     private func enterApplications() {
         backStack.append(navigationState); backStack = Array(backStack.suffix(30)); forwardStack = []
@@ -1861,11 +1870,7 @@ extension SearchViewController {
         enterFolder((folder as NSString).deletingLastPathComponent)
     }
     private func restoreNavigation(_ state: SearchNavigationState) {
-        browsingFolder = state.browsing; recursiveFolder = state.recursive
-        browsingApplications = state.search.installedApplications == true
-        toolsBar.mode = state.search.mode; toolsBar.folder = state.search.folder; toolsBar.refinement = state.refinement
-        filters.options = state.search.options; searchField.text = state.search.query
-        startSearch(restoring: state); searchField.focus()
+        applySearch(state.search); startSearch(restoring: state); searchField.focus()
     }
     @objc private func editDimensions() {
         guard let window = view.window else { return }

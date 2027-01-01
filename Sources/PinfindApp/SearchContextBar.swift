@@ -132,10 +132,7 @@ struct SearchNavigationState {
         }
     }
     var search: SavedSearch
-    var browsing: Bool
-    var recursive: Bool
     var selection: Selection?
     var quickKey: String?
     var scroll: NSPoint
-    var refinement: AssetRefinement
 }
