@@ -93,6 +93,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private var quickQuery = ""
+    private var lostQuickSelection = false
+    private var launchingApplications = Set<String>()
+    private var launchContext = 0
     private var quickApplicationPaths: Set<String> { Set(quickResults.items.compactMap(\.applicationPath)) }
     private var calculationOnly = false
     private var selectedQuickResult: QuickResult? {
@@ -136,7 +139,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private(set) var browsingResults = false
     var previewWithSpace: Bool { preferences.object(forKey: "previewWithSpace") as? Bool ?? true }
     private func setBrowsing(_ browsing: Bool) {
-        if browsing { restoreViewport = nil }
+        if browsing { restoreViewport = nil; lostQuickSelection = false }
         browsingResults = browsing
         footer.spacePreview = browsing && previewWithSpace
     }
@@ -538,6 +541,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         _ = previewGeneration.next()
     }
     func panelWillHide() {
+        launchContext &+= 1
         liveSearchActive = false
         cancelPendingPreviews()
         // Hidden windows need no in-flight model/content query. Preserve the last
@@ -613,6 +617,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if let path = similarityPath, searchField.text != L10n.text("semantic.reference", URL(fileURLWithPath:path).lastPathComponent) { clearSimilarityMode() }
         if !actionPalette.isHidden { closeActions(refresh: false) }
         if !preserveSelection {
+            launchContext &+= 1; lostQuickSelection = false
             results.suspendFileActions()
             _ = previewGeneration.next()
             _ = conversationOpenGeneration.next(); openingConversation = nil
@@ -849,9 +854,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let selection: Int?
         if let state = restoreViewport {
             selection = state.quickKey.flatMap { key in items.firstIndex { $0.targetKey == key } }
+            lostQuickSelection = state.quickKey != nil && selection == nil
         } else if preserveSelection && sameQuery {
-            selection = previous.flatMap { target in items.firstIndex { $0.targetKey == target.targetKey } }
-                ?? (!browsingResults && results.selectedItem == nil && !items.isEmpty ? 0 : nil)
+            if let previous {
+                selection = items.firstIndex { $0.targetKey == previous.targetKey }
+                if selection == nil {
+                    lostQuickSelection = true
+                    closeActions(refresh: false)
+                }
+            } else {
+                selection = !lostQuickSelection && !browsingResults && results.selectedItem == nil && !items.isEmpty ? 0 : nil
+            }
         } else { selection = items.isEmpty ? nil : 0 }
         quickQuery = text; quickResults.show(items, selection: selection)
         if !items.isEmpty { reportGuideResults() }
@@ -885,6 +898,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private func selectQuickResult(_ index: Int?) {
+        if index != nil { lostQuickSelection = false }
         quickResults.selectedIndex = index
         if index != nil { results.deselect(); quickLook.close() }
         updateQuickFooter()
@@ -902,9 +916,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 library.record(currentSearch); hidePanel?()
             } else { footer.warning = true; footer.text = L10n.text("workspace.actionFailed", shortcut.name) }
         case .application(let app):
-            let search = currentSearch
+            guard launchingApplications.insert(app.path).inserted else { return }
+            let search = currentSearch, context = launchContext
             launchApplication(URL(fileURLWithPath: app.path)) { [weak self] success in
                 guard let self else { return }
+                self.launchingApplications.remove(app.path)
+                guard context == self.launchContext, self.selectedQuickResult == .application(app) else { return }
                 if success { self.guide?.send(.useResult); self.usage.record(query: search.query, target: "app:" + app.path); self.library.record(search); self.hidePanel?() }
                 else { self.footer.warning = true; self.footer.text = L10n.text("quick.failed") }
             }
@@ -1036,9 +1053,19 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 results.deselect(); selectionAnchor = nil
             }
         }
-        if selectedQuickResult != nil { results.deselect() }
+        // A literal bundle name can still match the suffix of another disk result.
+        // Keep that result available for explicit selection, without arming Return.
+        if selectedQuickResult != nil || lostQuickSelection || (!browsingResults && isPartialBundleMatch) {
+            results.deselect(); selectionAnchor = nil
+        }
         synchronizeQuickVisibility(); updateQuickFooter()
         reportGuideResults(result)
+    }
+    private var isPartialBundleMatch: Bool {
+        guard let item = results.selectedItem, item.kind == 2 else { return false }
+        let query = LauncherApplication.normalize(searchField.text)
+        return query.count > 4 && query.hasSuffix(".app") && !query.contains(where: { "*?/|:\"".contains($0) })
+            && LauncherApplication.normalize(item.name) != query
     }
     private func updateFooter(_ result: SearchPresentation) {
         if let warning = naturalWarning { footer.warning = true; footer.text = warning; return }
@@ -1957,9 +1984,10 @@ extension SearchViewController {
         case .calculation: add("copyAnswer", "quick.copy", "doc.on.doc") { [weak self] in self?.activateQuickResult() }
         case nil: break
         }
-        if let url {
-            do {
-                add("open", "ctx.open", "arrow.up.forward.app") { [weak self] in self?.openSelected() }
+        if let url, let target = selectedQuickResult {
+            add("open", "ctx.open", "arrow.up.forward.app") { [weak self] in
+                guard let self, self.selectedQuickResult == target else { return }
+                self.activateQuickResult()
             }
             add("alias", "workspace.aliasSelected", "textformat") { [weak self] in self?.editShortcut(SearchShortcut(name: name, destination: url.isFileURL ? url.path : url.absoluteString)) }
             add("copyPath", "ctx.copyPath", "link") { [weak self] in

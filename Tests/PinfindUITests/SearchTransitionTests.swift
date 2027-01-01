@@ -166,6 +166,23 @@ final class SearchTransitionTests: XCTestCase {
         XCTAssertEqual(c.results.selectedItem?.name, "A-folder")
     }
 
+    func testExplicitBundleQueryDoesNotAutomaticallyOpenASuffixMatch() throws {
+        let c = try panel()
+        _ = try disk(c, ["Firefox.app/Contents/Info.plist"])
+        type("X.APP", in: c)
+        XCTAssertEqual(c.results.item(at: 0)?.name, "Firefox.app")
+        XCTAssertNil(c.results.selectedItem)
+        try key(36, "\r", in: c)
+        c.startSearch(preserveSelection: true); settle(c)
+        XCTAssertNil(c.results.selectedItem)
+        try key(125, "\u{f701}", in: c)
+        XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        c.startSearch(preserveSelection: true); settle(c)
+        XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        type("*.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        type("Firefox.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+    }
+
     func testNewQuerySupersedesPendingBackNavigation() throws {
         let c = try panel()
         _ = try disk(c, ["B-folder/a.txt", "C-folder/b.txt", "new-a.txt", "new-b.txt"])

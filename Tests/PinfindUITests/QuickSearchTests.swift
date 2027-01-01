@@ -298,6 +298,42 @@ final class QuickSearchTests: XCTestCase {
         c.handleKey(key(36, "\r")); XCTAssertFalse(hidden); XCTAssertTrue(c.footer.warning)
         XCTAssertEqual(c.footer.text, L10n.text("quick.failed"))
     }
+    func testLaunchIsSingleFlightAndOldCallbacksCannotChangeANewSearch() throws {
+        let c = controller()
+        var requests = [(Bool) -> Void](), hides = 0
+        c.launchApplication = { _, done in requests.append(done) }
+        c.hidePanel = { hides += 1 }
+        c.searchField.text = "Safari"; c.startSearch()
+        for _ in 0..<2 { XCTAssertTrue(c.handleKey(key(36, "\r"))) }
+        XCTAssertEqual(requests.count, 1)
+        c.searchField.text = "report"; c.startSearch()
+        try XCTUnwrap(requests.first)(true)
+        XCTAssertEqual(hides, 0)
+        c.searchField.text = "Safari"; c.startSearch()
+        XCTAssertTrue(c.handleKey(key(36, "\r")))
+        c.panelWillHide(); c.panelWillShow()
+        try XCTUnwrap(requests.last)(false)
+        XCTAssertFalse(c.footer.warning)
+        XCTAssertTrue(c.handleKey(key(36, "\r")))
+        try XCTUnwrap(requests.last)(true)
+        XCTAssertEqual(hides, 1)
+    }
+    func testCatalogRemovalInvalidatesPaletteAndDoesNotArmAnotherLauncher() throws {
+        let c = controller()
+        let preview = LauncherApplication(path: "/Applications/Safari Preview.app", name: "Safari Preview", bundleID: "test.preview")
+        c.applicationCatalog.replace([safari, preview])
+        c.searchField.text = "Safari"; c.startSearch()
+        c.launchApplication = { _, _ in XCTFail("A stale action must not launch the replacement") }
+        XCTAssertTrue(c.handleKey(key(40, "k", .command)))
+        let open = try XCTUnwrap(c.actionPalette.actions.first { $0.id == "open" })
+        c.applicationCatalog.replace([preview])
+        XCTAssertTrue(c.actionPalette.isHidden); XCTAssertNil(c.quickResults.selectedIndex)
+        c.startSearch(preserveSelection: true)
+        XCTAssertTrue(c.handleKey(key(36, "\r")))
+        XCTAssertTrue(c.handleKey(key(126, "\u{f700}")))
+        XCTAssertEqual(c.quickResults.selectedIndex, 0)
+        open.run()
+    }
     func testQuickAnswersRespectContentScopeAndCategory() {
         let c = controller(); c.searchField.text = "128*3"
         c.toolsBar.mode = .contents; c.startSearch(); XCTAssertTrue(c.quickResults.items.isEmpty)
