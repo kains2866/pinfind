@@ -135,6 +135,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private(set) var browsingResults = false
     var previewWithSpace: Bool { preferences.object(forKey: "previewWithSpace") as? Bool ?? true }
     private func setBrowsing(_ browsing: Bool) {
+        if browsing { restoreViewport = nil }
         browsingResults = browsing
         footer.spacePreview = browsing && previewWithSpace
     }
@@ -596,8 +597,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             indexing.updateCount(count); footer.text = L10n.text("footer.indexing", Presentation.countText(count))
         }
     }
-    func startSearch(preserveSelection: Bool = false) {
-        if !preserveSelection { hiddenScrollOrigin = nil }
+    func startSearch(preserveSelection: Bool = false, restoring state: SearchNavigationState? = nil) {
+        if !preserveSelection { hiddenScrollOrigin = nil; restoreViewport = state }
         liveSearchActive = view.window?.isVisible == true && !filters.aiSelected && !inputIsEmpty
         aiTopics?.cancelSearch()
         if !preserveSelection && searchField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { guide?.resultsChanged(available: false, previewable: false) }
@@ -646,6 +647,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private func finishSearch(_ token: Int) {
         guard generation.current(token) else { return }
         searchInFlight = false; semanticPending = false; pendingNewSearch = nil
+        restoreViewport = nil
         if let result = results.result { configureEmpty(result); updateQuickFooter() }
         if refreshRequested { refreshSearch() }
     }
@@ -834,8 +836,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         let sameQuery = quickQuery == text
         let selection: Int?
-        if preserveSelection && sameQuery {
-            selection = previous.flatMap { items.firstIndex(of: $0) } ?? (!browsingResults && !items.isEmpty ? 0 : nil)
+        if let state = restoreViewport {
+            selection = state.quickKey.flatMap { key in items.firstIndex { $0.targetKey == key } }
+        } else if preserveSelection && sameQuery {
+            selection = previous.flatMap { target in items.firstIndex { $0.targetKey == target.targetKey } }
+                ?? (!browsingResults && results.selectedItem == nil && !items.isEmpty ? 0 : nil)
         } else { selection = items.isEmpty ? nil : 0 }
         quickQuery = text; quickResults.show(items, selection: selection)
         if !items.isEmpty { reportGuideResults() }
@@ -951,7 +956,6 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         results.show(result, selection: selection, resetScroll: resetScroll)
         resultDidChange(result)
         if let point = hiddenScrollOrigin { results.restoreScroll(point); hiddenScrollOrigin = nil }
-        if let state = restoreViewport { results.select(state.selection); results.restoreScroll(state.scroll); restoreViewport = nil }
     }
     private func editingQuery(store: IndexStore?) -> Query {
         Query.parse(similarityPath != nil ? "*" : (naturalPlan?.query ?? searchField.text), store: store, editingRange: naturalPlan != nil || searchField.input.currentEditor() == nil ? nil : searchField.editor.selectedRange(), isComposing: searchField.editor.hasMarkedText(), pathExists: { [self] path in
@@ -1010,6 +1014,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         setState(result.total == 0 ? .empty : nil)
         updateFooter(result)
         refreshProgress()
+        if let state = restoreViewport {
+            results.restoreScroll(state.scroll)
+            if let target = state.selection,
+               let row = result.index(sourceID: target.sourceID, store: target.store, id: target.id, path: target.path),
+               results.item(at: row)?.path == target.path {
+                results.select(row); restoreViewport = nil
+            } else {
+                // The original file may only appear in the later content results.
+                results.deselect(); selectionAnchor = nil
+            }
+        }
         if selectedQuickResult != nil { results.deselect() }
         synchronizeQuickVisibility(); updateQuickFooter()
         reportGuideResults(result)
@@ -1809,7 +1824,8 @@ extension SearchViewController {
     }
     private var navigationState: SearchNavigationState {
         SearchNavigationState(search: currentSearch, browsing: browsingFolder, recursive: recursiveFolder,
-                              selection: results.selectedRow, scroll: results.scrollOrigin, refinement: toolsBar.refinement)
+                              selection: results.selectedItem.map(SearchNavigationState.Selection.init), quickKey: selectedQuickResult?.targetKey,
+                              scroll: results.scrollOrigin, refinement: toolsBar.refinement)
     }
     private func enterApplications() {
         backStack.append(navigationState); backStack = Array(backStack.suffix(30)); forwardStack = []
@@ -1849,7 +1865,7 @@ extension SearchViewController {
         browsingApplications = state.search.installedApplications == true
         toolsBar.mode = state.search.mode; toolsBar.folder = state.search.folder; toolsBar.refinement = state.refinement
         filters.options = state.search.options; searchField.text = state.search.query
-        restoreViewport = state; startSearch(); searchField.focus()
+        startSearch(restoring: state); searchField.focus()
     }
     @objc private func editDimensions() {
         guard let window = view.window else { return }

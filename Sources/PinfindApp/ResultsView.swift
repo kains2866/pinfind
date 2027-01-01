@@ -366,15 +366,14 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         scroll.isHidden = gridMode; grid.isHidden = !gridMode
         if gridMode {
             if gridNeedsReload { reloadGrid() }
-            else { grid.refreshVisibleItems(); grid.select(selectedRow, reveal: false) }
+            else { grid.refreshVisibleItems() }
         } else {
             grid.suspendPreviews()
-            let selectionChanged = table.selectedRow != selectedRow
             if tableNeedsReload { reloadTable() }
             syncTableSelection()
-            if selectionChanged && selectedRow >= 0 { table.scrollRowToVisible(selectedRow) }
         }
         finishInteraction(); needsLayout = true
+        if selectedRow >= 0 { select(selectedRow) }
     } }
     private var gridNeedsReload = true
     private var tableNeedsReload = false
@@ -853,7 +852,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     private func rememberSelection() {
         if let item = selectedItem { selectionIdentity = (item.source.id, item.source.store, item.id, item.path) }
-        else if result?.count == 0 { selectionIdentity = nil }
+        else if selectedRow < 0 || result?.count == 0 { selectionIdentity = nil }
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !refreshing, !gridMode else { return }

@@ -1,4 +1,5 @@
 import AppKit
+import PinfindCore
 
 struct ActiveSearchCondition: Equatable {
     var id: String
@@ -121,10 +122,20 @@ final class SearchContextBar: FlippedView, NSMenuDelegate {
 }
 
 struct SearchNavigationState {
+    struct Selection {
+        let sourceID: String, id: UInt32, path: String
+        // Back/forward history must not keep retired disk indexes alive.
+        weak var store: IndexStore?
+
+        init(_ item: ResultItem) {
+            sourceID = item.source.id; id = item.id; path = item.path; store = item.source.store
+        }
+    }
     var search: SavedSearch
     var browsing: Bool
     var recursive: Bool
-    var selection: Int
+    var selection: Selection?
+    var quickKey: String?
     var scroll: NSPoint
     var refinement: AssetRefinement
 }
