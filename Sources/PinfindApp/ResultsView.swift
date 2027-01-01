@@ -434,6 +434,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     var currentSource: ((String) -> SearchSource?)?
     var applicationTitle: ((String) -> String?)?
+    var allowsDefaultSelection: ((ResultItem) -> Bool)?
     var isFavorite: ((ResultItem) -> Bool)?
     var onToggleFavorite: ((ResultItem) -> Void)?
     var onPointerSelection: (() -> Void)?
@@ -550,7 +551,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         refreshing = true
         self.result = result; reloadTable()
         awaitingFirstMatch = result.count == 0 && selection >= 0
-        if selection < 0 { deselect() } else { select(selection) }
+        if selection < 0 || (selection == 0 && !canSelectFirstMatch) { deselect() } else { select(selection) }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
         scroll.reflectScrolledClipView(scroll.contentView)
         updateSelection(animated: false); refreshing = false
@@ -578,6 +579,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         guard range.location != NSNotFound, range.length > 0 else { return }
         table.reloadData(forRowIndexes: IndexSet(integersIn: range.location..<NSMaxRange(range)), columnIndexes: IndexSet(integer: 0))
     }
+    private var canSelectFirstMatch: Bool {
+        guard let allowsDefaultSelection, let first = item(at: 0) else { return true }
+        return allowsDefaultSelection(first)
+    }
     func refresh(_ result: SearchPresentation) {
         // Coalesce before comparing potentially millions of rows during a gesture.
         guard !scrolling, !dragging, !menuTracking else { pendingRefresh = result; return }
@@ -589,17 +594,17 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         pendingRefresh = nil; pendingClear = false
         let origin = scroll.contentView.bounds.origin
         var row = selectedRow
+        refreshing = true; self.result = result
         if action == .reloadPreservingViewport {
             // Only the first match of a new search gets a default selection. A
             // removed target stays unselected, even across an interim empty list.
             if let identity = selectionIdentity {
                 row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? -1
             } else if previous?.query.raw != result.query.raw || awaitingFirstMatch {
-                row = 0
+                row = canSelectFirstMatch ? 0 : -1
             }
             awaitingFirstMatch = row >= 0 && result.count == 0
         }
-        refreshing = true; self.result = result
         if gridMode {
             if action != .replaceResult { tableNeedsReload = true }
             if action == .reloadPreservingViewport { setSelection(row, reveal: false) }

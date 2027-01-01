@@ -355,7 +355,7 @@ final class QuickSearchTests: XCTestCase {
         XCTAssertTrue(c.actionPalette.isHidden); XCTAssertNil(c.quickResults.selectedIndex)
         c.startSearch(preserveSelection: true)
         XCTAssertTrue(c.handleKey(key(36, "\r")))
-        XCTAssertTrue(c.handleKey(key(126, "\u{f700}")))
+        XCTAssertTrue(c.handleKey(key(125, "\u{f701}")))
         XCTAssertEqual(c.quickResults.selectedIndex, 0)
         open.run()
     }

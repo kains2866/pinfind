@@ -177,8 +177,12 @@ final class SearchTransitionTests: XCTestCase {
         XCTAssertNil(c.results.selectedItem)
         try key(125, "\u{f701}", in: c)
         XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        c.panelWillHide(); c.panelWillShow()
         c.startSearch(preserveSelection: true); settle(c)
         XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        try key(115, "\u{f729}", in: c)
+        c.filters.select(2); settle(c)
+        XCTAssertNil(c.results.selectedItem, "Reapplying filters must not default to a partial match")
         type("*.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
         type("Firefox.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
     }

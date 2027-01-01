@@ -316,6 +316,15 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             guard let self, let app = self.applicationCatalog.index?.byPath[path] else { return nil }
             return self.browsingApplications || app.browser != nil ? app.title : nil
         }
+        results.allowsDefaultSelection = { [weak self] item in
+            guard let self, item.kind == 2 else { return true }
+            if self.hiddenScrollOrigin != nil, self.selectionAnchor?.path == item.path { return true }
+            // A literal bundle name can match the suffix of another disk result.
+            // Require an explicit selection before Return can launch that result.
+            let query = LauncherApplication.normalize(self.searchField.text)
+            guard query.count > 4, query.hasSuffix(".app"), !query.contains(where: { "*?/|:\"".contains($0) }) else { return true }
+            return LauncherApplication.normalize(item.name) == query
+        }
         applicationCatalog.onChange = { [weak self] in
             guard let self, !self.filters.aiSelected else { return }
             if self.browsingApplications { self.startSearch(preserveSelection: true) }
@@ -619,7 +628,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if let path = similarityPath, searchField.text != L10n.text("semantic.reference", URL(fileURLWithPath:path).lastPathComponent) { clearSimilarityMode() }
         if !actionPalette.isHidden { closeActions(refresh: false) }
         if !preserveSelection {
-            launchContext &+= 1; lostQuickSelection = false
+            launchContext &+= 1; lostQuickSelection = false; selectionAnchor = nil
             results.suspendFileActions()
             _ = previewGeneration.next()
             _ = conversationOpenGeneration.next(); openingConversation = nil
@@ -966,6 +975,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             }
             if command && ["y", "d"].contains(key) && !event.modifierFlags.contains(.shift) { return true }
             if event.keyCode == 49 && browsingResults && previewWithSpace { return true }
+        } else if lostQuickSelection && event.keyCode == 125 && !command {
+            setBrowsing(true); selectQuickResult(0); return true
         } else if [126, 115].contains(event.keyCode) && (command || results.selectedRow <= 0 || event.keyCode == 115) {
             setBrowsing(true); selectQuickResult(command || event.keyCode == 115 ? 0 : quickResults.items.count - 1); return true
         }
@@ -1055,19 +1066,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 results.deselect(); selectionAnchor = nil
             }
         }
-        // A literal bundle name can still match the suffix of another disk result.
-        // Keep that result available for explicit selection, without arming Return.
-        if selectedQuickResult != nil || lostQuickSelection || (!browsingResults && isPartialBundleMatch) {
+        if selectedQuickResult != nil || lostQuickSelection {
             results.deselect(); selectionAnchor = nil
         }
         synchronizeQuickVisibility(); updateQuickFooter()
         reportGuideResults(result)
-    }
-    private var isPartialBundleMatch: Bool {
-        guard let item = results.selectedItem, item.kind == 2 else { return false }
-        let query = LauncherApplication.normalize(searchField.text)
-        return query.count > 4 && query.hasSuffix(".app") && !query.contains(where: { "*?/|:\"".contains($0) })
-            && LauncherApplication.normalize(item.name) != query
     }
     private func updateFooter(_ result: SearchPresentation) {
         if let warning = naturalWarning { footer.warning = true; footer.text = warning; return }
