@@ -104,7 +104,15 @@ final class SearchTransitionTests: XCTestCase {
         c.indexChanged(); c.navigateBack(); settle(c)
         XCTAssertEqual(c.results.result?.count, 2)
         XCTAssertNil(c.results.selectedItem)
+        let replacement = root.appendingPathComponent("D-folder")
+        try FileManager.default.createDirectory(at: replacement, withIntermediateDirectories: true)
+        _ = updater.apply([FSChange(path: replacement.path)], to: store)
+        c.startSearch(preserveSelection: true); settle(c)
+        XCTAssertEqual(c.results.result?.count, 3)
+        XCTAssertNil(c.results.selectedItem)
         try key(36, "\r", in: c)
+        try key(125, "\u{f701}", in: c)
+        XCTAssertEqual(c.results.selectedItem?.name, "A-folder")
     }
 
     func testNewQuerySupersedesPendingBackNavigation() throws {
@@ -170,5 +178,20 @@ final class SearchTransitionTests: XCTestCase {
             XCTAssertTrue(table.visibleRect.intersects(table.rect(ofRow: row)))
             XCTAssertEqual(c.results.selectedItem?.path, path)
         }
+    }
+
+    func testSwitchToGridBeforeFirstLayoutRevealsTheRequestedBundle() throws {
+        _ = NSApplication.shared
+        let suite = "PinfindFirstLayout-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let panel = SearchPanel(snapshot: true, preferences: defaults)
+        defer { panel.close(); defaults.removePersistentDomain(forName: suite) }
+        let c = panel.searchController
+        let apps = (0..<80).map { LauncherApplication(path: "/Applications/Example\($0).app", name: "Example\($0)", bundleID: "test.\($0)") }
+        try c.prepareSnapshot(state: "results", query: "Example", options: .init(kind: 2), store: ApplicationIndex(apps).store, selection: 79)
+        c.setGridMode(true)
+        c.view.frame = NSRect(origin: .zero, size: Theme.panelSize); settle(c)
+        XCTAssertEqual(c.results.selectedRow, 79)
+        XCTAssertTrue(c.results.grid.collection.indexPathsForVisibleItems().contains(IndexPath(item: 79, section: 0)))
     }
 }

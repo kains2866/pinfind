@@ -373,8 +373,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
             syncTableSelection()
         }
         finishInteraction(); needsLayout = true
-        if selectedRow >= 0 { select(selectedRow) }
+        revealSelectionAfterLayout = selectedRow >= 0
+        if !bounds.isEmpty { layoutSubtreeIfNeeded() }
     } }
+    private var revealSelectionAfterLayout = false
     private var gridNeedsReload = true
     private var tableNeedsReload = false
     private var tableNeedsLocalization = false
@@ -520,6 +522,13 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if grid.frame != bounds { grid.frame = bounds }
         let width = scroll.contentSize.width
         if table.tableColumns[0].width != width { table.tableColumns[0].width = width }
+        // A mode change can precede the first viewport. Reveal once, after the
+        // collection has computed its columns and document height.
+        if revealSelectionAfterLayout && !bounds.isEmpty {
+            revealSelectionAfterLayout = false
+            if gridMode { grid.layoutSubtreeIfNeeded() }
+            if selectedRow >= 0 { select(selectedRow) }
+        }
         updateSelection(animated: false); recomputeHover()
     }
     func show(_ result: SearchResult, selection: Int = 0, resetScroll: Bool = true) { show(SearchPresentation(result), selection: selection, resetScroll: resetScroll) }
@@ -568,7 +577,13 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let origin = scroll.contentView.bounds.origin
         var row = selectedRow
         if action == .reloadPreservingViewport {
-            row = selectionIdentity.flatMap { result.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) } ?? max(0, selectedRow)
+            // A missing navigation target leaves a populated list deliberately
+            // unselected. A passive update must not arm Return on the first row.
+            if let identity = selectionIdentity {
+                row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? selectedRow
+            } else if previous?.query.raw != result.query.raw || previous?.count == 0 {
+                row = 0
+            }
         }
         refreshing = true; self.result = result
         if gridMode {
@@ -711,7 +726,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         setSelection(row, reveal: true)
     }
     private func setSelection(_ row: Int, reveal: Bool) {
-        guard let result, result.count > 0 else { deselect(); return }
+        guard let result, result.count > 0, reveal || row >= 0 else { deselect(); return }
         let row = min(max(0, row), result.count - 1)
         let changed = selectedRow != row
         selectedRow = row; syncTableSelection()
@@ -761,7 +776,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     func move(_ delta: Int, repeatKey: Bool = false) {
         guard let result, result.count > 0 else { return }
-        let target = max(0, selectedRow) + delta * (gridMode ? grid.columns : 1)
+        let target = selectedRow < 0 ? 0 : selectedRow + delta * (gridMode ? grid.columns : 1)
         if !repeatKey && (target < 0 || target >= result.count) { nudge(delta) }
         select(target, repeatKey: repeatKey)
     }
