@@ -146,10 +146,6 @@ final class ResultCell: NSTableCellView {
 }
 
 private final class ResultTable: NSTableView {
-    var minimumDocumentHeight: CGFloat = 0
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: newSize.width, height: max(newSize.height, minimumDocumentHeight)))
-    }
     var contextMenu: ((Int) -> NSMenu?)?
     var onPointerMove: (() -> Void)?
     var onPointerExit: (() -> Void)?
@@ -355,7 +351,9 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     var scrollOrigin: NSPoint { (gridMode ? grid.scroll : scroll).contentView.bounds.origin }
     func restoreScroll(_ point: NSPoint) {
         let viewport = gridMode ? grid.scroll : scroll
-        viewport.contentView.scroll(to: viewport.contentView.constrainBoundsRect(NSRect(origin: point, size: viewport.contentSize)).origin)
+        // Constrain the actual viewport. contentSize already subtracts the insets.
+        var rect = viewport.contentView.bounds; rect.origin = point
+        viewport.contentView.scroll(to: viewport.contentView.constrainBoundsRect(rect).origin)
         viewport.reflectScrolledClipView(viewport.contentView)
     }
     private let table = ResultTable()
@@ -528,7 +526,6 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if !resetScroll { refresh(result); return }
         cancelPendingRefresh(); hideHover(immediately: true)
         refreshing = true
-        table.minimumDocumentHeight = 0
         self.result = result; reloadTable()
         select(selection)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
@@ -540,13 +537,9 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         cancelPendingRefresh()
         if preservingViewport && (scrolling || dragging || menuTracking) { pendingClear = true; return }
         let hadSelection = selectedRow >= 0
-        let origin = scroll.contentView.bounds.origin
-        if preservingViewport { table.minimumDocumentHeight = max(table.minimumDocumentHeight, origin.y + scroll.contentView.bounds.height) }
-        else { table.minimumDocumentHeight = 0 }
         cancelPress(); result = nil; selectionIdentity = nil; grid.reload(count: 0, selection: -1); gridNeedsReload = false
         selectedRow = -1; reloadTable(); syncTableSelection()
         updateSelection(animated: false); hideHover(immediately: true)
-        if preservingViewport { scroll.contentView.scroll(to: origin); scroll.reflectScrolledClipView(scroll.contentView) }
         if hadSelection && !refreshing { onSelection?() }
     }
     func cancelPendingRefresh() { pendingRefresh = nil; pendingClear = false }
@@ -571,8 +564,6 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if action == .deferRefresh { pendingRefresh = result; return }
         pendingRefresh = nil; pendingClear = false
         let origin = scroll.contentView.bounds.origin
-        // A shorter result must not clamp a passive refresh to the new bottom.
-        table.minimumDocumentHeight = max(table.minimumDocumentHeight, origin.y + scroll.contentView.bounds.height)
         var row = selectedRow
         if action == .reloadPreservingViewport {
             row = selectionIdentity.flatMap { result.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) } ?? max(0, selectedRow)
@@ -600,9 +591,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         case .reloadPreservingViewport:
             hideHover(immediately: true); table.reloadData()
             setSelection(row, reveal: false)
-            var rect = scroll.contentView.bounds; rect.origin = origin
-            scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(rect).origin)
-            scroll.reflectScrolledClipView(scroll.contentView)
+            restoreScroll(origin)
             updateSelection(animated: false)
         case .deferRefresh: break
         } }
