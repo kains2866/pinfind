@@ -312,7 +312,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             return self.browsingApplications || app.browser != nil ? app.title : nil
         }
         applicationCatalog.onChange = { [weak self] in
-            guard let self else { return }
+            guard let self, !self.filters.aiSelected else { return }
             if self.browsingApplications { self.startSearch(preserveSelection: true) }
             else {
                 self.updateQuickResults(preserveSelection: true)
