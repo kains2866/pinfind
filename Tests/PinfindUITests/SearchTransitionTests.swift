@@ -183,6 +183,30 @@ final class SearchTransitionTests: XCTestCase {
         type("Firefox.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
     }
 
+    func testPassiveRefreshNeverSubstitutesTheNextFileForARemovedTarget() throws {
+        for grid in [false, true] {
+            let c = try panel()
+            let root = try disk(c, ["A.txt", "B.txt", "C.txt"])
+            c.setGridMode(grid); c.filters.options.sort = .name; c.filters.options.ascending = true
+            type(".txt", in: c); c.results.select(1)
+            let selected = try XCTUnwrap(c.results.selectedItem)
+            XCTAssertEqual(selected.name, "B.txt")
+            let updater = IndexUpdater(config: IndexConfig(rootPath: root.path))
+            func refresh(_ names: [String]) {
+                _ = updater.apply(names.map { FSChange(path: root.appendingPathComponent($0).path) }, to: selected.source.store)
+                c.startSearch(preserveSelection: true); settle(c)
+                XCTAssertNil(c.results.selectedItem)
+            }
+            try FileManager.default.removeItem(atPath: selected.path); refresh(["B.txt"])
+            XCTAssertEqual(c.results.result?.count, 2)
+            try key(36, "\r", in: c)
+            for name in ["A.txt", "C.txt"] { try FileManager.default.removeItem(at: root.appendingPathComponent(name)) }
+            refresh(["A.txt", "C.txt"]); XCTAssertEqual(c.results.result?.count, 0)
+            try Data().write(to: root.appendingPathComponent("D.txt")); refresh(["D.txt"])
+            try key(125, "\u{f701}", in: c); XCTAssertEqual(c.results.selectedItem?.name, "D.txt")
+        }
+    }
+
     func testNewQuerySupersedesPendingBackNavigation() throws {
         let c = try panel()
         _ = try disk(c, ["B-folder/a.txt", "C-folder/b.txt", "new-a.txt", "new-b.txt"])

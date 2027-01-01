@@ -34,7 +34,7 @@ final class FileFavorites {
     }
     static func tracked(_ value: FileFavorite) -> FileFavorite {
         var result = value; let url = URL(fileURLWithPath: value.path)
-        guard let identity = identity(of: url) else { return result }
+        guard let identity = identity(of: url), value.identity == nil || value.identity == identity else { return result }
         result.bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         result.identity = identity; return result
     }
@@ -69,27 +69,32 @@ final class FileFavorites {
         queue.async { [weak self] in
             var updated = [FileFavorite.Key: FileFavorite](), invalid = Set<FileFavorite.Key>()
             for file in captured {
-                if let bookmark = file.bookmark {
-                    var stale = false
-                    let bookmarkURL = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale)
-                    let validBookmark = bookmarkURL.flatMap { Self.identity(of: $0) == file.identity ? $0 : nil }
-                    if let url = Self.resolveIdentity(file) ?? validBookmark {
-                        var resolved = file
-                        resolved.path = URL(fileURLWithPath: Self.displayPath(url, original: file.path)).standardizedFileURL.path
-                        updated[file.key] = stale || resolved.path != file.path ? Self.tracked(resolved) : resolved
-                    } else if let identity = Self.identity(of: URL(fileURLWithPath: file.path)), identity != file.identity { invalid.insert(file.key) }
-                } else { updated[file.key] = Self.tracked(file) }
+                guard let identity = file.identity else { updated[file.key] = Self.tracked(file); continue }
+                var stale = false
+                let bookmarkURL = file.bookmark.flatMap {
+                    try? URL(resolvingBookmarkData: $0, options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale)
+                }
+                let validBookmark = bookmarkURL.flatMap { Self.identity(of: $0) == identity ? $0 : nil }
+                if let url = Self.resolveIdentity(file) ?? validBookmark {
+                    var resolved = file
+                    resolved.path = URL(fileURLWithPath: Self.displayPath(url, original: file.path)).standardizedFileURL.path
+                    updated[file.key] = file.bookmark == nil || stale || resolved.path != file.path ? Self.tracked(resolved) : resolved
+                } else if let current = Self.identity(of: URL(fileURLWithPath: file.path)), current != identity {
+                    invalid.insert(file.key)
+                } else if file.bookmark == nil { updated[file.key] = Self.tracked(file) }
             }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.resolving = false
                 let previous = self.files, previousInvalid = self.invalid
+                var stillInvalid = Set<FileFavorite.Key>()
                 self.files = self.files.map { current in
                     guard captured.contains(current) else { return current }
+                    if invalid.contains(current.key) { stillInvalid.insert(current.key) }
                     return updated[current.key] ?? current
                 }
-                self.keys = Set(self.files.map(\.key)); self.invalid = invalid
-                let changed = previous != self.files || previousInvalid != invalid
+                self.keys = Set(self.files.map(\.key)); self.invalid = stillInvalid
+                let changed = previous != self.files || previousInvalid != stillInvalid
                 if previous != self.files { self.persist() }
                 completion(changed)
             }
@@ -105,12 +110,23 @@ final class FileFavorites {
         keys = unique
     }
     func contains(sourceID: String, path: String) -> Bool { let key = FileFavorite(sourceID: sourceID, path: path).key; return keys.contains(key) && !invalid.contains(key) }
+    // Recheck the menu snapshot at dispatch. The path may have been reused since the menu opened.
+    func validatedURL(for file: FileFavorite) -> URL? {
+        guard let identity = file.identity, !invalid.contains(file.key),
+              files.contains(where: { $0.key == file.key && $0.identity == identity }) else { return nil }
+        let url = URL(fileURLWithPath: file.path)
+        return Self.identity(of: url) == identity && FileManager.default.fileExists(atPath: file.path) ? url : nil
+    }
     @discardableResult func toggle(_ value: FileFavorite) -> Bool {
-        if keys.contains(value.key) { remove(value); return false }
+        if keys.contains(value.key) {
+            let replacing = invalid.contains(value.key)
+            remove(value)
+            if !replacing { return false }
+        }
         files.insert(value, at: 0); keys.insert(value.key); persist(); return true
     }
     func remove(_ value: FileFavorite) {
-        files.removeAll { $0.key == value.key }; keys.remove(value.key); persist()
+        files.removeAll { $0.key == value.key }; keys.remove(value.key); invalid.remove(value.key); persist()
     }
     private func persist() {
         if let data = try? JSONEncoder().encode(files) { defaults.set(data, forKey: "file.favorites") }

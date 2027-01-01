@@ -415,6 +415,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     private var pendingRefresh: SearchPresentation?
     private var pendingLocalization = false, pendingClear = false
     private var selectionIdentity: (sourceID: String, store: IndexStore, id: UInt32, path: String)?
+    private var awaitingFirstMatch = false
     private var scrolling: Bool { liveScrolling || wheelScrolling || momentumScrolling }
     let icons = IconProvider()
     var result: SearchPresentation? { didSet { actionsSuspended = false } }
@@ -538,7 +539,8 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         cancelPendingRefresh(); hideHover(immediately: true)
         refreshing = true
         self.result = result; reloadTable()
-        select(selection)
+        awaitingFirstMatch = result.count == 0 && selection >= 0
+        if selection < 0 { deselect() } else { select(selection) }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
         scroll.reflectScrolledClipView(scroll.contentView)
         updateSelection(animated: false); refreshing = false
@@ -548,7 +550,8 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         cancelPendingRefresh()
         if preservingViewport && (scrolling || dragging || menuTracking) { pendingClear = true; return }
         let hadSelection = selectedRow >= 0
-        cancelPress(); result = nil; selectionIdentity = nil; grid.reload(count: 0, selection: -1); gridNeedsReload = false
+        cancelPress(); result = nil; selectionIdentity = nil; awaitingFirstMatch = false
+        grid.reload(count: 0, selection: -1); gridNeedsReload = false
         selectedRow = -1; reloadTable(); syncTableSelection()
         updateSelection(animated: false); hideHover(immediately: true)
         if hadSelection && !refreshing { onSelection?() }
@@ -577,13 +580,14 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let origin = scroll.contentView.bounds.origin
         var row = selectedRow
         if action == .reloadPreservingViewport {
-            // A missing navigation target leaves a populated list deliberately
-            // unselected. A passive update must not arm Return on the first row.
+            // Only the first match of a new search gets a default selection. A
+            // removed target stays unselected, even across an interim empty list.
             if let identity = selectionIdentity {
-                row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? selectedRow
-            } else if previous?.query.raw != result.query.raw || previous?.count == 0 {
+                row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? -1
+            } else if previous?.query.raw != result.query.raw || awaitingFirstMatch {
                 row = 0
             }
+            awaitingFirstMatch = row >= 0 && result.count == 0
         }
         refreshing = true; self.result = result
         if gridMode {

@@ -395,6 +395,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 if self.selectionAnchor?.path != item.path { _ = self.previewGeneration.next() }
                 self.selectionAnchor = (item.source.id, item.source.store, item.id, item.path)
                 if self.guide?.hasResult == true { self.reportGuideResults() }
+            } else if let self, self.results.result != nil, self.results.selectedRow < 0 {
+                self.selectionAnchor = nil
             }
         }
         results.onContextMenu = { [weak self] _ in self?.contextMenu() }
@@ -775,7 +777,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 found = SearchPresentation(result)
             }
             let anchoredRow = anchor.flatMap { found.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) }
-            let row = anchoredRow ?? 0
+            let row = anchoredRow ?? (anchor == nil ? 0 : -1)
             let base = contentOnly ? found.supplement([], options: options, only: true) : found
             let hasProviders = supplementary != nil || semantic != nil
             func combined(_ hits: [SupplementaryHit]) -> SearchPresentation? {
@@ -1393,7 +1395,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func toggleFileFavorite(_ item: ResultItem) {
         guard !results.actionsSuspended else { return }
-        fileFavorites.toggle(FileFavorite(sourceID: item.source.id, path: item.path, sourceName: item.source.displayName))
+        var file = FileFavorite(sourceID: item.source.id, path: item.path, sourceName: item.source.displayName)
+        if item.source.isOnline && !fileFavorites.contains(sourceID: file.sourceID, path: file.path) {
+            // Capture identity now. Bookmark creation can run later on the reconciliation queue.
+            file.identity = FileFavorites.identity(of: URL(fileURLWithPath: file.path))
+        }
+        fileFavorites.toggle(file)
         if item.source.isOnline { fileFavorites.reconcile(force: true) { [weak self] changed in if changed { self?.results.localize() } } }
         results.localize(); searchField.focus()
     }
@@ -1414,6 +1421,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             hint.isEnabled = false; favoriteMenu.addItem(hint)
         }
         for file in fileFavorites.files {
+            let available = file.identity != nil && fileFavorites.contains(sourceID: file.sourceID, path: file.path)
+                && searchSources.contains { $0.id == file.sourceID && $0.isOnline }
             let parent = URL(fileURLWithPath: file.path).deletingLastPathComponent().lastPathComponent
             let label = String(file.name.prefix(60)) + " · " + String(parent.prefix(28))
             let item = NSMenuItem(title: label, action: nil, keyEquivalent: "")
@@ -1422,7 +1431,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             for (title, tag) in [(L10n.text("ctx.open"), 0), (L10n.text("ctx.reveal"), 1), (L10n.text("file.unfavorite"), 2)] {
                 let action = NSMenuItem(title: title, action: #selector(fileFavoriteAction(_:)), keyEquivalent: "")
                 action.target = self; action.tag = tag; action.representedObject = file
-                action.isEnabled = tag == 2 || searchSources.contains { $0.id == file.sourceID && $0.isOnline }
+                action.isEnabled = tag == 2 || available
                 actions.addItem(action)
             }
             item.submenu = actions; favoriteMenu.addItem(item)
@@ -1452,15 +1461,14 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     @objc private func fileFavoriteAction(_ sender: NSMenuItem) {
         guard let file = sender.representedObject as? FileFavorite else { return }
         if sender.tag == 2 { fileFavorites.remove(file); results.localize(); return }
-        guard searchSources.contains(where: { $0.id == file.sourceID && $0.isOnline }), FileManager.default.fileExists(atPath: file.path) else {
+        guard searchSources.contains(where: { $0.id == file.sourceID && $0.isOnline }), let url = fileFavorites.validatedURL(for: file) else {
             let alert = NSAlert(); alert.messageText = L10n.text("file.unavailable")
             alert.informativeText = L10n.text("file.unavailable.help") + "\n\n" + file.path
             if let window = view.window { alert.beginSheetModal(for: window) }
             return
         }
-        let url = URL(fileURLWithPath: file.path)
         if sender.tag == 1 { NSWorkspace.shared.activateFileViewerSelecting([url]); hidePanel?() }
-        else if NSWorkspace.shared.open(url) { hidePanel?() }
+        else if openResource(url) { hidePanel?() }
     }
     @objc private func restoreSearch(_ sender: NSMenuItem) {
         guard var value = sender.representedObject as? SavedSearch, canRestore(value) else { return }

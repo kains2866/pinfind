@@ -37,7 +37,7 @@ extension M26UITests {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
                         characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
     }
-    func testRefreshKeepsPixelsIdentityAndNeighborDuringScrolling() throws {
+    func testRefreshKeepsPixelsAndClearsSelectionWhenTargetDisappears() throws {
         let (root, store, config) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
         let view = ResultsView(frame: NSRect(x: 0, y: 0, width: 760, height: 450))
         let query = Query.parse("row"), options = SearchOptions(sort: .name, ascending: true)
@@ -60,9 +60,11 @@ extension M26UITests {
         try FileManager.default.removeItem(atPath: selected.path)
         _ = IndexUpdater(config: config).apply([FSChange(path: selected.path)], to: store)
         view.refresh(try XCTUnwrap(Searcher.search(query, options: options, in: store)))
-        XCTAssertEqual(view.selectedRow, row)
-        XCTAssertNotEqual(view.selectedItem?.path, selected.path)
+        XCTAssertEqual(view.selectedRow, -1)
+        XCTAssertNil(view.selectedItem)
         XCTAssertEqual(scroll.contentView.bounds.origin, origin)
+        view.select(row)
+        view.restoreScroll(origin)
         let identity = view.selectedID
         let supplemented = try XCTUnwrap(view.result).supplement([.init(sourceID: "startup", entryID: 90, detail: "Late matching detail")], options: options)
         view.refresh(supplemented)

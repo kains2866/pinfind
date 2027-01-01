@@ -97,6 +97,42 @@ final class FileFavoritesTests: XCTestCase {
             XCTAssertEqual(FileFavorites(defaults: preferences).files.count, 1)
         }
     }
+    func testReplacedFileCannotBeOpenedOrRevealedThroughItsOldFavorite() throws {
+        _ = NSApplication.shared
+        try defaults { preferences in
+            let c = SearchViewController(snapshot: true, preferences: preferences), index = store()
+            _ = c.view
+            c.additionalSources = { [.init(id: "startup", displayName: "", isOnline: true, store: index)] }
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let url = root.appendingPathComponent("report.txt"), replacement = root.appendingPathComponent("other.txt")
+            try Data().write(to: url); try Data([1]).write(to: replacement)
+            let original = FileFavorites.tracked(.init(sourceID: "startup", path: url.path))
+            XCTAssertNotNil(original.identity); XCTAssertTrue(c.fileFavorites.toggle(original))
+            func actions() throws -> NSMenu {
+                try XCTUnwrap(c.makeSearchLibraryMenu().items.first?.submenu?.items.first?.submenu)
+            }
+            let old = try actions()
+            XCTAssertTrue(old.items[0].isEnabled); XCTAssertTrue(old.items[1].isEnabled)
+            XCTAssertEqual(c.fileFavorites.validatedURL(for: original)?.path, url.path)
+            try FileManager.default.removeItem(at: url); try FileManager.default.moveItem(at: replacement, to: url)
+            XCTAssertNotEqual(original.identity, FileFavorites.identity(of: url))
+            XCTAssertNil(c.fileFavorites.validatedURL(for: original))
+            c.openResource = { _ in XCTFail("The old menu must not open a replacement"); return false }
+            old.performActionForItem(at: 0)
+            let done = expectation(description: "Resolve favorite identity")
+            c.fileFavorites.reconcile(force: true) { _ in done.fulfill() }; wait(for: [done], timeout: 3)
+            let menu = try actions()
+            XCTAssertFalse(c.fileFavorites.contains(sourceID: "startup", path: url.path))
+            XCTAssertFalse(menu.items[0].isEnabled); XCTAssertFalse(menu.items[1].isEnabled)
+            XCTAssertTrue(menu.items[2].isEnabled)
+            XCTAssertTrue(c.fileFavorites.toggle(FileFavorites.tracked(.init(sourceID: "startup", path: url.path))))
+            XCTAssertTrue(c.fileFavorites.contains(sourceID: "startup", path: url.path))
+            XCTAssertNil(c.fileFavorites.validatedURL(for: original))
+            XCTAssertNotNil(c.fileFavorites.validatedURL(for: try XCTUnwrap(c.fileFavorites.files.first)))
+        }
+    }
     func testSearchFavoritesArePreservedAndSeparateFromFileStars() throws {
         _ = NSApplication.shared
         try defaults { preferences in
