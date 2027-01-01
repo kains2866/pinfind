@@ -10,6 +10,10 @@ struct ResultItem {
     let size: UInt64, modified: Date, flags: UInt8, kind: UInt8
     var applicationTitle: String?
     var displayName: String { applicationTitle ?? name }
+    var sizeDescription: String {
+        if kind == 2 { return size > 0 && flags & PinfindFlag.dir != 0 ? Presentation.sizeText(size) : L10n.text("meta.app") }
+        return flags & PinfindFlag.dir != 0 && flags & PinfindFlag.package == 0 ? L10n.text("meta.folder") : Presentation.sizeText(size)
+    }
     func sameDisplay(as other: ResultItem) -> Bool {
         guard id == other.id, source.id == other.source.id, source.store === other.source.store,
               source.isOnline == other.source.isOnline, source.displayName == other.source.displayName,
@@ -129,7 +133,7 @@ final class ResultCell: NSTableCellView {
             detailTextWidth = ceil(text.size().width)
         }
         dateLabel.stringValue = Presentation.dateText(item.modified, now: Date(), calendar: .current, chinese: L10n.chinese)
-        sizeLabel.stringValue = item.kind == 2 ? L10n.text("meta.app") : item.flags & PinfindFlag.dir != 0 && item.flags & PinfindFlag.package == 0 ? L10n.text("meta.folder") : Presentation.sizeText(item.size)
+        sizeLabel.stringValue = item.sizeDescription
         toolTip = item.path
         icon.image = icons.icon(name: item.name, path: item.path, flags: item.flags, kind: item.kind, resolveFileIcon: item.source.isOnline, isRelevant: { [weak self] in self?.configuration == token && self?.visibleRect.isEmpty == false }) { [weak self] image in
             guard let self, self.configuration == token, !self.displayingThumbnail else { return }

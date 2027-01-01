@@ -133,6 +133,31 @@ final class QuickSearchTests: XCTestCase {
         checkSafari()
         XCTAssertTrue(c.contextBar.depth.isHidden); XCTAssertFalse(c.browsingFolder)
     }
+    func testInstalledApplicationsSortByContentsWithoutFollowingSymlinks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let apps = try ["Alpha", "Beta"].enumerated().map { i, name in
+            let bundle = root.appendingPathComponent(name + ".app")
+            let resources = bundle.appendingPathComponent("Contents/Resources")
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            try Data(repeating: 1, count: i == 0 ? 512 : 256_000).write(to: resources.appendingPathComponent("file"))
+            try Data([1, 2]).write(to: bundle.appendingPathComponent(".hidden"))
+            return LauncherApplication(path: bundle.path, name: name, bundleID: "test." + name)
+        }
+        try FileManager.default.createSymbolicLink(atPath: apps[0].path + "/alias", withDestinationPath: apps[1].path)
+        let index = ApplicationIndex(apps)
+        func sizes(_ text: String, ascending: Bool = false) throws -> [UInt64] {
+            let options = SearchOptions(sort: .size, ascending: ascending, kind: 2)
+            let result = try XCTUnwrap(index.search(.parse(text), options: options, cancelled: { false }))
+            return result.items.map { index.store.size($0) }
+        }
+        XCTAssertNil(index.search(.parse("*"), options: .init(sort: .size, kind: 2), cancelled: { true }))
+        XCTAssertEqual(try sizes("*"), [256_002, 514])
+        XCTAssertEqual(try sizes("a", ascending: true), [514, 256_002])
+        XCTAssertEqual(try sizes("*.app"), [256_002, 514])
+        let filtered = try XCTUnwrap(ApplicationIndex(apps).search(.parse("size:>1kb"), options: .init(kind: 2), cancelled: { false }))
+        XCTAssertEqual(filtered.total, 1)
+    }
     func testInstalledApplicationSearchRespectsPinyinPreference() throws {
         let c = controller()
         let index = try XCTUnwrap(c.applicationCatalog.index)

@@ -176,7 +176,7 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         cell.displayedItem = file; cell.displayedFavorite = favorite
         let token = UUID(); cell.token = token; let currentGeneration = generation
         let directory = file.flags & PinfindFlag.dir != 0 && file.flags & PinfindFlag.package == 0
-        let caption = file.kind == 2 ? L10n.text("meta.app") : directory ? L10n.text("meta.folder") : Presentation.sizeText(file.size)
+        let caption = file.sizeDescription
         let page = file.detail?.matchedPage.map { L10n.text("workspace.page", String($0)) }
         let semantic = file.detail?.semanticScore == nil ? nil : L10n.text("semantic.match")
         let primary = file.source.isOnline ? (semantic ?? caption) : L10n.text("source.offline")
