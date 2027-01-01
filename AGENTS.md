@@ -1,7 +1,7 @@
 # Pinfind
 
 Read [README.md](README.md), [NOTICE.md](NOTICE.md) and the [development guide](docs/DEVELOPMENT.md).
-If this checkout is inside `fox-find-workspace`, also read `../AGENTS.md` and
+If this checkout is inside `pinfind-workspace`, also read `../AGENTS.md` and
 the handoff it links. Standalone checkouts need only the repository documents.
 Pinfind derives from the MIT-licensed public Oil Find core. Preserve the
 upstream and third-party notices when modifying or distributing it.
