@@ -272,6 +272,23 @@ final class SearchTransitionTests: XCTestCase {
         }
     }
 
+    func testGridReflowKeepsVisibleSelectionButDoesNotUndoManualScrolling() throws {
+        let c = try panel()
+        _ = try disk(c, (0..<80).map { "Example\($0).txt" })
+        let wide = NSSize(width: 960, height: 650), narrow = NSSize(width: 680, height: 540)
+        c.view.setFrameSize(wide); c.setGridMode(true); type("Example", in: c)
+        try key(119, "\u{f72b}", in: c)
+        let grid = c.results.grid, last = IndexPath(item: 79, section: 0)
+        XCTAssertEqual(grid.columns, 4); XCTAssertTrue(grid.collection.indexPathsForVisibleItems().contains(last))
+        c.panelWillHide(); c.view.setFrameSize(narrow); settle(c); c.panelWillShow(); settle(c)
+        XCTAssertEqual(grid.columns, 3); XCTAssertEqual(c.results.selectedRow, 79)
+        XCTAssertTrue(grid.collection.indexPathsForVisibleItems().contains(last))
+        grid.resetScroll(); settle(c)
+        c.view.setFrameSize(wide); settle(c)
+        XCTAssertTrue(grid.collection.indexPathsForVisibleItems().contains(IndexPath(item: 0, section: 0)))
+        XCTAssertEqual(c.results.selectedRow, 79)
+    }
+
     func testSwitchToGridBeforeFirstLayoutRevealsTheRequestedBundle() throws {
         _ = NSApplication.shared
         let suite = "PinfindFirstLayout-" + UUID().uuidString

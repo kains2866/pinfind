@@ -520,6 +520,12 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     override func layout() {
         super.layout()
         if scroll.frame != bounds { scroll.frame = bounds }
+        // Reflow may move the selected tile by many rows. Follow it only if it
+        // was in view before resizing, respecting a user who scrolled away.
+        if gridMode, grid.frame.size != bounds.size, !scrolling, selectedRow >= 0,
+           grid.collection.indexPathsForVisibleItems().contains(IndexPath(item: selectedRow, section: 0)) {
+            revealSelectionAfterLayout = true
+        }
         if grid.frame != bounds { grid.frame = bounds }
         let width = scroll.contentSize.width
         if table.tableColumns[0].width != width { table.tableColumns[0].width = width }
