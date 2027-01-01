@@ -52,6 +52,20 @@ final class QuickSearchTests: XCTestCase {
         XCTAssertEqual(catalog.matches("Safari.app").first, safari)
         XCTAssertTrue(catalog.matches("").isEmpty)
     }
+    func testExplicitAppSuffixRequiresACompleteBundleName() {
+        let c = controller()
+        let xcode = LauncherApplication(path: "/Applications/Xcode.app", name: "Xcode", bundleID: "test.dev")
+        c.applicationCatalog.replace([xcode])
+        c.launchApplication = { _, _ in XCTFail("An explicit X.app query must not launch Xcode") }
+        c.searchField.text = "X.app"; c.startSearch()
+        XCTAssertTrue(c.quickResults.items.isEmpty)
+        XCTAssertTrue(c.handleKey(key(36, "\r")))
+        let x = LauncherApplication(path: "/Applications/X.app", name: "X", bundleID: "test.x")
+        c.applicationCatalog.replace([xcode, x, safari])
+        XCTAssertEqual(c.applicationCatalog.matches("x.APP"), [x])
+        XCTAssertTrue(c.applicationCatalog.matches("llq.app").isEmpty)
+        XCTAssertTrue(c.applicationCatalog.matches("X").contains(xcode))
+    }
     func testInstalledApplicationNamesSearchAliasesAndRestoreFromFavorites() throws {
         let c = controller()
         let idle = try XCTUnwrap(c.view.subviews.compactMap { $0 as? StateView }.first { $0.state == .idle })

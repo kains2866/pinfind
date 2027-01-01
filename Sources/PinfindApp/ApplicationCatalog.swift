@@ -6,6 +6,7 @@ struct LauncherApplication: Equatable {
     let browser: String?
     let modified: Int64
     let title: String
+    let bundleFilename: String
     let searchNames: [String]
     private let literalNameCount: Int
     private let searchWords: [String]
@@ -13,7 +14,9 @@ struct LauncherApplication: Equatable {
         self.path = path; self.name = name; self.bundleID = bundleID
         self.browser = browser; self.modified = modified
         title = browser.map { name + " · " + $0 } ?? name
-        let names = [name, URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent] + aliases
+        let url = URL(fileURLWithPath: path)
+        bundleFilename = Self.normalize(url.lastPathComponent)
+        let names = [name, url.deletingPathExtension().lastPathComponent] + aliases
         let literals = Set(names.map(Self.normalize))
         var pinyin = Set<String>()
         for name in names {
@@ -131,16 +134,18 @@ final class ApplicationCatalog {
         }
     }
     func matches(_ text: String, limit: Int = 3, pinyin: Bool = true) -> [LauncherApplication] {
-        var query = LauncherApplication.normalize(text)
-        if query.hasSuffix(".app") { query.removeLast(4) }
+        let query = LauncherApplication.normalize(text)
         guard !query.isEmpty, query.count <= 100,
               query.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.union(.whitespaces).union(CharacterSet(charactersIn: ".-_+&")).contains($0) }) else { return [] }
-        return applications.compactMap { app in app.score(query, pinyin: pinyin).map { (app, $0) } }
-            .sorted { lhs, rhs in
-                if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }
-                let order = lhs.0.name.localizedStandardCompare(rhs.0.name)
-                return order == .orderedSame ? lhs.0.path < rhs.0.path : order == .orderedAscending
-            }.prefix(limit).map(\.0)
+        let explicitFilename = query.hasSuffix(".app")
+        return applications.compactMap { app -> (LauncherApplication, Int)? in
+            if explicitFilename { return app.bundleFilename == query ? (app, 0) : nil }
+            return app.score(query, pinyin: pinyin).map { (app, $0) }
+        }.sorted { lhs, rhs in
+            if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }
+            let order = lhs.0.name.localizedStandardCompare(rhs.0.name)
+            return order == .orderedSame ? lhs.0.path < rhs.0.path : order == .orderedAscending
+        }.prefix(limit).map(\.0)
     }
     static func discover(roots: [URL]? = nil) -> [LauncherApplication] {
         let fm = FileManager.default
