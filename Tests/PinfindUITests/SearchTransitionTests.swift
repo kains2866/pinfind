@@ -65,6 +65,57 @@ final class SearchTransitionTests: XCTestCase {
         XCTAssertTrue(c.browsingFolder)
     }
 
+    private func conversations(in c: SearchViewController) throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let suite = "PinfindTopics-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { try? FileManager.default.removeItem(at: home); defaults.removePersistentDomain(forName: suite) }
+        let url = home.appendingPathComponent("topics.sqlite"), index = try AITopicIndex(url: url)
+        for title in ["Orchid", "Cactus"] { try index.upsert(.init(id: UUID().uuidString, provider: .codex, title: title)) }
+        let manager = AITopicManager(defaults: defaults, url: url, locations: .init(home: home), detectProviders: { [.codex] })
+        addTeardownBlock { manager.stop() }
+        manager.installSnapshot(url: url); c.aiTopics = manager; c.filters.selectConversations()
+        type("Orchid", in: c)
+        XCTAssertEqual(c.conversations.selected?.title, "Orchid")
+    }
+
+    func testConversationChangeRetiresPreviousTargetBeforeReturn() throws {
+        let c = try panel(); try conversations(in: c)
+        let opened = expectation(description: "Open only the new conversation")
+        c.openConversationClient = { topic, done in
+            if topic.title == "Cactus" { opened.fulfill() } else { XCTFail("Opened the previous conversation") }
+            done(.dispatched)
+        }
+        c.searchField.text = "Cactus"; c.searchField.onChange?()
+        XCTAssertNil(c.conversations.selected)
+        XCTAssertFalse(c.makeActions().contains { $0.id == "topicOpen" })
+        try key(36, "\r", in: c)
+        XCTAssertEqual(c.conversations.selected?.title, "Cactus")
+        try key(36, "\r", in: c); wait(for: [opened], timeout: 2)
+    }
+
+    func testSavedConversationAndFileNavigationRestoreTheirOwnCategories() throws {
+        let c = try panel()
+        let root = try disk(c, ["invoice.txt", "Orchid.txt", "work/book.txt"])
+        c.filters.select(3); type("invoice", in: c)
+        c.enterFolder(root.appendingPathComponent("work").path); settle(c)
+        try conversations(in: c)
+        try key(2, "d", [.command, .shift], in: c)
+        type("Cactus", in: c); try key(33, "[", .command, in: c)
+        XCTAssertFalse(c.filters.aiSelected); XCTAssertEqual(c.filters.options.kind, 3)
+        XCTAssertEqual(c.results.selectedItem?.name, "invoice.txt")
+        try key(30, "]", .command, in: c)
+        XCTAssertTrue(c.filters.aiSelected); XCTAssertEqual(c.conversations.selected?.title, "Cactus")
+        c.filters.select(0); settle(c)
+        let menu = c.makeSearchLibraryMenu()
+        let row = try XCTUnwrap(menu.items.firstIndex { ($0.representedObject as? SavedSearch)?.query == "Orchid" })
+        XCTAssertTrue(menu.items[row].title.contains(L10n.text("topicsTitle")))
+        menu.performActionForItem(at: row); settle(c)
+        XCTAssertTrue(c.filters.aiSelected); XCTAssertEqual(c.conversations.selected?.title, "Orchid")
+        XCTAssertNil(c.results.selectedItem)
+    }
+
     func testBackRestoresOnlyTheFolderAndReturnOpensIt() throws {
         let c = try panel()
         let root = try disk(c, ["X-folder/a.txt", "X-report.txt"])
@@ -113,6 +164,51 @@ final class SearchTransitionTests: XCTestCase {
         try key(36, "\r", in: c)
         try key(125, "\u{f701}", in: c)
         XCTAssertEqual(c.results.selectedItem?.name, "A-folder")
+    }
+
+    func testExplicitBundleQueryDoesNotAutomaticallyOpenASuffixMatch() throws {
+        let c = try panel()
+        _ = try disk(c, ["Firefox.app/Contents/Info.plist"])
+        type("X.APP", in: c)
+        XCTAssertEqual(c.results.item(at: 0)?.name, "Firefox.app")
+        XCTAssertNil(c.results.selectedItem)
+        try key(36, "\r", in: c)
+        c.startSearch(preserveSelection: true); settle(c)
+        XCTAssertNil(c.results.selectedItem)
+        try key(125, "\u{f701}", in: c)
+        XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        c.panelWillHide(); c.panelWillShow()
+        c.startSearch(preserveSelection: true); settle(c)
+        XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        try key(115, "\u{f729}", in: c)
+        c.filters.select(2); settle(c)
+        XCTAssertNil(c.results.selectedItem, "Reapplying filters must not default to a partial match")
+        type("*.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+        type("Firefox.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
+    }
+
+    func testPassiveRefreshNeverSubstitutesTheNextFileForARemovedTarget() throws {
+        for grid in [false, true] {
+            let c = try panel()
+            let root = try disk(c, ["A.txt", "B.txt", "C.txt"])
+            c.setGridMode(grid); c.filters.options.sort = .name; c.filters.options.ascending = true
+            type(".txt", in: c); c.results.select(1)
+            let selected = try XCTUnwrap(c.results.selectedItem)
+            XCTAssertEqual(selected.name, "B.txt")
+            let updater = IndexUpdater(config: IndexConfig(rootPath: root.path))
+            func refresh(_ names: [String]) {
+                _ = updater.apply(names.map { FSChange(path: root.appendingPathComponent($0).path) }, to: selected.source.store)
+                c.startSearch(preserveSelection: true); settle(c)
+                XCTAssertNil(c.results.selectedItem)
+            }
+            try FileManager.default.removeItem(atPath: selected.path); refresh(["B.txt"])
+            XCTAssertEqual(c.results.result?.count, 2)
+            try key(36, "\r", in: c)
+            for name in ["A.txt", "C.txt"] { try FileManager.default.removeItem(at: root.appendingPathComponent(name)) }
+            refresh(["A.txt", "C.txt"]); XCTAssertEqual(c.results.result?.count, 0)
+            try Data().write(to: root.appendingPathComponent("D.txt")); refresh(["D.txt"])
+            try key(125, "\u{f701}", in: c); XCTAssertEqual(c.results.selectedItem?.name, "D.txt")
+        }
     }
 
     func testNewQuerySupersedesPendingBackNavigation() throws {
@@ -178,6 +274,23 @@ final class SearchTransitionTests: XCTestCase {
             XCTAssertTrue(table.visibleRect.intersects(table.rect(ofRow: row)))
             XCTAssertEqual(c.results.selectedItem?.path, path)
         }
+    }
+
+    func testGridReflowKeepsVisibleSelectionButDoesNotUndoManualScrolling() throws {
+        let c = try panel()
+        _ = try disk(c, (0..<80).map { "Example\($0).txt" })
+        let wide = NSSize(width: 960, height: 650), narrow = NSSize(width: 680, height: 540)
+        c.view.setFrameSize(wide); c.setGridMode(true); type("Example", in: c)
+        try key(119, "\u{f72b}", in: c)
+        let grid = c.results.grid, last = IndexPath(item: 79, section: 0)
+        XCTAssertEqual(grid.columns, 4); XCTAssertTrue(grid.collection.indexPathsForVisibleItems().contains(last))
+        c.panelWillHide(); c.view.setFrameSize(narrow); settle(c); c.panelWillShow(); settle(c)
+        XCTAssertEqual(grid.columns, 3); XCTAssertEqual(c.results.selectedRow, 79)
+        XCTAssertTrue(grid.collection.indexPathsForVisibleItems().contains(last))
+        grid.resetScroll(); settle(c)
+        c.view.setFrameSize(wide); settle(c)
+        XCTAssertTrue(grid.collection.indexPathsForVisibleItems().contains(IndexPath(item: 0, section: 0)))
+        XCTAssertEqual(c.results.selectedRow, 79)
     }
 
     func testSwitchToGridBeforeFirstLayoutRevealsTheRequestedBundle() throws {

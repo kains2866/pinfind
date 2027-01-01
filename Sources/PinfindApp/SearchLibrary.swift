@@ -8,6 +8,7 @@ struct SavedSearch: Codable, Equatable {
     // Only folder browsing has a depth toggle. Legacy and ordinary scopes search recursively.
     var includeSubfolders: Bool?
     var installedApplications: Bool?
+    var conversations: Bool?
     var kind: UInt8?
     var sort = "relevance"
     var ascending = false
@@ -22,6 +23,10 @@ struct SavedSearch: Codable, Equatable {
         return SearchOptions(sort: key, ascending: ascending, kind: kind)
     }
     var title: String {
+        if conversations == true {
+            let title = L10n.text("topicsTitle")
+            return query.isEmpty ? title : String(query.prefix(70)) + " · " + title
+        }
         let body = query.isEmpty ? (L10n.chinese ? "最近文件" : "Recent files") : query
         let scope = installedApplications == true ? " · " + L10n.installedApps : folder.map { " · " + URL(fileURLWithPath: $0).lastPathComponent } ?? ""
         let depth = includeSubfolders.map { " · " + L10n.text($0 ? "workspace.recursive" : "workspace.direct") } ?? ""

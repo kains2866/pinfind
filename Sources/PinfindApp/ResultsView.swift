@@ -10,6 +10,10 @@ struct ResultItem {
     let size: UInt64, modified: Date, flags: UInt8, kind: UInt8
     var applicationTitle: String?
     var displayName: String { applicationTitle ?? name }
+    var sizeDescription: String {
+        if kind == 2 { return size > 0 && flags & PinfindFlag.dir != 0 ? Presentation.sizeText(size) : L10n.text("meta.app") }
+        return flags & PinfindFlag.dir != 0 && flags & PinfindFlag.package == 0 ? L10n.text("meta.folder") : Presentation.sizeText(size)
+    }
     func sameDisplay(as other: ResultItem) -> Bool {
         guard id == other.id, source.id == other.source.id, source.store === other.source.store,
               source.isOnline == other.source.isOnline, source.displayName == other.source.displayName,
@@ -129,7 +133,7 @@ final class ResultCell: NSTableCellView {
             detailTextWidth = ceil(text.size().width)
         }
         dateLabel.stringValue = Presentation.dateText(item.modified, now: Date(), calendar: .current, chinese: L10n.chinese)
-        sizeLabel.stringValue = item.kind == 2 ? L10n.text("meta.app") : item.flags & PinfindFlag.dir != 0 && item.flags & PinfindFlag.package == 0 ? L10n.text("meta.folder") : Presentation.sizeText(item.size)
+        sizeLabel.stringValue = item.sizeDescription
         toolTip = item.path
         icon.image = icons.icon(name: item.name, path: item.path, flags: item.flags, kind: item.kind, resolveFileIcon: item.source.isOnline, isRelevant: { [weak self] in self?.configuration == token && self?.visibleRect.isEmpty == false }) { [weak self] image in
             guard let self, self.configuration == token, !self.displayingThumbnail else { return }
@@ -415,6 +419,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     private var pendingRefresh: SearchPresentation?
     private var pendingLocalization = false, pendingClear = false
     private var selectionIdentity: (sourceID: String, store: IndexStore, id: UInt32, path: String)?
+    private var awaitingFirstMatch = false
     private var scrolling: Bool { liveScrolling || wheelScrolling || momentumScrolling }
     let icons = IconProvider()
     var result: SearchPresentation? { didSet { actionsSuspended = false } }
@@ -429,6 +434,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     var currentSource: ((String) -> SearchSource?)?
     var applicationTitle: ((String) -> String?)?
+    var allowsDefaultSelection: ((ResultItem) -> Bool)?
     var isFavorite: ((ResultItem) -> Bool)?
     var onToggleFavorite: ((ResultItem) -> Void)?
     var onPointerSelection: (() -> Void)?
@@ -519,6 +525,12 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     override func layout() {
         super.layout()
         if scroll.frame != bounds { scroll.frame = bounds }
+        // Reflow may move the selected tile by many rows. Follow it only if it
+        // was in view before resizing, respecting a user who scrolled away.
+        if gridMode, grid.frame.size != bounds.size, !scrolling, selectedRow >= 0,
+           grid.collection.indexPathsForVisibleItems().contains(IndexPath(item: selectedRow, section: 0)) {
+            revealSelectionAfterLayout = true
+        }
         if grid.frame != bounds { grid.frame = bounds }
         let width = scroll.contentSize.width
         if table.tableColumns[0].width != width { table.tableColumns[0].width = width }
@@ -538,7 +550,8 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         cancelPendingRefresh(); hideHover(immediately: true)
         refreshing = true
         self.result = result; reloadTable()
-        select(selection)
+        awaitingFirstMatch = result.count == 0 && selection >= 0
+        if selection < 0 || (selection == 0 && !canSelectFirstMatch) { deselect() } else { select(selection) }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
         scroll.reflectScrolledClipView(scroll.contentView)
         updateSelection(animated: false); refreshing = false
@@ -548,7 +561,8 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         cancelPendingRefresh()
         if preservingViewport && (scrolling || dragging || menuTracking) { pendingClear = true; return }
         let hadSelection = selectedRow >= 0
-        cancelPress(); result = nil; selectionIdentity = nil; grid.reload(count: 0, selection: -1); gridNeedsReload = false
+        cancelPress(); result = nil; selectionIdentity = nil; awaitingFirstMatch = false
+        grid.reload(count: 0, selection: -1); gridNeedsReload = false
         selectedRow = -1; reloadTable(); syncTableSelection()
         updateSelection(animated: false); hideHover(immediately: true)
         if hadSelection && !refreshing { onSelection?() }
@@ -565,6 +579,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         guard range.location != NSNotFound, range.length > 0 else { return }
         table.reloadData(forRowIndexes: IndexSet(integersIn: range.location..<NSMaxRange(range)), columnIndexes: IndexSet(integer: 0))
     }
+    private var canSelectFirstMatch: Bool {
+        guard let allowsDefaultSelection, let first = item(at: 0) else { return true }
+        return allowsDefaultSelection(first)
+    }
     func refresh(_ result: SearchPresentation) {
         // Coalesce before comparing potentially millions of rows during a gesture.
         guard !scrolling, !dragging, !menuTracking else { pendingRefresh = result; return }
@@ -576,16 +594,17 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         pendingRefresh = nil; pendingClear = false
         let origin = scroll.contentView.bounds.origin
         var row = selectedRow
-        if action == .reloadPreservingViewport {
-            // A missing navigation target leaves a populated list deliberately
-            // unselected. A passive update must not arm Return on the first row.
-            if let identity = selectionIdentity {
-                row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? selectedRow
-            } else if previous?.query.raw != result.query.raw || previous?.count == 0 {
-                row = 0
-            }
-        }
         refreshing = true; self.result = result
+        if action == .reloadPreservingViewport {
+            // Only the first match of a new search gets a default selection. A
+            // removed target stays unselected, even across an interim empty list.
+            if let identity = selectionIdentity {
+                row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? -1
+            } else if previous?.query.raw != result.query.raw || awaitingFirstMatch {
+                row = canSelectFirstMatch ? 0 : -1
+            }
+            awaitingFirstMatch = row >= 0 && result.count == 0
+        }
         if gridMode {
             if action != .replaceResult { tableNeedsReload = true }
             if action == .reloadPreservingViewport { setSelection(row, reveal: false) }

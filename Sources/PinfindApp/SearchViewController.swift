@@ -93,6 +93,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private var quickQuery = ""
+    private var lostQuickSelection = false
+    private var launchingApplications = Set<String>()
+    private var launchContext = 0
     private var quickApplicationPaths: Set<String> { Set(quickResults.items.compactMap(\.applicationPath)) }
     private var calculationOnly = false
     private var selectedQuickResult: QuickResult? {
@@ -136,7 +139,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private(set) var browsingResults = false
     var previewWithSpace: Bool { preferences.object(forKey: "previewWithSpace") as? Bool ?? true }
     private func setBrowsing(_ browsing: Bool) {
-        if browsing { restoreViewport = nil }
+        if browsing { restoreViewport = nil; lostQuickSelection = false }
         browsingResults = browsing
         footer.spacePreview = browsing && previewWithSpace
     }
@@ -313,6 +316,15 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             guard let self, let app = self.applicationCatalog.index?.byPath[path] else { return nil }
             return self.browsingApplications || app.browser != nil ? app.title : nil
         }
+        results.allowsDefaultSelection = { [weak self] item in
+            guard let self, item.kind == 2 else { return true }
+            if self.hiddenScrollOrigin != nil, self.selectionAnchor?.path == item.path { return true }
+            // A literal bundle name can match the suffix of another disk result.
+            // Require an explicit selection before Return can launch that result.
+            let query = LauncherApplication.normalize(self.searchField.text)
+            guard query.count > 4, query.hasSuffix(".app"), !query.contains(where: { "*?/|:\"".contains($0) }) else { return true }
+            return LauncherApplication.normalize(item.name) == query
+        }
         applicationCatalog.onChange = { [weak self] in
             guard let self, !self.filters.aiSelected else { return }
             if self.browsingApplications { self.startSearch(preserveSelection: true) }
@@ -392,6 +404,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 if self.selectionAnchor?.path != item.path { _ = self.previewGeneration.next() }
                 self.selectionAnchor = (item.source.id, item.source.store, item.id, item.path)
                 if self.guide?.hasResult == true { self.reportGuideResults() }
+            } else if let self, self.results.result != nil, self.results.selectedRow < 0 {
+                self.selectionAnchor = nil
             }
         }
         results.onContextMenu = { [weak self] _ in self?.contextMenu() }
@@ -538,6 +552,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         _ = previewGeneration.next()
     }
     func panelWillHide() {
+        launchContext &+= 1
         liveSearchActive = false
         cancelPendingPreviews()
         // Hidden windows need no in-flight model/content query. Preserve the last
@@ -613,6 +628,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if let path = similarityPath, searchField.text != L10n.text("semantic.reference", URL(fileURLWithPath:path).lastPathComponent) { clearSimilarityMode() }
         if !actionPalette.isHidden { closeActions(refresh: false) }
         if !preserveSelection {
+            launchContext &+= 1; lostQuickSelection = false; selectionAnchor = nil
             results.suspendFileActions()
             _ = previewGeneration.next()
             _ = conversationOpenGeneration.next(); openingConversation = nil
@@ -770,7 +786,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 found = SearchPresentation(result)
             }
             let anchoredRow = anchor.flatMap { found.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) }
-            let row = anchoredRow ?? 0
+            let row = anchoredRow ?? (anchor == nil ? 0 : -1)
             let base = contentOnly ? found.supplement([], options: options, only: true) : found
             let hasProviders = supplementary != nil || semantic != nil
             func combined(_ hits: [SupplementaryHit]) -> SearchPresentation? {
@@ -849,9 +865,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let selection: Int?
         if let state = restoreViewport {
             selection = state.quickKey.flatMap { key in items.firstIndex { $0.targetKey == key } }
+            lostQuickSelection = state.quickKey != nil && selection == nil
         } else if preserveSelection && sameQuery {
-            selection = previous.flatMap { target in items.firstIndex { $0.targetKey == target.targetKey } }
-                ?? (!browsingResults && results.selectedItem == nil && !items.isEmpty ? 0 : nil)
+            if let previous {
+                selection = items.firstIndex { $0.targetKey == previous.targetKey }
+                if selection == nil {
+                    lostQuickSelection = true
+                    closeActions(refresh: false)
+                }
+            } else {
+                selection = !lostQuickSelection && !browsingResults && results.selectedItem == nil && !items.isEmpty ? 0 : nil
+            }
         } else { selection = items.isEmpty ? nil : 0 }
         quickQuery = text; quickResults.show(items, selection: selection)
         if !items.isEmpty { reportGuideResults() }
@@ -885,6 +909,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private func selectQuickResult(_ index: Int?) {
+        if index != nil { lostQuickSelection = false }
         quickResults.selectedIndex = index
         if index != nil { results.deselect(); quickLook.close() }
         updateQuickFooter()
@@ -902,9 +927,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 library.record(currentSearch); hidePanel?()
             } else { footer.warning = true; footer.text = L10n.text("workspace.actionFailed", shortcut.name) }
         case .application(let app):
-            let search = currentSearch
+            guard launchingApplications.insert(app.path).inserted else { return }
+            let search = currentSearch, context = launchContext
             launchApplication(URL(fileURLWithPath: app.path)) { [weak self] success in
                 guard let self else { return }
+                self.launchingApplications.remove(app.path)
+                guard context == self.launchContext, self.selectedQuickResult == .application(app) else { return }
                 if success { self.guide?.send(.useResult); self.usage.record(query: search.query, target: "app:" + app.path); self.library.record(search); self.hidePanel?() }
                 else { self.footer.warning = true; self.footer.text = L10n.text("quick.failed") }
             }
@@ -947,6 +975,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             }
             if command && ["y", "d"].contains(key) && !event.modifierFlags.contains(.shift) { return true }
             if event.keyCode == 49 && browsingResults && previewWithSpace { return true }
+        } else if lostQuickSelection && event.keyCode == 125 && !command {
+            setBrowsing(true); selectQuickResult(0); return true
         } else if [126, 115].contains(event.keyCode) && (command || results.selectedRow <= 0 || event.keyCode == 115) {
             setBrowsing(true); selectQuickResult(command || event.keyCode == 115 ? 0 : quickResults.items.count - 1); return true
         }
@@ -1036,7 +1066,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 results.deselect(); selectionAnchor = nil
             }
         }
-        if selectedQuickResult != nil { results.deselect() }
+        if selectedQuickResult != nil || lostQuickSelection {
+            results.deselect(); selectionAnchor = nil
+        }
         synchronizeQuickVisibility(); updateQuickFooter()
         reportGuideResults(result)
     }
@@ -1346,8 +1378,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook.end(panel) }
 
     private var currentSearch: SavedSearch {
-        SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder,
-                    includeSubfolders: browsingFolder ? recursiveFolder : nil, installedApplications: browsingApplications ? true : nil, kind: filters.options.kind,
+        return SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder,
+                    includeSubfolders: browsingFolder ? recursiveFolder : nil, installedApplications: browsingApplications ? true : nil,
+                    conversations: filters.aiSelected ? true : nil, kind: filters.options.kind,
                     sort: FilterBar.sortName(filters.options.sort), ascending: filters.options.ascending, assetFilter: toolsBar.refinement.media == .all ? nil : toolsBar.refinement.media, finderTag: toolsBar.refinement.tag.isEmpty ? nil : toolsBar.refinement.tag, minWidth: toolsBar.refinement.minWidth, minHeight: toolsBar.refinement.minHeight, captured: toolsBar.refinement.captured, captureMonth: toolsBar.refinement.captureMonth)
     }
     private func scheduleHistory() {
@@ -1365,7 +1398,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func toggleFileFavorite(_ item: ResultItem) {
         guard !results.actionsSuspended else { return }
-        fileFavorites.toggle(FileFavorite(sourceID: item.source.id, path: item.path, sourceName: item.source.displayName))
+        var file = FileFavorite(sourceID: item.source.id, path: item.path, sourceName: item.source.displayName)
+        if item.source.isOnline && !fileFavorites.contains(sourceID: file.sourceID, path: file.path) {
+            // Capture identity now. Bookmark creation can run later on the reconciliation queue.
+            file.identity = FileFavorites.identity(of: URL(fileURLWithPath: file.path))
+        }
+        fileFavorites.toggle(file)
         if item.source.isOnline { fileFavorites.reconcile(force: true) { [weak self] changed in if changed { self?.results.localize() } } }
         results.localize(); searchField.focus()
     }
@@ -1386,6 +1424,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             hint.isEnabled = false; favoriteMenu.addItem(hint)
         }
         for file in fileFavorites.files {
+            let available = file.identity != nil && fileFavorites.contains(sourceID: file.sourceID, path: file.path)
+                && searchSources.contains { $0.id == file.sourceID && $0.isOnline }
             let parent = URL(fileURLWithPath: file.path).deletingLastPathComponent().lastPathComponent
             let label = String(file.name.prefix(60)) + " · " + String(parent.prefix(28))
             let item = NSMenuItem(title: label, action: nil, keyEquivalent: "")
@@ -1394,7 +1434,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             for (title, tag) in [(L10n.text("ctx.open"), 0), (L10n.text("ctx.reveal"), 1), (L10n.text("file.unfavorite"), 2)] {
                 let action = NSMenuItem(title: title, action: #selector(fileFavoriteAction(_:)), keyEquivalent: "")
                 action.target = self; action.tag = tag; action.representedObject = file
-                action.isEnabled = tag == 2 || searchSources.contains { $0.id == file.sourceID && $0.isOnline }
+                action.isEnabled = tag == 2 || available
                 actions.addItem(action)
             }
             item.submenu = actions; favoriteMenu.addItem(item)
@@ -1424,26 +1464,29 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     @objc private func fileFavoriteAction(_ sender: NSMenuItem) {
         guard let file = sender.representedObject as? FileFavorite else { return }
         if sender.tag == 2 { fileFavorites.remove(file); results.localize(); return }
-        guard searchSources.contains(where: { $0.id == file.sourceID && $0.isOnline }), FileManager.default.fileExists(atPath: file.path) else {
+        guard searchSources.contains(where: { $0.id == file.sourceID && $0.isOnline }), let url = fileFavorites.validatedURL(for: file) else {
             let alert = NSAlert(); alert.messageText = L10n.text("file.unavailable")
             alert.informativeText = L10n.text("file.unavailable.help") + "\n\n" + file.path
             if let window = view.window { alert.beginSheetModal(for: window) }
             return
         }
-        let url = URL(fileURLWithPath: file.path)
         if sender.tag == 1 { NSWorkspace.shared.activateFileViewerSelecting([url]); hidePanel?() }
-        else if NSWorkspace.shared.open(url) { hidePanel?() }
+        else if openResource(url) { hidePanel?() }
     }
     @objc private func restoreSearch(_ sender: NSMenuItem) {
-        guard var value = sender.representedObject as? SavedSearch else { return }
+        guard var value = sender.representedObject as? SavedSearch, canRestore(value) else { return }
         // Legacy saved scopes used an empty query to browse files. Make that intent explicit.
-        if value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { value.query = "*" }
+        if value.conversations != true && value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { value.query = "*" }
         setBrowsing(false); applySearch(value); startSearch(); searchField.focus()
+    }
+    private func canRestore(_ value: SavedSearch) -> Bool {
+        guard value.conversations == true && !filters.showsConversations else { return true }
+        onSettings?(.chats); return false
     }
     private func applySearch(_ value: SavedSearch) {
         clearSimilarityMode(); adoptedConditions = []; adoptedNaturalWarning = nil
         searchField.text = value.query
-        toolsBar.mode = value.mode; toolsBar.folder = value.folder; filters.options = value.options
+        toolsBar.mode = value.mode; toolsBar.folder = value.folder; filters.restore(value)
         browsingApplications = value.installedApplications == true
         browsingFolder = value.folder != nil && value.includeSubfolders != nil
         recursiveFolder = browsingFolder && value.includeSubfolders == true
@@ -1850,7 +1893,8 @@ extension SearchViewController {
     }
     private var navigationState: SearchNavigationState {
         SearchNavigationState(search: currentSearch, selection: results.selectedItem.map(SearchNavigationState.Selection.init),
-                              quickKey: selectedQuickResult?.targetKey, scroll: results.scrollOrigin)
+                              quickKey: selectedQuickResult?.targetKey, conversationKey: filters.aiSelected ? conversations.selected?.key : nil,
+                              scroll: results.scrollOrigin)
     }
     private func enterApplications() {
         backStack.append(navigationState); backStack = Array(backStack.suffix(30)); forwardStack = []
@@ -1874,11 +1918,13 @@ extension SearchViewController {
         }
     }
     func navigateBack() {
-        guard let state = backStack.popLast() else { return }
+        guard let state = backStack.last, canRestore(state.search) else { return }
+        backStack.removeLast()
         forwardStack.append(navigationState); restoreNavigation(state)
     }
     func navigateForward() {
-        guard let state = forwardStack.popLast() else { return }
+        guard let state = forwardStack.last, canRestore(state.search) else { return }
+        forwardStack.removeLast()
         backStack.append(navigationState); restoreNavigation(state)
     }
     func navigateUp() {
@@ -1949,9 +1995,10 @@ extension SearchViewController {
         case .calculation: add("copyAnswer", "quick.copy", "doc.on.doc") { [weak self] in self?.activateQuickResult() }
         case nil: break
         }
-        if let url {
-            do {
-                add("open", "ctx.open", "arrow.up.forward.app") { [weak self] in self?.openSelected() }
+        if let url, let target = selectedQuickResult {
+            add("open", "ctx.open", "arrow.up.forward.app") { [weak self] in
+                guard let self, self.selectedQuickResult == target else { return }
+                self.activateQuickResult()
             }
             add("alias", "workspace.aliasSelected", "textformat") { [weak self] in self?.editShortcut(SearchShortcut(name: name, destination: url.isFileURL ? url.path : url.absoluteString)) }
             add("copyPath", "ctx.copyPath", "link") { [weak self] in
@@ -2213,6 +2260,8 @@ extension SearchViewController {
 
 extension SearchViewController {
     private func searchConversations(token: Int, preserveSelection: Bool) {
+        let restoredKey = restoreViewport?.conversationKey
+        restoreViewport = nil
         quickResults.show([], selection: nil); results.clear()
         calculationOnly = false; semanticPending = false; semanticAttempted = false
         pendingNewSearch = nil; selectionAnchor = nil; diagnostics = []
@@ -2228,17 +2277,17 @@ extension SearchViewController {
             conversationQuery = ""; conversationWindow?.close()
             footer.text = L10n.text("topicsDone", String(manager.count)); return
         }
-        let sameQuery = conversationQuery == text
+        let keepResults = preserveSelection && conversationQuery == text && !conversations.topics.isEmpty
         conversationQuery = text; searchInFlight = true
-        if conversations.topics.isEmpty { conversations.setMessage(L10n.local("正在查找本地对话…", "Searching local conversations…"), setup: false) }
         footer.text = L10n.local("正在查找本地对话…", "Searching local conversations…")
+        if !keepResults { conversations.setMessage(footer.text, setup: false) }
         manager.search(text == "*" ? "" : text, provider: nil, limit: 500) { [weak self] response in
             guard let self, self.filters.aiSelected, self.generation.current(token) else { return }
             self.searchInFlight = false
             switch response {
             case .success(let result):
-                self.conversations.show(result.topics, preserveSelection: preserveSelection && sameQuery)
-                self.footer.actionable = !result.topics.isEmpty
+                self.conversations.show(result.topics, preserveSelection: keepResults, restoring: restoredKey)
+                self.footer.actionable = self.conversations.selected != nil
                 self.footer.text = L10n.local("本地对话 ", "Local conversations ") + String(result.topics.count) + (result.hasMore ? "+" : "") + " · " + Presentation.elapsedText(result.elapsedMs) + " ms"
                 if result.topics.isEmpty && manager.indexing {
                     self.conversations.setMessage(L10n.local("还没有匹配的对话，已开启的来源正在同步", "No matches yet. Enabled sources are still syncing."), setup: false)

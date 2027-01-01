@@ -133,6 +133,31 @@ final class QuickSearchTests: XCTestCase {
         checkSafari()
         XCTAssertTrue(c.contextBar.depth.isHidden); XCTAssertFalse(c.browsingFolder)
     }
+    func testInstalledApplicationsSortByContentsWithoutFollowingSymlinks() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let apps = try ["Alpha", "Beta"].enumerated().map { i, name in
+            let bundle = root.appendingPathComponent(name + ".app")
+            let resources = bundle.appendingPathComponent("Contents/Resources")
+            try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+            try Data(repeating: 1, count: i == 0 ? 512 : 256_000).write(to: resources.appendingPathComponent("file"))
+            try Data([1, 2]).write(to: bundle.appendingPathComponent(".hidden"))
+            return LauncherApplication(path: bundle.path, name: name, bundleID: "test." + name)
+        }
+        try FileManager.default.createSymbolicLink(atPath: apps[0].path + "/alias", withDestinationPath: apps[1].path)
+        let index = ApplicationIndex(apps)
+        func sizes(_ text: String, ascending: Bool = false) throws -> [UInt64] {
+            let options = SearchOptions(sort: .size, ascending: ascending, kind: 2)
+            let result = try XCTUnwrap(index.search(.parse(text), options: options, cancelled: { false }))
+            return result.items.map { index.store.size($0) }
+        }
+        XCTAssertNil(index.search(.parse("*"), options: .init(sort: .size, kind: 2), cancelled: { true }))
+        XCTAssertEqual(try sizes("*"), [256_002, 514])
+        XCTAssertEqual(try sizes("a", ascending: true), [514, 256_002])
+        XCTAssertEqual(try sizes("*.app"), [256_002, 514])
+        let filtered = try XCTUnwrap(ApplicationIndex(apps).search(.parse("size:>1kb"), options: .init(kind: 2), cancelled: { false }))
+        XCTAssertEqual(filtered.total, 1)
+    }
     func testInstalledApplicationSearchRespectsPinyinPreference() throws {
         let c = controller()
         let index = try XCTUnwrap(c.applicationCatalog.index)
@@ -297,6 +322,42 @@ final class QuickSearchTests: XCTestCase {
         c.launchApplication = { _, completion in completion(false) }; hidden = false
         c.handleKey(key(36, "\r")); XCTAssertFalse(hidden); XCTAssertTrue(c.footer.warning)
         XCTAssertEqual(c.footer.text, L10n.text("quick.failed"))
+    }
+    func testLaunchIsSingleFlightAndOldCallbacksCannotChangeANewSearch() throws {
+        let c = controller()
+        var requests = [(Bool) -> Void](), hides = 0
+        c.launchApplication = { _, done in requests.append(done) }
+        c.hidePanel = { hides += 1 }
+        c.searchField.text = "Safari"; c.startSearch()
+        for _ in 0..<2 { XCTAssertTrue(c.handleKey(key(36, "\r"))) }
+        XCTAssertEqual(requests.count, 1)
+        c.searchField.text = "report"; c.startSearch()
+        try XCTUnwrap(requests.first)(true)
+        XCTAssertEqual(hides, 0)
+        c.searchField.text = "Safari"; c.startSearch()
+        XCTAssertTrue(c.handleKey(key(36, "\r")))
+        c.panelWillHide(); c.panelWillShow()
+        try XCTUnwrap(requests.last)(false)
+        XCTAssertFalse(c.footer.warning)
+        XCTAssertTrue(c.handleKey(key(36, "\r")))
+        try XCTUnwrap(requests.last)(true)
+        XCTAssertEqual(hides, 1)
+    }
+    func testCatalogRemovalInvalidatesPaletteAndDoesNotArmAnotherLauncher() throws {
+        let c = controller()
+        let preview = LauncherApplication(path: "/Applications/Safari Preview.app", name: "Safari Preview", bundleID: "test.preview")
+        c.applicationCatalog.replace([safari, preview])
+        c.searchField.text = "Safari"; c.startSearch()
+        c.launchApplication = { _, _ in XCTFail("A stale action must not launch the replacement") }
+        XCTAssertTrue(c.handleKey(key(40, "k", .command)))
+        let open = try XCTUnwrap(c.actionPalette.actions.first { $0.id == "open" })
+        c.applicationCatalog.replace([preview])
+        XCTAssertTrue(c.actionPalette.isHidden); XCTAssertNil(c.quickResults.selectedIndex)
+        c.startSearch(preserveSelection: true)
+        XCTAssertTrue(c.handleKey(key(36, "\r")))
+        XCTAssertTrue(c.handleKey(key(125, "\u{f701}")))
+        XCTAssertEqual(c.quickResults.selectedIndex, 0)
+        open.run()
     }
     func testQuickAnswersRespectContentScopeAndCategory() {
         let c = controller(); c.searchField.text = "128*3"

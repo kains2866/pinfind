@@ -74,6 +74,21 @@ struct ApplicationIndex {
         byPath = Dictionary(apps.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    // Only size queries pay for a package walk. Keep the measured sizes on this
+    // in-memory catalog, never on the user's disk index or under its read lock.
+    private func measureSizes(_ ids: [UInt32], cancelled: () -> Bool) -> Bool {
+        let missing = store.read { ids.filter { store.size($0) == 0 } }
+        for id in missing {
+            guard !cancelled(), let app = byID[id] else { return false }
+            guard let bytes = Scanner.packageSize(at: app.path, cancelled: cancelled), bytes > 0 else { continue }
+            store.write {
+                store.sizeC[Int(id)] = IndexStore.encodeSize(bytes)
+                store.version &+= 1
+            }
+        }
+        return !cancelled()
+    }
+
     func search(_ query: Query, options: SearchOptions, cancelled: () -> Bool) -> SearchResult? {
         // Use launcher aliases for ordinary names. Leave explicit file syntax to the file matcher.
         let text = LauncherApplication.normalize(query.raw)
@@ -84,6 +99,12 @@ struct ApplicationIndex {
             return true
         }
         guard listing || (plain && !text.hasSuffix(".app") && !text.contains("\"")) else {
+            let filtersSize = query.clauses.contains { clause in
+                clause.alternatives.contains { if case .size = $0.matcher { return true }; return false }
+            }
+            if options.sort == .size || filtersSize {
+                guard measureSizes(Array(byID.keys), cancelled: cancelled) else { return nil }
+            }
             return Searcher.search(query, options: options, in: store, isCancelled: cancelled)
         }
         let started = CFAbsoluteTimeGetCurrent()
@@ -95,9 +116,15 @@ struct ApplicationIndex {
             else if let score = app.score(text, pinyin: options.pinyin, allowSingleLetterSubstring: true) { matches.append((id, app, score)) }
             else if words.count > 1 && words.allSatisfy({ app.score($0, pinyin: options.pinyin, allowSingleLetterSubstring: true) != nil }) { matches.append((id, app, 40)) }
         }
+        var sizes = [UInt32: UInt64]()
+        if options.sort == .size {
+            guard measureSizes(matches.map(\.id), cancelled: cancelled) else { return nil }
+            store.read { for match in matches { sizes[match.id] = store.size(match.id) } }
+        }
         matches.sort { a, b in
             if options.sort == .relevance, a.score != b.score { return a.score < b.score }
             if options.sort == .modified, a.app.modified != b.app.modified { return options.ascending ? a.app.modified < b.app.modified : a.app.modified > b.app.modified }
+            if options.sort == .size, let x = sizes[a.id], let y = sizes[b.id], x != y { return options.ascending ? x < y : x > y }
             let order = a.app.title.localizedStandardCompare(b.app.title)
             if order == .orderedSame { return a.app.path < b.app.path }
             return options.sort == .name && !options.ascending ? order == .orderedDescending : order == .orderedAscending

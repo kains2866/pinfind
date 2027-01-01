@@ -20,7 +20,7 @@ Press **⌘⇧L** and type a filename. Name search works without extra models or
 
 Requires Apple silicon and macOS 14 or later. Tested on macOS 27.0.1. The distribution package uses an Apple Development signature and has not been notarized by Apple.
 
-1. [Download the Pinfind 0.0.4 DMG](https://github.com/kains2866/pinfind/releases/download/pinfind-v0.0.4/Pinfind-0.0.4.dmg). Open it, drag **Pinfind.app** to Applications and open the app from there. [Release notes](https://github.com/kains2866/pinfind/releases/tag/pinfind-v0.0.4) · [Build locally](#build)
+1. [Download the Pinfind 0.0.5 DMG](https://github.com/kains2866/pinfind/releases/download/pinfind-v0.0.5/Pinfind-0.0.5.dmg). Open it, drag **Pinfind.app** to Applications and open the app from there. [Release notes](https://github.com/kains2866/pinfind/releases/tag/pinfind-v0.0.5) · [Build locally](#build)
 2. If macOS cannot verify the developer on first launch, check the download source. If you trust the copy, go to **System Settings → Privacy & Security**, scroll to Security, click **Open Anyway** for Pinfind and confirm. [Apple’s instructions](https://support.apple.com/en-us/102445)
 3. Press **⌘⇧L** and try a filename. For words inside files, add a folder in **Settings → Content** and let indexing finish. Press **⌘⇧Y** on a content match to see its text or jump to the relevant PDF page.
 
