@@ -14,7 +14,7 @@ The local content database stores plaintext. See [privacy](PRIVACY.md).
 
 Pinfind distribution packages use Apple Development signing without Apple
 notarization. Local source builds default to ad-hoc signing. Download the DMG
-from [this repository's releases](https://github.com/kains2866/fox-find/releases)
+from [this repository's releases](https://github.com/kains2866/pinfind/releases)
 and compare its SHA-256 with the published digest. If macOS cannot verify the
 developer, use [Open Anyway for Pinfind](docs/GETTING-STARTED.md#first-launch)
 only after confirming the source. If macOS reports malware or damage, or the

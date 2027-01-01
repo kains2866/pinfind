@@ -23,6 +23,6 @@ A native guide starts after the welcome screen for new users. Existing users can
 - `GuideSettingsHeader`: the same visual language beside real content settings; native folder picker and system permissions.
 - Content updates are coalesced. The first usable text is published once per indexing pass from the worker queue; later records retain the existing batching behavior.
 
-UI snapshots use DEBUG-only `--guide search|result|contentOffer|contentSetup|contentSearch|success`, with optional `--guide-content empty|indexing|ready|paused|error`. Always supply a synthetic `--db` and isolated `LOCALFIND_TEST_PROFILE`; `contentSetup` uses `--state settings`. These controls are unavailable in release builds.
+UI snapshots use DEBUG-only `--guide search|result|contentOffer|contentSetup|contentSearch|success`, with optional `--guide-content empty|indexing|ready|paused|error`. Always supply a synthetic `--db` and isolated `PINFIND_TEST_PROFILE`; `contentSetup` uses `--state settings`. These controls are unavailable in release builds.
 
 Tests cover upgrade/skip persistence, real-event progression, content readiness, IME/Escape, focus preservation, compact layouts, action-menu coexistence, index notifications and list/grid stability. Screenshots cover both appearances and languages. System permission prompts and older macOS hardware still require manual acceptance on those systems.

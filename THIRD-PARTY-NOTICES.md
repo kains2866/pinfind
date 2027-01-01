@@ -13,14 +13,14 @@ Complete notices are retained in `LICENSES/` and copied into every app package b
 | xxHash bundled with llama.cpp | [BSD 2-Clause](LICENSES/llama.cpp-hash-xxhash.txt) |
 | [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) in update-enabled builds | The framework's full `LICENSE` is distributed as `Contents/Resources/Sparkle-LICENSE` |
 
-DigUp-derived material includes `Sources/LlamaRuntime/`, the CLlama module map, `Sources/FoxFindSemanticCore/ModelFiles.swift`, the llama build script and patch, and image fixtures in `Tests/FoxFindContentTests/Fixtures/`. Integration changes and surrounding Fox Find code are not attributed to DigUp.
+DigUp-derived material includes `Sources/LlamaRuntime/`, the CLlama module map, `Sources/PinfindSemanticCore/ModelFiles.swift`, the llama build script and patch, and image fixtures in `Tests/PinfindContentTests/Fixtures/`. Integration changes and surrounding Pinfind code are not attributed to DigUp.
 
-The local conversation adapters and index in `Sources/FoxFindApp/AITopics/` include
+The local conversation adapters and index in `Sources/PinfindApp/AITopics/` include
 Oil Find code from revision `e63c7150ccbd401a1375c08215d1386b56dd9471`, under the retained
 Oil Find MIT license. Provider artwork identifies Codex, Claude and WorkBuddy.
 The respective owners retain their rights. Pinfind's MIT license excludes this artwork. Original artwork
 sources and ownership notices are preserved in `TopicIcons/README.txt`
-inside the application resource bundle (source: `Sources/FoxFindApp/Resources/TopicIcons/README.txt`).
+inside the application resource bundle (source: `Sources/PinfindApp/Resources/TopicIcons/README.txt`).
 
 ## Optional model download
 
@@ -29,7 +29,7 @@ Weights are **not included** in source or application archives. Download starts 
 - Original: [Google EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2), published as Apache-2.0.
 - Distribution: [ggml-org/embeddinggemma-2-GGUF](https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/tree/bfcd298762cc34d0357ece5ebdd31791a3a374d8).
 - Revision: `bfcd298762cc34d0357ece5ebdd31791a3a374d8`.
-- File names, sizes and SHA-256 checks: `Sources/FoxFindSemanticCore/ModelFiles.swift`.
+- File names, sizes and SHA-256 checks: `Sources/PinfindSemanticCore/ModelFiles.swift`.
 - Text + media download: 864,676,480 bytes (about 865 MB).
 
 Their license is separate from Pinfind's MIT license. If you redistribute weights yourself, retain their applicable license and notices too.

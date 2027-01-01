@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Check the selected source tree before publication; never inspect user data."""
 from pathlib import Path
+import json
 import re
+import plistlib
 import subprocess
 
 root = Path(__file__).resolve().parents[1]
 files = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=root).decode().split('\0')
 errors = []
+previous_extension = plistlib.loads((root / 'docs/references/previous-release.plist').read_bytes())['IndexExtension']
 for name in filter(None, files):
     path = root / name
     if path.is_symlink():
         errors.append(f'Unexpected source symlink: {name}')
     if not path.is_file():
         continue
-    if path.is_symlink() or any(x in path.parts for x in ('Vendor', '.build', 'Pro')) or path.suffix in {'.gguf', '.oilfind', '.sqlite', '.db', '.p12', '.key'}:
+    if path.is_symlink() or any(x in path.parts for x in ('Vendor', '.build', 'Pro')) or path.suffix in {'.gguf', '.' + previous_extension, '.pinfind', '.sqlite', '.db', '.p12', '.key'}:
         errors.append(f'Unexpected distribution file: {name}')
     try:
         body = path.read_text()
@@ -25,8 +28,11 @@ for name in filter(None, files):
     if any(re.search(pattern, body) for pattern in checks):
         errors.append(f'Potential credential or personal development path: {name}')
 
-for name in ('LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'LICENSES/Oil-Find-MIT.txt',
-             'LICENSES/DigUp-MIT.txt', 'LICENSES/llama.cpp-MIT.txt', 'PRIVACY.md'):
+licenses = json.loads((root / 'LICENSES/sources.json').read_text())
+if len(licenses) < 7:
+    errors.append('Incomplete third-party license inventory')
+for name in ('LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'PRIVACY.md',
+             *(f'LICENSES/{name}' for name in licenses)):
     if not (root / name).is_file():
         errors.append(f'Missing notice: {name}')
 if 'Copyright (c) 2026 Lin Zhihuang' not in (root / 'LICENSE').read_text():

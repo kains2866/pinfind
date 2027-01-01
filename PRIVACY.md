@@ -14,8 +14,8 @@ has no analytics SDK, account login or cloud inference.
   source switches. It does not read authentication files, hidden reasoning or tool
   output, and does not connect to providers to fetch cloud histories.
 
-App data uses `~/Library/Application Support/io.github.kains2866.fox-find/`.
-Pinfind reuses this fork's Fox Find profile. Other products' indexes stay separate.
+App data uses `~/Library/Application Support/io.github.kains2866.pinfind/`.
+On the first [upgrade](docs/UPDATES.md) from builds through 44, the app copies its previous local profile into the new location if absent. This can include extracted content and conversation caches. The old directory stays on disk. Clearing the new profile does not clear the previous copy. Other products' profiles stay separate.
 The content database contains **plaintext extracted
 content**. Its folder/file permissions are restricted to the current user;
 the database is not separately encrypted. Other software with access to your
@@ -44,7 +44,7 @@ the system clipboard, where other clipboard applications may access it.
 
 ## Network activity
 
-- At launch, Pinfind checks the public GitHub Releases API for `kains2866/fox-find`
+- At launch, Pinfind checks the public GitHub Releases API for `kains2866/pinfind`
   at most once per 24 hours by default. Turn off **Settings → About → Check for
   Updates Automatically** to check manually only. Requests expose your IP address
   and normal network metadata. They carry no search queries, indexed files or chat
@@ -72,6 +72,7 @@ in a public issue. See the getting-started guide for uninstall instructions.
 
 文件与查询在本机处理。默认在启动时向 GitHub 检查 Pinfind 正式版，每 24 小时最多一次，可在「设置 → 关于」关闭。检查不会发送搜索内容、文件或对话。确认下载更新或本地模型时会联网，服务方可见 IP 地址。内容缓存保存未加密文字，
 受当前用户的文件权限保护。退出/删除 App 不会自动删除缓存，目录权限可在系统设置撤销。
+从 build 44 或更早版本[升级](docs/UPDATES.md)时，首次启动会在新目录不存在时复制旧版数据，可能包括已提取的正文和本地对话缓存。旧目录会保留。清除新版缓存不会删除旧版的副本。
 本地 AI 对话搜索默认关闭，开启后仅只读指定来源的本地可见消息；压缩副本不加密，
 可在设置中关闭并清除，原会话不受影响。复制内容会写入系统剪贴板。
 

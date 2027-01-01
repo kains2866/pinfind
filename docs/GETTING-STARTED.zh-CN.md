@@ -2,11 +2,11 @@
 
 ## 首次打开
 
-退出本分支的旧版 Fox Find。打开 [Pinfind DMG](https://github.com/kains2866/fox-find/releases)，将 **Pinfind.app** 拖到「应用程序」，从那里打开。原有索引和快捷键会保留。
+先退出正在运行的 Pinfind。打开 [Pinfind DMG](https://github.com/kains2866/pinfind/releases)，将 **Pinfind.app** 拖到「应用程序」，从那里打开。
 
 Pinfind 使用 Apple Development 签名，未经 Apple 公证。如果 macOS 无法验证开发者，核实来源后，在「系统设置 → 隐私与安全性」底部找到 Pinfind，点「仍要打开」并确认。这个选项通常在尝试打开后的一小时内可用。系统会记住对该应用的许可。[Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
 
-后续可在「设置 → 关于」[检查更新](UPDATES.md)。
+使用 0.0.3 或更早版本时，请在下一版发布后[手动升级一次](UPDATES.md)。之后可在「设置 → 关于」检查更新。
 
 ## 使用引导
 
@@ -116,5 +116,4 @@ Pages、Numbers、Keynote、XLS 和 PPT 依赖系统导入器，限本机可读�
 ## 卸载
 
 退出 Pinfind，将「应用程序」中的 **Pinfind.app** 移到废纸篓。索引默认保留；
-需要清理时，单独删除 `~/Library/Application Support/io.github.kains2866.fox-find/`。这是本分支的数据目录，
-删除的是索引、缓存和离线目录，不是原始文档。本仓库不提供会操作 Oil Find 的安装/卸载脚本。
+需要清理时，单独删除 `~/Library/Application Support/io.github.kains2866.pinfind/`。这会移除本版的索引、缓存和离线目录。原始文档和[旧版数据目录](references/previous-release.plist)仍会保留。

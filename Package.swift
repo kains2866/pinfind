@@ -9,27 +9,27 @@ let updateTargets: [Target] = sparkle ? [.binaryTarget(
 )] : []
 let runtimeLibrary = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Vendor/llama/lib").path
 let package = Package(
-    name: "FoxFind", platforms: [.macOS(.v14)],
-    products: [.executable(name: "FoxFind", targets: ["FoxFind"]),
-               .executable(name: "foxfind-semantic-worker", targets: ["SemanticWorker"]),
-               .executable(name: "foxfind-cli", targets: ["foxfind-cli"])],
+    name: "Pinfind", platforms: [.macOS(.v14)],
+    products: [.executable(name: "Pinfind", targets: ["Pinfind"]),
+               .executable(name: "pinfind-semantic-worker", targets: ["SemanticWorker"]),
+               .executable(name: "pinfind-cli", targets: ["pinfind-cli"])],
     targets: updateTargets + [
         .systemLibrary(name: "CLlama"),
-        .target(name: "FoxFindSemanticCore"),
-        .target(name: "LlamaRuntime", dependencies: ["CLlama", "FoxFindSemanticCore"], linkerSettings: [.unsafeFlags(["-L", runtimeLibrary])]),
-        .executableTarget(name: "SemanticWorker", dependencies: ["LlamaRuntime", "FoxFindSemanticCore"]),
-        .target(name: "CFoxFind", publicHeadersPath: "include"),
-        .target(name: "FoxFindCore", dependencies: ["CFoxFind"]),
-        .target(name: "FoxFindApp", dependencies: sparkle ? ["FoxFindCore", "Sparkle"] : ["FoxFindCore"],
+        .target(name: "PinfindSemanticCore"),
+        .target(name: "LlamaRuntime", dependencies: ["CLlama", "PinfindSemanticCore"], linkerSettings: [.unsafeFlags(["-L", runtimeLibrary])]),
+        .executableTarget(name: "SemanticWorker", dependencies: ["LlamaRuntime", "PinfindSemanticCore"]),
+        .target(name: "CPinfind", publicHeadersPath: "include"),
+        .target(name: "PinfindCore", dependencies: ["CPinfind"]),
+        .target(name: "PinfindApp", dependencies: sparkle ? ["PinfindCore", "Sparkle"] : ["PinfindCore"],
                 resources: [.copy("Resources/Icons"), .copy("Resources/Guide"), .copy("Resources/TopicIcons")],
                 swiftSettings: sparkle ? [.define("PINFIND_SPARKLE")] : [],
                 linkerSettings: [.linkedLibrary("sqlite3")]),
-        .target(name: "FoxFindContent", dependencies: ["FoxFindApp", "FoxFindCore", "FoxFindSemanticCore"], linkerSettings: [.linkedLibrary("sqlite3")]),
-        .executableTarget(name: "FoxFind", dependencies: ["FoxFindApp", "FoxFindContent"],
+        .target(name: "PinfindContent", dependencies: ["PinfindApp", "PinfindCore", "PinfindSemanticCore"], linkerSettings: [.linkedLibrary("sqlite3")]),
+        .executableTarget(name: "Pinfind", dependencies: ["PinfindApp", "PinfindContent"],
                           linkerSettings: sparkle ? [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])] : []),
-        .executableTarget(name: "foxfind-cli", dependencies: ["FoxFindCore"]),
-        .testTarget(name: "FoxFindCoreTests", dependencies: ["FoxFindCore", "CFoxFind"]),
-        .testTarget(name: "FoxFindUITests", dependencies: ["FoxFindApp", "FoxFindCore"]),
-        .testTarget(name: "FoxFindContentTests", dependencies: ["FoxFindContent", "FoxFindCore", "FoxFindSemanticCore"], resources: [.copy("Fixtures")])
+        .executableTarget(name: "pinfind-cli", dependencies: ["PinfindCore"]),
+        .testTarget(name: "PinfindCoreTests", dependencies: ["PinfindCore", "CPinfind"]),
+        .testTarget(name: "PinfindUITests", dependencies: ["PinfindApp", "PinfindCore"]),
+        .testTarget(name: "PinfindContentTests", dependencies: ["PinfindContent", "PinfindCore", "PinfindSemanticCore"], resources: [.copy("Fixtures")])
     ], swiftLanguageVersions: [.v5]
 )

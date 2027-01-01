@@ -1,0 +1,439 @@
+import AppKit
+import XCTest
+import PinfindCore
+@testable import PinfindApp
+
+final class PinfindPolishTests: XCTestCase {
+    override func setUp() { super.setUp(); _ = NSApplication.shared }
+    func testNarrowFooterKeepsRankingAndRefreshesAccessibilityHelp() throws {
+        defer { L10n.snapshotChinese = nil }
+        for chinese in [false, true] {
+            L10n.snapshotChinese = chinese
+            let bar = FooterBar(frame: NSRect(x: 0, y: 0, width: 680, height: Theme.footerHeight))
+            bar.spacePreview = true
+            bar.collectionCount = 100; bar.text = "Old"; bar.statusHelp = "Folder"
+            bar.text = L10n.text("footer.partialContent", "300,003", "5,000")
+            bar.prioritizeRanking(total: 300003, sorted: 5000)
+            bar.layoutSubtreeIfNeeded()
+            let status = try XCTUnwrap(bar.subviews.compactMap { $0 as? NSTextField }.first { $0.toolTip?.contains("Folder") == true })
+            XCTAssertEqual(status.accessibilityHelp(), bar.text + "\nFolder")
+            XCTAssertGreaterThanOrEqual(status.frame.width, status.cell!.cellSize.width)
+            XCTAssertTrue(status.stringValue.contains("5,000"))
+            XCTAssertTrue(status.stringValue.contains("300,003"))
+            bar.frame.size.width = 1200; bar.layoutSubtreeIfNeeded()
+            XCTAssertEqual(status.stringValue, bar.text)
+        }
+    }
+
+    func testFooterActionsNativeLabelFitsBothLanguages() throws {
+        defer { L10n.snapshotChinese = nil }
+        for chinese in [true, false] {
+            L10n.snapshotChinese = chinese
+            let footer = FooterBar(frame: NSRect(x: 0, y: 0, width: 960, height: Theme.footerHeight))
+            footer.layoutSubtreeIfNeeded()
+            let action = try XCTUnwrap(footer.actions.subviews.compactMap { $0 as? KeyHint }.first)
+            let label = action.label
+            let hints = footer.subviews.compactMap { $0 as? KeyHint } + [action]
+            XCTAssertEqual(hints.count, 4)
+            var previous: NSRect?
+            for hint in hints {
+                let cap = hint.cap.convert(hint.cap.bounds, to: footer)
+                let caption = hint.label.convert(hint.label.bounds, to: footer).insetBy(dx: 2, dy: 0)
+                XCTAssertEqual(cap.minY, 12, accuracy: 0.5)
+                XCTAssertEqual(cap.height, 20); XCTAssertGreaterThanOrEqual(cap.width, 28)
+                XCTAssertEqual(caption.minX - cap.maxX, 6, accuracy: 0.5)
+                XCTAssertEqual(caption.midY, cap.midY, accuracy: 0.5)
+                if let previous { XCTAssertEqual(cap.minX - previous.maxX, 20, accuracy: 0.5) }
+                previous = caption
+            }
+            let point = action.cap.convert(NSPoint(x: 10, y: 10), to: footer)
+            XCTAssertTrue(footer.hitTest(point) === footer.actions)
+            var invoked = false
+            footer.onActions = { invoked = true }; footer.actions.performClick(nil)
+            XCTAssertTrue(invoked)
+            invoked = false
+            let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                        windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                                        isARepeat: false, keyCode: 36))
+            footer.actions.keyDown(with: enter)
+            XCTAssertTrue(invoked)
+            XCTAssertTrue(hints[1].label.accessibilityLabel()?.contains("⌘Y") == true)
+            footer.spacePreview = true
+            XCTAssertTrue(hints[1].label.accessibilityLabel()?.contains(L10n.text("hint.space")) == true)
+            XCTAssertEqual(label.stringValue, L10n.text("hint.actions"))
+            XCTAssertGreaterThanOrEqual(label.frame.width, label.cell!.cellSize.width)
+            for (name, hex) in [(NSAppearance.Name.darkAqua, "303544"), (.aqua, "DBE3ED")] {
+                let bg = try XCTUnwrap(AppearancePreferences.color(hex))
+                try XCTUnwrap(NSAppearance(named: name)).performAsCurrentDrawingAppearance {
+                    guard let fg = label.textColor?.usingColorSpace(.sRGB),
+                          let ink = bg.blended(withFraction: fg.alphaComponent, of: fg.withAlphaComponent(1)) else { return XCTFail("Unresolved foreground") }
+                    XCTAssertGreaterThanOrEqual(AppearancePreferences.contrast(ink, bg), 4.5, "Footer over \(hex)")
+                }
+            }
+        }
+    }
+    func testDetachedGuideMatchesParentTopAndBottomAfterResizeAndMove() throws {
+        let screen = try XCTUnwrap(NSScreen.main)
+        guard screen.visibleFrame.width >= 1000 else { throw XCTSkip("Detached guide needs horizontal screen space") }
+        let suite = "PinfindGuideFrame." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = GuideModel(defaults: defaults, returningUser: false); model.send(.start)
+        let parent = NSWindow(contentRect: NSRect(x: screen.visibleFrame.minX + 24, y: screen.visibleFrame.minY + 40, width: 600, height: 650), styleMask: .borderless, backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        let content = FlippedView(frame: NSRect(x: 0, y: 0, width: 600, height: 650))
+        let anchor = NSView(frame: NSRect(x: 20, y: 20, width: 100, height: 30))
+        let overlay = GuideOverlay(model: model, allowsDetached: true)
+        content.addSubview(anchor); content.addSubview(overlay); parent.contentView = content
+        overlay.point(to: anchor, lower: false); parent.orderFront(nil)
+        defer { overlay.removeFromSuperview(); parent.close() }
+        for height: CGFloat in [650, 520, 580] {
+            parent.setFrame(NSRect(x: screen.visibleFrame.minX + 30, y: screen.visibleFrame.minY + 45, width: 600, height: height), display: true)
+            overlay.frame = content.bounds; overlay.needsLayout = true; overlay.layoutSubtreeIfNeeded()
+            let guide = try XCTUnwrap(overlay.detachedFrame)
+            XCTAssertEqual(guide.minY, parent.frame.minY, accuracy: 0.5)
+            XCTAssertEqual(guide.maxY, parent.frame.maxY, accuracy: 0.5)
+            XCTAssertEqual(guide.minX - parent.frame.maxX, 18, accuracy: 0.5)
+        }
+    }
+    func testActionHoverTracksPointerAndKeyboardWithoutExecuting() throws {
+        let palette = SearchActionPalette(frame: NSRect(x: 0, y: 0, width: 350, height: 300))
+        let window = NSWindow(contentRect: palette.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = palette
+        defer { window.close() }
+        var executions = 0
+        palette.show((0..<8).map { SearchAction(id: String($0), title: "Action \($0)", enabled: $0 != 2, run: { executions += 1 }) }, title: "Demo.pdf")
+        palette.layoutSubtreeIfNeeded()
+        func hover(_ row: Int) throws {
+            let rect = palette.table.rect(ofRow: row)
+            let point = palette.table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+            palette.table.mouseMoved(with: event)
+        }
+        XCTAssertEqual(palette.table.selectedRow, 0)
+        try hover(1); XCTAssertEqual(palette.table.selectedRow, 1)
+        try hover(2); XCTAssertEqual(palette.table.selectedRow, 1, "Unavailable commands do not become hover targets")
+        palette.activate(row: 2); palette.activate(row: -1)
+        XCTAssertEqual(executions, 0, "Clicking a disabled row or empty space must not execute the previously selected action")
+        try hover(3); XCTAssertEqual(palette.table.selectedRow, 3)
+        XCTAssertEqual(executions, 0)
+        palette.move(-1); XCTAssertEqual(palette.table.selectedRow, 1, "Keyboard skips the disabled action")
+        palette.activate(); XCTAssertEqual(executions, 1)
+        palette.show([SearchAction(id: "new", title: "New file", run: {})], title: "New.pdf")
+        XCTAssertEqual(palette.table.selectedRow, 0)
+    }
+    func testActionPaletteKeepsScrollbarClearOfLastAction() throws {
+        let previous = L10n.snapshotChinese
+        defer { L10n.snapshotChinese = previous }
+        for chinese in [true, false] {
+            L10n.snapshotChinese = chinese
+            let palette = SearchActionPalette(frame: NSRect(x: 0, y: 0, width: chinese ? 350 : 390, height: 420))
+            let window = NSPanel(contentRect: palette.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.hidesOnDeactivate = false
+            window.contentView = palette
+            defer { window.close() }
+            let commands = (0..<14).map { index in
+                SearchAction(id: String(index), title: index == 13 ? L10n.local("移到废纸篓", "Move to Trash") : L10n.local("文件操作", "File Action") + " \(index + 1)", symbol: index == 13 ? "trash" : "doc", shortcut: "⌘⌫", run: { XCTFail("Scrolling should never execute a command") })
+            }
+            palette.show(commands, title: "pinfind.html"); palette.layoutSubtreeIfNeeded()
+            let scroll = palette.scroll, table = palette.table
+            let scroller = try XCTUnwrap(scroll.verticalScroller as? TransientResultScroller)
+            for dark in [false, true] {
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    guard let color = scroller.thumbColor.usingColorSpace(.sRGB) else { return XCTFail("No sRGB thumb color") }
+                    let background: CGFloat = dark ? 0.10 : 0.96
+                    let gray = color.redComponent * color.alphaComponent + background * (1 - color.alphaComponent)
+                    func luminance(_ gray: CGFloat) -> CGFloat { pow((gray + 0.055) / 1.055, 2.4) }
+                    let ratio = (luminance(max(gray, background)) + 0.05) / (luminance(min(gray, background)) + 0.05)
+                    XCTAssertGreaterThanOrEqual(ratio, 3)
+                }
+            }
+            for _ in 1..<commands.count { palette.move(1) }
+            palette.layoutSubtreeIfNeeded()
+            XCTAssertEqual(table.selectedRow, 13)
+            XCTAssertTrue(table.visibleRect.contains(table.rect(ofRow: 13)))
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: 13, makeIfNecessary: true) as? SearchActionCell)
+            let shortcut = cell.shortcutLabel.convert(cell.shortcutLabel.bounds, to: scroll)
+            let thumb = scroller.convert(scroller.thumbFrame, to: scroll)
+            XCTAssertGreaterThanOrEqual(thumb.minX - shortcut.maxX, 10)
+            XCTAssertGreaterThan(thumb.minX, cell.convert(cell.bounds, to: scroll).maxX)
+            XCTAssertGreaterThanOrEqual(scroll.bounds.maxY - thumb.maxY, 4)
+            XCTAssertEqual(scroller.doubleValue, 1, accuracy: 0.001)
+            XCTAssertFalse(scroll.fadesBottom)
+            if let folder = ProcessInfo.processInfo.environment["PINFIND_PALETTE_CAPTURE"], CGPreflightScreenCaptureAccess() {
+                window.ignoresMouseEvents = true; window.center(); window.orderFront(nil)
+                for dark in [false, true] {
+                    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    table.scrollRowToVisible(0); table.scrollRowToVisible(commands.count - 1)
+                    scroll.revealScrollIndicator(); window.displayIfNeeded()
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.14))
+                    let capture = Process(); capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), "\(folder)/palette-\(chinese ? "zh" : "en")-\(dark ? "dark" : "light").png"]
+                    try capture.run(); capture.waitUntilExit(); XCTAssertEqual(capture.terminationStatus, 0)
+                }
+            }
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                             wheel1: 60, wheel2: 0, wheel3: 0))
+            scroll.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            XCTAssertLessThan(scroller.doubleValue, 1)
+            let start = scroller.thumbFrame
+            func event(_ type: NSEvent.EventType, offset: CGFloat) throws -> NSEvent {
+                let point = scroller.convert(NSPoint(x: start.midX, y: start.midY + offset), to: nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            // Only the XCTest process receives these events, targeted at the synthetic panel.
+            let down = try event(.leftMouseDown, offset: 0)
+            let target = try XCTUnwrap(window.contentView?.hitTest(palette.convert(down.locationInWindow, from: nil)))
+            XCTAssertTrue(target === scroller)
+            let before = scroll.contentView.bounds.minY
+            NSApp.postEvent(try event(.leftMouseUp, offset: -48), atStart: true)
+            NSApp.postEvent(try event(.leftMouseDragged, offset: -48), atStart: true)
+            if window.isVisible { window.sendEvent(down) } else { target.mouseDown(with: down) }
+            XCTAssertLessThan(scroll.contentView.bounds.minY, before)
+            palette.show(Array(commands.prefix(2)), title: "short"); palette.layoutSubtreeIfNeeded()
+            XCTAssertEqual(table.selectedRow, 0)
+            XCTAssertFalse(scroll.scrollIndicatorVisible)
+        }
+    }
+
+    func testDismissalSurvivesManualReplayAndRelaunch() throws {
+        let suite = "PinfindPolish." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let guide = GuideModel(defaults: defaults, returningUser: false)
+        guide.send(.start); guide.dismiss()
+        let relaunched = GuideModel(defaults: defaults, returningUser: true)
+        relaunched.send(.start); XCTAssertFalse(relaunched.active)
+        relaunched.send(.replay); XCTAssertTrue(relaunched.active)
+        XCTAssertFalse(GuideModel(defaults: defaults, returningUser: true).active, "Manual replay must not re-enable startup tips")
+    }
+    func testUnchangedResultsDoNotRefreshGuide() {
+        let suite = "PinfindGuideChanges." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let guide = GuideModel(defaults: defaults, returningUser: false); guide.send(.start)
+        guide.resultsChanged(available: true, previewable: true)
+        var changes = 0; guide.onChange = { changes += 1 }
+        for _ in 0..<100 { guide.resultsChanged(available: true, previewable: true) }
+        XCTAssertEqual(changes, 0)
+        guide.resultsChanged(available: false, previewable: false); XCTAssertEqual(changes, 1)
+    }
+    func testArtworkDecodeBudgetAndMenuIcon() throws {
+        var bytes = 0
+        for name in ["pinfind", "01-search", "02-actions", "03-content"] {
+            let image = try XCTUnwrap(FunctionalIcons.art(name))
+            let cg = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            XCTAssertLessThanOrEqual(max(cg.width, cg.height), name == "pinfind" ? 128 : 640)
+            bytes += cg.bytesPerRow * cg.height
+        }
+        print("GUIDE_DECODE_BYTES \(bytes)")
+        XCTAssertLessThan(bytes, 4_000_000)
+        XCTAssertTrue(try XCTUnwrap(FunctionalIcons.image("status-pinfind")).isTemplate)
+    }
+    func testCompactActionsPreserveNavigationAndExecutionWithoutSearchField() {
+        for chinese in [true, false] {
+            L10n.snapshotChinese = chinese; defer { L10n.snapshotChinese = nil }
+            let controller = SearchViewController(snapshot: true); _ = controller.view
+            controller.view.frame.size = Theme.panelSize; controller.view.layoutSubtreeIfNeeded()
+            let palette = controller.actionPalette
+            XCTAssertLessThanOrEqual(palette.frame.width, 390)
+            var executed = 0
+            palette.show((0..<30).map { index in SearchAction(id: "\(index)", title: "Action \(index)", symbol: "folder", run: { executed = index }) }, title: "A long file name for actions.pdf")
+            palette.layoutSubtreeIfNeeded()
+            XCTAssertEqual(palette.scroll.scrollerStyle, .overlay)
+            XCTAssertFalse(palette.subviews.contains { $0 is NSSearchField })
+            XCTAssertFalse(palette.layer!.masksToBounds)
+            XCTAssertGreaterThan(palette.layer!.shadowOpacity, 0)
+            palette.move(23)
+            XCTAssertEqual(palette.table.selectedRow, 23)
+            palette.activate(); XCTAssertEqual(executed, 23)
+        }
+    }
+    func testTypingAndActionsNeverTurnTheGuidePage() throws {
+        let suite = "PinfindGuideStable." + UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let guide = GuideModel(defaults: defaults, returningUser: false); guide.send(.start)
+        guide.navigate(1)
+        let title = guide.title, message = guide.message, button = guide.primaryTitle
+        for _ in 0..<100 {
+            guide.resultsChanged(available: false, previewable: false)
+            XCTAssertFalse(guide.primaryEnabled)
+            guide.resultsChanged(available: true, previewable: true)
+            guide.send(.useResult)
+            XCTAssertEqual(guide.cardNumber, 2)
+            XCTAssertEqual(guide.title, title); XCTAssertEqual(guide.message, message)
+            XCTAssertEqual(guide.primaryTitle, button)
+        }
+        guide.navigate(-1); guide.returnToLiveStep()
+        guide.resultsChanged(available: true, previewable: true)
+        XCTAssertEqual(guide.cardNumber, 1, "Focusing the editor keeps the tip the user selected")
+        guide.navigate(1); guide.navigate(1); guide.send(.configureContent)
+        XCTAssertEqual(guide.cardStep, .contentSetup, "Explicit setup still opens the live setup guide")
+    }
+    func testColdIconLookupNeverBlocksTheScrollingThreadAndSkipsStaleRequests() {
+        let image = NSImage(size: NSSize(width: 32, height: 32))
+        var resolutions = 0, completions = 0
+        let lock = NSLock()
+        let icons = IconProvider { _, _ in
+            XCTAssertFalse(Thread.isMainThread)
+            lock.lock(); resolutions += 1; lock.unlock()
+            Thread.sleep(forTimeInterval: 0.05) // Simulate slow Launch Services.
+            return image
+        }
+        let start = CFAbsoluteTimeGetCurrent()
+        for i in 0..<40 {
+            _ = icons.icon(name: "fixture.ext\(i)", path: "/fixture/\(i)", flags: 0, kind: 3,
+                           isRelevant: { i == 39 }) { _ in completions += 1 }
+        }
+        let elapsed = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        XCTAssertLessThan(elapsed, 16.7, "Cold rows must not synchronously ask Launch Services")
+        let deadline = Date().addingTimeInterval(3)
+        while !icons.isIdle && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        XCTAssertTrue(icons.isIdle); XCTAssertEqual(completions, 1)
+        lock.lock(); let resolved = resolutions; lock.unlock()
+        XCTAssertEqual(resolved, 1); XCTAssertEqual(icons.discardedRequests, 39)
+        print("PINFIND_COLD_ICONS rows=40 main_ms=\(elapsed) stale_skipped=\(icons.discardedRequests) resolved=\(resolved)")
+    }
+
+    func testApplicationGridUsesActualAppIconAndAppCaption() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("PinfindAppIcon-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Crimson.app")
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let plist: [String: Any] = ["CFBundleIdentifier": "test.pinfind.crimson", "CFBundlePackageType": "APPL", "CFBundleName": "Crimson"]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        let icon = NSImage(size: NSSize(width: 256, height: 256), flipped: false) { rect in
+            NSColor(srgbRed: 0.9, green: 0.1, blue: 0.3, alpha: 1).setFill(); rect.fill(); return true
+        }
+        XCTAssertTrue(NSWorkspace.shared.setIcon(icon, forFile: app.path))
+        var b = ScanBuffer()
+        b.ids = [0, 1]; b.parents = [0, 0]; b.sizes = [0, 0]; b.mtimes = [0, 0]
+        b.flags = [1, 3]; b.depths = [0, 1]; b.kinds = [1, 2]
+        b.nameLens = [0, UInt32("Crimson.app".utf8.count)]; b.nameBytes = Array("Crimson.app".utf8)
+        let store = IndexStore(scan: ScanOutput(buffers: [b], count: 2, homeIndex: .max, elapsed: 0, finishedAt: 0), config: IndexConfig(rootPath: root.path))
+        let source = SearchSource(id: "fixture", displayName: "Fixture", isOnline: true, store: store)
+        let file = ResultItem(detail: nil, id: 1, source: source, name: "Crimson.app", parentPath: root.path, path: app.path, size: 0, modified: Date(), flags: 3, kind: 2)
+        let grid = AssetGridView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+        grid.item = { _ in file }; grid.reload(count: 1, selection: 0); grid.layoutSubtreeIfNeeded()
+        let cell = grid.collectionView(grid.collection, itemForRepresentedObjectAt: IndexPath(item: 0, section: 0))
+        let imageView = try XCTUnwrap(cell.view.subviews.compactMap { $0 as? NSImageView }.first)
+        let deadline = Date().addingTimeInterval(3)
+        var loaded = false
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            if let cg = imageView.image?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let bitmap = NSBitmapImageRep(cgImage: cg)
+                if let color = bitmap.colorAt(x: cg.width / 2, y: cg.height / 2)?.usingColorSpace(.sRGB) {
+                    loaded = color.redComponent > 0.8 && color.greenComponent < 0.25
+                    if loaded { XCTAssertEqual(cg.width, 256) }
+                }
+            }
+        } while !loaded && Date() < deadline
+        XCTAssertTrue(loaded, "App tile must resolve its actual file icon, not the folder placeholder")
+        XCTAssertTrue(cell.view.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == L10n.text("meta.app") })
+    }
+    func testScrollbarTracksTopMiddleBottomWithThinInsetThumb() throws {
+        let scroll = ResultScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
+        scroll.hasVerticalScroller = true; scroll.automaticallyAdjustsContentInsets = false
+        scroll.documentView = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: 1000))
+        scroll.layoutSubtreeIfNeeded()
+        let scroller = try XCTUnwrap(scroll.verticalScroller as? TransientResultScroller)
+        var positions: [CGFloat] = []
+        for fraction: CGFloat in [0, 0.5, 1] {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: fraction * (1000 - scroll.contentView.bounds.height)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            XCTAssertEqual(scroller.doubleValue, Double(fraction), accuracy: 0.001)
+            positions.append(scroller.thumbFrame.minY)
+            XCTAssertEqual(scroller.thumbFrame.width, 4)
+            XCTAssertGreaterThanOrEqual(scroller.thumbFrame.minX, 2)
+            XCTAssertLessThanOrEqual(scroller.thumbFrame.maxX, scroller.bounds.maxX - 2)
+        }
+        XCTAssertLessThan(positions[0], positions[1]); XCTAssertLessThan(positions[1], positions[2])
+        for name: NSAppearance.Name in [.aqua, .darkAqua] {
+            scroll.appearance = NSAppearance(named: name)
+            XCTAssertLessThan(scroller.thumbColor.alphaComponent, 0.3)
+            XCTAssertEqual(scroller.thumbColor.usingColorSpace(.sRGB)?.redComponent, name == .aqua ? 0 : 1)
+        }
+    }
+    func testMenuCommandsHaveConsistentTemplateIconsAndKeepShortcuts() {
+        let delegate = AppDelegate(), menu = delegate.makeMenu()
+        delegate.menuWillOpen(menu)
+        for item in menu.items where !item.isSeparatorItem {
+            XCTAssertNil(item.view, item.title)
+            XCTAssertNotNil(item.image, item.title)
+            XCTAssertEqual(item.image?.isTemplate, true, item.title)
+        }
+        XCTAssertEqual(menu.items.first { $0.action == #selector(AppDelegate.showSettings) }?.keyEquivalent, ",")
+    }
+
+    func testScrollingKeepsResponsivePathAndDefersColdImagesUntilIdle() {
+        XCTAssertTrue(ResultScrollView.isCompatibleWithResponsiveScrolling)
+        let image = NSImage(size: NSSize(width: 32, height: 32))
+        var resolved = 0, completed = 0
+        let lock = NSLock()
+        let icons = IconProvider { _, _ in lock.lock(); resolved += 1; lock.unlock(); return image }
+        icons.setPaused(true)
+        for i in 0..<40 {
+            _ = icons.icon(name: "sample.ext\(i)", path: "/fixture/\(i)", flags: 0, kind: 3) { _ in completed += 1 }
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        lock.lock(); let duringScroll = resolved; lock.unlock()
+        XCTAssertEqual(duringScroll, 0); XCTAssertEqual(completed, 0); XCTAssertTrue(icons.isIdle)
+        icons.setPaused(false)
+        _ = icons.icon(name: "sample.ext39", path: "/fixture/39", flags: 0, kind: 3) { _ in completed += 1 }
+        let deadline = Date().addingTimeInterval(2)
+        while !icons.isIdle && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        lock.lock(); let afterScroll = resolved; lock.unlock()
+        XCTAssertEqual(afterScroll, 1); XCTAssertEqual(completed, 1)
+    }
+    func testLargeGridOnlyLaysOutTheRequestedViewportAndReachesLastItem() throws {
+        let grid = AssetGridView(frame: NSRect(x: 0, y: 0, width: 900, height: 400))
+        let window = NSWindow(contentRect: grid.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = grid
+        defer { window.close() }
+        grid.reload(count: 300_000, selection: 0); grid.layoutSubtreeIfNeeded()
+        let layout = try XCTUnwrap(grid.collection.collectionViewLayout as? AssetGridLayout)
+        let last = try XCTUnwrap(layout.layoutAttributesForItem(at: IndexPath(item: 299_999, section: 0)))
+        let visible = layout.layoutAttributesForElements(in: NSRect(x: 0, y: last.frame.minY - 200, width: 900, height: 400))
+        XCTAssertLessThanOrEqual(visible.count, grid.columns * 4)
+        XCTAssertTrue(visible.contains { $0.indexPath?.item == 299_999 })
+        XCTAssertFalse(layout.shouldInvalidateLayout(forBoundsChange: NSRect(x: 0, y: 500, width: grid.collection.bounds.width, height: 400)))
+        XCTAssertGreaterThanOrEqual(layout.collectionViewContentSize.height, last.frame.maxY)
+        grid.select(299_999, reveal: true); grid.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(grid.collection.selectionIndexPaths, [IndexPath(item: 299_999, section: 0)])
+        XCTAssertTrue(grid.scroll.contentView.bounds.intersects(last.frame), "Keyboard navigation must reveal the final result: \(grid.scroll.contentView.bounds), last \(last.frame), document \(grid.collection.frame)")
+    }
+    func testFilterContentInsetsAndCompactSpacing() {
+        let bar = SearchToolsBar(frame: NSRect(x: 0, y: 0, width: 900, height: Theme.toolsHeight))
+        bar.layoutSubtreeIfNeeded()
+        for button in [bar.scope, bar.refine, bar.match] {
+            XCTAssertEqual(button.iconFrame.midX, button.bounds.midX)
+            XCTAssertEqual(button.iconFrame.midY, button.bounds.midY)
+        }
+        XCTAssertEqual(bar.refine.frame.minX - bar.scope.frame.maxX, 2)
+        XCTAssertEqual(bar.match.frame.minX - bar.refine.frame.maxX, 2)
+    }
+
+    func testSettingsUsesSharedScrollThumbAndPreservesFullContent() throws {
+        let controller = SettingsWindowController(model: SettingsModel(snapshot: true))
+        let window = try XCTUnwrap(controller.window)
+        defer { window.close() }
+        controller.model.excludedPaths = (1...20).map { "/Projects/Excluded/\($0)" }
+        controller.model.selectPage(.scope, in: window)
+        window.contentView?.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        func scrollViews(_ view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+        }
+        let scroll = try XCTUnwrap(scrollViews(try XCTUnwrap(window.contentView)).first)
+        XCTAssertTrue(scroll.verticalScroller is TransientResultScroller)
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height)
+        let bottom = document.bounds.height - scroll.contentView.bounds.height
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom)); scroll.reflectScrolledClipView(scroll.contentView)
+        XCTAssertEqual(scroll.contentView.bounds.minY, bottom, accuracy: 1)
+    }
+
+}

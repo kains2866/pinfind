@@ -1,0 +1,4 @@
+{
+  "retiredNames": ["fox-find", "Fox Find", "FoxFind", "FOX_", "local-find", "Local Find", "LocalFind", "Oil Find", "OilFind", "Oil-Find", "OILF_", "🦊", "狐狸"],
+  "upstreamOnly": ["github.com/livindesign/", "find.oiloil.org", "com.oiloil.find.trial", "LegacyAuthorizationCleanup"]
+}

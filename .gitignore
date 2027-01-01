@@ -2,7 +2,11 @@
 build/
 .swiftpm/
 .DS_Store
-*.oilfind
+# Local indexes and catalogs from previous releases
+*.pinfind
+index.*find
+cli-index.*find
+**/external-drives/*.*find
 node_modules/
 .vercel/
 .env*

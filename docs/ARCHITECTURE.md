@@ -1,19 +1,20 @@
 # Pinfind architecture
 
-Pinfind is a native AppKit/SwiftUI macOS application, with a filename search core
-derived from Oil Find's public MIT source and independently maintained content features.
+Pinfind is a native AppKit/SwiftUI macOS application with a filename search core
+and independently maintained content features. See [origins and licenses](../NOTICE.md).
 See [NOTICE](../NOTICE.md) and [third-party notices](../THIRD-PARTY-NOTICES.md) for provenance.
 
 ## Modules
 
-- `CFoxFind` provides C matching, directory and low-level search primitives.
-- `FoxFindCore` maintains the filename index, queries, persistence and filesystem changes.
-- `FoxFindApp` implements the native search panel, list/grid views, menus, settings and onboarding.
-- `FoxFindContent` handles opt-in content extraction, OCR, PDF page references, SQLite storage and semantic search orchestration.
-- `FoxFindSemanticCore`, `LlamaRuntime`, `SemanticWorker`: embedding contracts, local model runtime and isolated worker process.
+- `CPinfind` provides C matching, directory and low-level search primitives.
+- `PinfindCore` maintains the filename index, queries, persistence and filesystem changes.
+- `PinfindApp` implements the native search panel, list/grid views, menus, settings and onboarding.
+- `PinfindContent` handles opt-in content extraction, OCR, PDF page references, SQLite storage and semantic search orchestration.
+- `PinfindSemanticCore`, `LlamaRuntime`, `SemanticWorker`: embedding contracts, local model runtime and isolated worker process.
 
-The application's bundle identifier is `io.github.kains2866.fox-find`. The local fork stores data in
-`~/Library/Application Support/io.github.kains2866.fox-find/` and leaves existing profiles intact.
+Pinfind stores data in `~/Library/Application Support/io.github.kains2866.pinfind/`.
+The first launch copies the previous profile into an absent destination before opening databases.
+The original profile remains available. See [upgrade behavior](UPDATES.md).
 
 ## Search and presentation
 
@@ -49,8 +50,8 @@ backup of original files. Semantic results are experimental and depend on indexe
 
 ## Updates and delivery
 
-The local fork has its own preferences, application data directory and CLI cache under
-`io.github.kains2866.fox-find`. [Pinfind updates](UPDATES.md) use the fork's GitHub
+Pinfind has its own preferences, application data directory and CLI cache under
+`io.github.kains2866.pinfind`. [Pinfind updates](UPDATES.md) use the project's GitHub
 Releases API for discovery. Eligible builds pass a tag-specific signed appcast to
 Sparkle after user consent. The ordinary source build links to a validated DMG.
 

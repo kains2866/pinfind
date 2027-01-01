@@ -22,7 +22,7 @@ bash scripts/package.sh
 ```
 
 `CI=true` skips time-sensitive/real-machine tests. Real-model acceptance additionally
-requires `FOX_FIND_TEST_MODELS` and `FOX_FIND_TEST_HELPER`; ordinary CI does not
+requires `PINFIND_TEST_MODELS` and `PINFIND_TEST_HELPER`; ordinary CI does not
 download model weights. Never interpret skipped tests as passes.
 
 During interactive development on the user's Mac, run only the affected suite with
@@ -37,8 +37,7 @@ settled; they are not routine checks after every edit.
 The app is written to `build/release/Pinfind.app`. Packaging creates an arm64 ZIP
 and checksum file under `dist/`; it does not install, replace, or delete any app.
 `--debug` builds permit isolated `--snapshot` rendering; release builds do not.
-`PINFIND_SIGN_IDENTITY` selects a local identity. The older `LOCALFIND_SIGN_IDENTITY`
-is accepted for local builds. Named signatures enable Hardened Runtime. The default
+`PINFIND_SIGN_IDENTITY` selects a local identity. Named signatures enable Hardened Runtime. The default
 source build offers manual DMG downloads.
 
 For the [standard distribution](UPDATES.md), run
@@ -63,16 +62,16 @@ executable. `minos` stays at 14.0 and `sdk` should match the selected macOS SDK.
 Read [UI-DESIGN-SYSTEM.md](UI-DESIGN-SYSTEM.md) before changing or adding an
 interface. It records the approved visual language, shared components, interaction
 rules and acceptance checklist. Match the search window's light and dark glass
-in new features, including changes while a window is open. See [workflow validation](validation/2026-10-18-workflow-tools.md)
+in new features, including changes while a window is open. See [workflow validation](references/validation/2026-10-18-workflow-tools.md)
 for the current local acceptance boundary.
 
-Use `FOX_SETTINGS_SNAPSHOTS` with `SettingsPresentationTests` to exercise the three
-appearance choices and the continuous slider. `FOX_GLASS_SNAPSHOTS` enables
+Use `PINFIND_SETTINGS_SNAPSHOTS` with `SettingsPresentationTests` to exercise the three
+appearance choices and the continuous slider. `PINFIND_GLASS_SNAPSHOTS` enables
 WindowServer captures of the synthetic test windows when screen capture is already
-available. `FOX_GLASS_OFFSCREEN` captures the view hierarchy without compositor effects.
+available. `PINFIND_GLASS_OFFSCREEN` captures the view hierarchy without compositor effects.
 Set each variable to a separate output directory. Debug settings snapshots use a
 fictional folder and never open the user's content databases. For content previews
-use an isolated `LOCALFIND_TEST_PROFILE` with an explicit synthetic `--db`.
+use an isolated `PINFIND_TEST_PROFILE` with an explicit synthetic `--db`.
 
 To check native controls in the linked Debug app, add `--settings-glass 0`,
 `60` or `100` to a settings snapshot. This briefly activates the settings window
@@ -85,12 +84,12 @@ Use a live Debug snapshot to check selection, contrast and spacing in an active 
 
 Use `--settings-page` with `general`, `index`, `scope`, `content`, `drives`, `chats` or
 `about`. `--settings-scroll` applies to the selected page. The shortcut example uses
-Option-Space without changing or registering a real shortcut. `FOX_PALETTE_CAPTURE`
+Option-Space without changing or registering a real shortcut. `PINFIND_PALETTE_CAPTURE`
 points to an existing output directory for the action menu wheel and drag test.
 
 ```sh
 bash scripts/build-app.sh --debug
-"build/debug/Pinfind.app/Contents/MacOS/FoxFind" --snapshot "$PWD/build/settings.png" \
+"build/debug/Pinfind.app/Contents/MacOS/Pinfind" --snapshot "$PWD/build/settings.png" \
   --state settings --appearance light --language zh --settings-glass 100
 ```
 
@@ -112,11 +111,11 @@ permission denial, revocation and reauthorization on the signed app before relea
 
 | Directory | Responsibility |
 | --- | --- |
-| `Sources/CFoxFind` | Upstream-derived C matching and directory primitives |
-| `Sources/FoxFindCore` | Filename index, queries, events and persistence |
-| `Sources/FoxFindApp` | Native AppKit UI; bilingual `L10n.swift` |
-| `Sources/FoxFindContent` | Content extraction, SQLite indexes, semantic integration |
-| `Sources/FoxFindSemanticCore`, `Sources/LlamaRuntime`, `Sources/SemanticWorker` | Shared model contracts and isolated embedding helper |
+| `Sources/CPinfind` | Upstream-derived C matching and directory primitives |
+| `Sources/PinfindCore` | Filename index, queries, events and persistence |
+| `Sources/PinfindApp` | Native AppKit UI; bilingual `L10n.swift` |
+| `Sources/PinfindContent` | Content extraction, SQLite indexes, semantic integration |
+| `Sources/PinfindSemanticCore`, `Sources/LlamaRuntime`, `Sources/SemanticWorker` | Shared model contracts and isolated embedding helper |
 
 `PinfindRelease` checks GitHub. `UpdateManager` coordinates the menu, panel and
 About settings. `UpdateTransfer` handles one verified installation with Sparkle.
@@ -125,10 +124,10 @@ Run `scripts/verify-isolation.py` to check the update source, settings and ident
 
 ## Naming and upgrade compatibility
 
-The local app uses `io.github.kains2866.fox-find` for the bundle, preferences,
-Application Support and CLI cache directories. Its URL scheme is `kains-fox-find`.
-Pinfind reuses this fork's `.oilfind` indexes and never migrates other products' profiles.
-The `FoxFind` binary and module names stay stable. Regenerate the app icon from
+The local app uses `io.github.kains2866.pinfind` for the bundle, preferences,
+Application Support and CLI cache directories. Its URL scheme is `kains-pinfind`.
+See [upgrade behavior](UPDATES.md) for the one-time copy from the previous Pinfind profile.
+The main executable is `Pinfind`, with `pinfind-cli` and `pinfind-semantic-worker` as separate products. Regenerate the app icon from
 `Resources/Pinfind.svg` with `bash scripts/render-icon.sh` using librsvg and iconutil.
 Upstream attribution remains in the licenses and notices.
 

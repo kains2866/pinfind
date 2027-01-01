@@ -9,7 +9,8 @@ export PINFIND_SIGN_IDENTITY PINFIND_SPARKLE=1
 info=Resources/Info.plist
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$info")
 build=$(plutil -extract CFBundleVersion raw -o - "$info")
-account=$(plutil -extract CFBundleIdentifier raw -o - "$info")
+# The existing Sparkle private key stays in its original Keychain account.
+account=$(plutil -extract CFBundleIdentifier raw -o - docs/references/previous-release.plist)
 [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && $build =~ ^[1-9][0-9]*$ ]]
 dest=${1:-dist/pinfind-v$version}
 [[ -n $dest && ! -e $dest && ! -L $dest ]] || { echo 'Choose a new output directory' >&2; exit 2; }
@@ -26,7 +27,7 @@ tools=(.build/artifacts/*/Sparkle/bin)
 public=$(plutil -extract SUPublicEDKey raw -o - "$app/Contents/Info.plist")
 [[ $("$tools/generate_keys" --account "$account" -p) == "$public" ]] || { echo 'Public key mismatch' >&2; exit 1; }
 ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/files/Pinfind-$version.zip"
-prefix="https://github.com/kains2866/fox-find/releases/download/pinfind-v$version/"
+prefix="https://github.com/kains2866/pinfind/releases/download/pinfind-v$version/"
 "$tools/generate_appcast" --account "$account" --maximum-deltas 0 --download-url-prefix "$prefix" "$stage/files"
 ditto "$app" "$stage/image/Pinfind.app"
 ln -s /Applications "$stage/image/Applications"
