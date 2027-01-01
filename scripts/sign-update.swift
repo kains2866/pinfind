@@ -3,7 +3,7 @@ import Foundation
 import CryptoKit
 
 let arguments = CommandLine.arguments
-let keyURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/io.github.kains2866.fox-find.release/ed25519.key")
+let keyURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/io.github.kains2866.pinfind.release/ed25519.key")
 if arguments.count == 2 && arguments[1] == "--initialize" {
     if !FileManager.default.fileExists(atPath: keyURL.path) {
         try FileManager.default.createDirectory(at: keyURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -18,7 +18,7 @@ if arguments.count == 2 && arguments[1] == "--initialize" {
 guard arguments.count == 6 else { fatalError("Usage: sign-update.swift archive.zip Info.plist release-tag notes.json output.json") }
 let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: keyURL))
 let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: URL(fileURLWithPath: arguments[2])), format: nil) as! [String: Any]
-guard info["FoxUpdatePublicKey"] as? String == key.publicKey.rawRepresentation.base64EncodedString() else { fatalError("Release key does not match app public key") }
+guard info["PinfindUpdatePublicKey"] as? String == key.publicKey.rawRepresentation.base64EncodedString() else { fatalError("Release key does not match app public key") }
 let archive = URL(fileURLWithPath: arguments[1])
 let tag = arguments[3]
 guard tag.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$"#, options: .regularExpression) != nil else { fatalError("Invalid release tag") }
@@ -26,7 +26,7 @@ let bytes = try Data(contentsOf: archive, options: .mappedIfSafe)
 let notes = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: arguments[4])))
 let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withFullDate]
 let payload: [String: Any] = ["version": info["CFBundleShortVersionString"]!, "build": Int(info["CFBundleVersion"] as! String)!,
-    "url": "https://github.com/kains2866/fox-find/releases/download/\(tag)/\(archive.lastPathComponent)",
+    "url": "https://github.com/kains2866/pinfind/releases/download/\(tag)/\(archive.lastPathComponent)",
     "size": bytes.count, "sha256": SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
     "minimumSystemVersion": info["LSMinimumSystemVersion"]!, "published": formatter.string(from: Date()), "notes": notes]
 let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])

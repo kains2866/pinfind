@@ -52,8 +52,8 @@ print(k.rawRepresentation.base64EncodedString(), k.publicKey.rawRepresentation.b
     plist = contents / 'Info.plist'
     plist.write_bytes(plistlib.dumps(info))
     run('swiftc', '-swift-version', '5', '-DPINFIND_SPARKLE', '-F', artifact / 'Sparkle.xcframework/macos-arm64_x86_64',
-        '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks', 'Sources/FoxFindApp/PinfindRelease.swift',
-        'Sources/FoxFindApp/UpdateTransfer.swift', 'scripts/test_sparkle_update.swift', '-o', binary)
+        '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks', 'Sources/PinfindApp/PinfindRelease.swift',
+        'Sources/PinfindApp/UpdateTransfer.swift', 'scripts/test_sparkle_update.swift', '-o', binary)
     run('bash', 'scripts/embed-sparkle.sh', app)
     for build in [2, 1]:
         info.update(CFBundleVersion=str(build), CFBundleShortVersionString=f'{build}.0.0')

@@ -5,11 +5,11 @@
 	<key>CFBundleDisplayName</key>
 	<string>Pinfind</string>
 	<key>CFBundleExecutable</key>
-	<string>FoxFind</string>
+	<string>Pinfind</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.kains2866.fox-find</string>
+	<string>io.github.kains2866.pinfind</string>
 	<key>CFBundleName</key>
 	<string>Pinfind</string>
 	<key>CFBundlePackageType</key>
@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>0.0.3</string>
 	<key>PinfindUpdateFeedURL</key>
-	<string>https://api.github.com/repos/kains2866/fox-find/releases/latest</string>
+	<string>https://api.github.com/repos/kains2866/pinfind/releases/latest</string>
 	<key>SUPublicEDKey</key>
 	<string>1NLwd+K89B7qkuFZp9xRY9PTL4AlxWj29PlJ57Wp3Xk=</string>
 	<key>SUEnableAutomaticChecks</key>
@@ -36,10 +36,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>io.github.kains2866.fox-find</string>
+			<string>io.github.kains2866.pinfind</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>kains-fox-find</string>
+				<string>kains-pinfind</string>
 			</array>
 		</dict>
 	</array>
@@ -60,6 +60,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Based on Oil Find, Copyright (c) 2026 Lin Zhihuang. Fox Find modifications (c) 2026 Livindesign and contributors. MIT.</string>
+	<string>Pinfind. Upstream copyright (c) 2026 Lin Zhihuang, Livindesign and contributors. MIT. See included notices.</string>
 </dict>
 </plist>

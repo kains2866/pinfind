@@ -12,7 +12,7 @@
 
 | 用途 | 代码入口 | 规则 |
 | --- | --- | --- |
-| 色彩、圆角、间距、状态、动效 | `Sources/FoxFindApp/Theme.swift` | 新界面引用语义 token，不复制十六进制色或另起蓝灰主题 |
+| 色彩、圆角、间距、状态、动效 | `Sources/PinfindApp/Theme.swift` | 新界面引用语义 token，不复制十六进制色或另起蓝灰主题 |
 | 整窗玻璃与标题栏 | `PanelSurface` / `PanelBackground` | AppKit 与 SwiftUI 使用同一整窗背景，标题栏与正文连续覆盖 |
 | 玻璃高光 | `TintPlate` | 分类、列表选中行和视图切换复用无交互衬底，保持原生控件与键盘焦点 |
 | 内容分组 | `GlassSection` | 无独立 blur 的中性灰薄底板，仅用于真实的信息分组 |

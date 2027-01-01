@@ -2,11 +2,11 @@
 
 ## First launch
 
-Quit this fork's older Fox Find app. Open the [Pinfind DMG](https://github.com/kains2866/fox-find/releases), drag **Pinfind.app** to Applications and open it from there. Your indexes and shortcuts carry over.
+Quit any running copy of Pinfind. Open the [Pinfind DMG](https://github.com/kains2866/pinfind/releases), drag **Pinfind.app** to Applications and open it from there.
 
 Pinfind uses an Apple Development signature and has not been notarized by Apple. If macOS cannot verify the developer, confirm that you trust the download, go to **System Settings → Privacy & Security** and click **Open Anyway** for Pinfind. Confirm when prompted. This option is usually available for about an hour after the launch attempt. macOS remembers the exception for this app. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
-For subsequent releases, [check for updates](UPDATES.md) in **Settings → About**.
+Versions through 0.0.3 require a [one-time manual upgrade](UPDATES.md) when the next release is available. After that, check for updates in **Settings → About**.
 
 ## Guided tour
 
@@ -23,7 +23,7 @@ Open **Settings** at the bottom right or press **⌘,**. Choose **Light**, **Dar
 a solid background. Reduce Transparency and Increase Contrast take precedence.
 On a narrow window, the arrow beside the categories opens the full list.
 
-Select an icon in the toolbar at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** lets you check for a stable release, turn off automatic checks and open the [release page](https://github.com/kains2866/fox-find/releases). See [how updates work](UPDATES.md).
+Select an icon in the toolbar at the top of Settings. **General** includes language and the global shortcut. **Index** shows coverage and permissions. **Scope** controls included locations and exclusions. **Drives** manages external drives and offline catalogs. **About** lets you check for a stable release, turn off automatic checks and open the [release page](https://github.com/kains2866/pinfind/releases). See [how updates work](UPDATES.md).
 
 To open Pinfind with **⌘ Space** as well, turn on **Replace Spotlight on ⌘ Space**
 below **Global Shortcut** in **Settings → General**. Allow Pinfind in **System
@@ -141,7 +141,5 @@ separate a filename-index problem from a content-index problem.
 ## Remove Pinfind
 
 Quit Pinfind and move **Pinfind.app** from Applications to Trash. Search data is
-kept unless you separately remove `~/Library/Application Support/io.github.kains2866.fox-find/`.
-That directory belongs to this fork, not Oil Find. Removing it deletes Pinfind
-indexes and catalogs, not your original documents. No upstream uninstall script
-is included in this repository.
+kept unless you separately remove `~/Library/Application Support/io.github.kains2866.pinfind/`.
+Removing that directory deletes Pinfind indexes and catalogs. Your documents and any [previous profile](references/previous-release.plist) remain in place.

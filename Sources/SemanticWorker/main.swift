@@ -1,6 +1,6 @@
 import Foundation
 import LlamaRuntime
-import FoxFindSemanticCore
+import PinfindSemanticCore
 
 func emit(_ value: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: value) {

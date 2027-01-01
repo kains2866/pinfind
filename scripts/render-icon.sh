@@ -15,4 +15,4 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o Resources/Pinfind.icns
 cp "$icons/icon_256x256.png" docs/assets/icon.png
-cp "$icons/icon_128x128.png" Sources/FoxFindApp/Resources/Guide/pinfind.png
+cp "$icons/icon_128x128.png" Sources/PinfindApp/Resources/Guide/pinfind.png

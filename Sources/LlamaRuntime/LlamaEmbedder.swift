@@ -1,6 +1,6 @@
 // Adapted from DigUp (MIT); see THIRD-PARTY-NOTICES.md.
 import CLlama
-import FoxFindSemanticCore
+import PinfindSemanticCore
 import Foundation
 
 /// EmbeddingGemma 2 on llama.cpp (Metal), in this process: the image and audio encoders (mtmd) feed the text model, and
@@ -315,8 +315,8 @@ public final class LlamaEmbedder: Embedder {
     }
 
     /// The GPU left out: where this machine's speed check found its processor faster than its GPU
-    /// (`MeasuredCosts.Speed.device`; the helpers set it before the model loads), or `FOX_FIND_DEVICE=cpu`.
-    nonisolated(unsafe) public static var cpuOnly = ProcessInfo.processInfo.environment["FOX_FIND_DEVICE"] == "cpu"
+    /// (`MeasuredCosts.Speed.device`; the helpers set it before the model loads), or `PINFIND_DEVICE=cpu`.
+    nonisolated(unsafe) public static var cpuOnly = ProcessInfo.processInfo.environment["PINFIND_DEVICE"] == "cpu"
 
     /// A GPU llama.cpp can run on here (Metal on a Mac; CUDA or Vulkan elsewhere, when their backend loaded and found
     /// one), before `cpuOnly` leaves it out.
@@ -346,21 +346,21 @@ public final class LlamaEmbedder: Embedder {
 
     #if !os(macOS)
     /// The threads llama.cpp computes on (what runs on the CPU: all of it on a machine without a GPU): every logical
-    /// processor up to 8, where llama.cpp's default is 4; `FOX_FIND_THREADS` says otherwise. 43 photos, 2026-10-12: an
+    /// processor up to 8, where llama.cpp's default is 4; `PINFIND_THREADS` says otherwise. 43 photos, 2026-10-12: an
     /// i5-8350U laptop (4 cores, 8 threads) 227 s on 4 threads, 174 s on 8; a Core Ultra 9 285K (8 + 16
     /// cores) 48 s on 4, 31 s on 8, 29–30 s on 12, 40 s on 24 (its slow cores hold the others back).
     static let threads: Int32 = {
-        let chosen = ProcessInfo.processInfo.environment["FOX_FIND_THREADS"].flatMap(Int32.init)
+        let chosen = ProcessInfo.processInfo.environment["PINFIND_THREADS"].flatMap(Int32.init)
         return max(1, chosen ?? Int32(min(ProcessInfo.processInfo.activeProcessorCount, 8)))
     }()
 
     /// On Linux and Windows ggml's backends are shared libraries (GGML_BACKEND_DL, scripts/build-llama.sh): the CPU
-    /// variants always, CUDA or Vulkan when the machine has them. They're looked for in $FOX_FIND_BACKENDS, then beside this
+    /// variants always, CUDA or Vulkan when the machine has them. They're looked for in $PINFIND_BACKENDS, then beside this
     /// executable, then wherever ggml itself looks; whatever loads and works is what the model runs on.
     private static func loadBackends() {
         let environment = ProcessInfo.processInfo.environment
         var folders: [String] = []
-        if let chosen = environment["FOX_FIND_BACKENDS"], !chosen.isEmpty { folders.append(chosen) }
+        if let chosen = environment["PINFIND_BACKENDS"], !chosen.isEmpty { folders.append(chosen) }
         if let executable = Bundle.main.executableURL { folders.append(executable.deletingLastPathComponent().path) }
         for folder in folders where ggml_backend_dev_count() == 0 {
             ggml_backend_load_all_from_path(folder)

@@ -16,15 +16,15 @@ Press **⌘⇧L** and type a filename. Name search works without extra models or
 
 ## Try Pinfind
 
-**Pinfind is the new name for this fork of Fox Find.** It keeps the same settings, keyboard shortcut, collections and indexes. Quit Fox Find before opening Pinfind. The first upgrade from 0.0.1 is manual.
+**Upgrading from 0.0.2 or 0.0.3?** These builds check the previous repository address. When the next release is available, quit Pinfind and install it once from [GitHub Releases](https://github.com/kains2866/pinfind/releases/latest). [Upgrade details](docs/UPDATES.md)
 
 Requires Apple silicon and macOS 14 or later. Tested on macOS 27.0.1. The distribution package uses an Apple Development signature and has not been notarized by Apple.
 
-1. [Download the Pinfind 0.0.3 DMG](https://github.com/kains2866/fox-find/releases/download/pinfind-v0.0.3/Pinfind-0.0.3.dmg). Open it, drag **Pinfind.app** to Applications and open the app from there. [Release notes](https://github.com/kains2866/fox-find/releases/tag/pinfind-v0.0.3) · [Build locally](#build)
+1. [Download the Pinfind 0.0.3 DMG](https://github.com/kains2866/pinfind/releases/download/pinfind-v0.0.3/Pinfind-0.0.3.dmg). Open it, drag **Pinfind.app** to Applications and open the app from there. [Release notes](https://github.com/kains2866/pinfind/releases/tag/pinfind-v0.0.3) · [Build locally](#build)
 2. If macOS cannot verify the developer on first launch, check the download source. If you trust the copy, go to **System Settings → Privacy & Security**, scroll to Security, click **Open Anyway** for Pinfind and confirm. [Apple’s instructions](https://support.apple.com/en-us/102445)
 3. Press **⌘⇧L** and try a filename. For words inside files, add a folder in **Settings → Content** and let indexing finish. Press **⌘⇧Y** on a content match to see its text or jump to the relevant PDF page.
 
-Use **Check for Updates** in the menu bar or **Settings → About**. By default, Pinfind checks GitHub at launch up to once every 24 hours. You can turn this off or skip a version. Update-enabled builds verify the download and ask before quitting and reopening. Standard source builds offer the DMG instead. [How updates work](docs/UPDATES.md).
+After the one-time upgrade, use **Check for Updates** in the menu bar or **Settings → About**. Pinfind checks GitHub at launch up to once every 24 hours. You can turn this off or skip a version. Signed builds verify the download and ask before quitting and reopening. Standard source builds offer a DMG download.
 
 <a id="in-use"></a>
 
@@ -53,7 +53,7 @@ Originals stay in place; the export does not attach full file contents automatic
 ![Native collection with fictional project materials](docs/assets/screenshots/collection-dark-en.png)
 
 These native screenshots show the compact interface with fictional files and paths.
-The current fork hides the conversation category until enabled. [Asset details](docs/assets/README.md).
+Pinfind hides the conversation category until you enable it. [Asset details](docs/assets/README.md).
 
 <details>
 <summary>More interface views: thumbnail grid and file actions</summary>
@@ -86,7 +86,7 @@ Right-click a result or press **⌘K** for its available actions.
 
 - **Precise conditions:** combine filename/ID text with filters such as `ext:pdf` and `size:>10mb`. Sorting is separate from the filename/content matching mode.
 - **Chinese date phrases:** `八月图片` and `八月的图片` mean images modified in August, across all years. The condition chip shows the date basis. `八月拍摄的图片` uses capture dates and requires readable photo metadata; modification dates do not replace missing capture dates.
-- **Combined conditions:** `7月微信图片或视频，不超过2MB` and `大于10MB的PDF，不要合同` keep type, indexed modification date, size and text exclusions together. WeChat uses filename/path evidence, not message receipt time. Unsupported conditions remain visible. [Coverage](docs/validation/2026-10-18-natural-combinations-build35.md).
+- **Combined conditions:** `7月微信图片或视频，不超过2MB` and `大于10MB的PDF，不要合同` keep type, indexed modification date, size and text exclusions together. WeChat uses filename/path evidence, not message receipt time. Unsupported conditions remain visible. [Coverage](docs/references/validation/2026-10-18-natural-combinations-build35.md).
 - **Similar images · Experimental:** opt in to local semantic search, download its ~865 MB model and index a folder. Describe an image or use **Find Similar Images**. Relevance varies; unindexed content is unavailable.
 - **External drives:** keep an offline catalog and reconnect the drive to open files. Offline content depends on what was indexed while connected.
 - **Everyday shortcuts:** app launching, drag and drop, favorites, saved searches, calculations such as `128*1.2` and supported unit conversions.
@@ -107,7 +107,7 @@ are described in [updates](docs/UPDATES.md).
 Extraction has file-size/page limits. Encrypted documents, cloud-only placeholders and some
 formats are unsupported. Semantic search is experimental; complex natural-language conditions
 and client navigation have documented limits. Network volumes and Intel Macs are outside
-the current supported scope. [Upstream build 41 report](docs/validation/2026-10-20-release-readiness-build41.md).
+the current supported scope. [Upstream build 41 report](docs/references/validation/2026-10-20-release-readiness-build41.md).
 
 <details>
 <summary>Responsiveness and measurement scope</summary>
@@ -126,15 +126,13 @@ If Pinfind helped you find something, a star or a short demo helps others discov
 You can also [report a reproducible issue or contribute](CONTRIBUTING.md), test another
 macOS version or improve a translation.
 
-See [Support details](SUPPORT.md) for ways to support Livindesign's work on the upstream project.
-
 <a id="build"></a>
 
 <details>
 <summary>Build from source</summary>
 
 Requires Apple silicon, macOS 14+, Xcode / Command Line Tools with Swift 5.10+,
-Git and CMake. Ninja is optional on macOS. Run the following from this fork's source
+Git and CMake. Ninja is optional on macOS. Run the following from Pinfind's source
 directory. The first build fetches pinned llama.cpp source without model weights.
 
 ```sh
@@ -157,6 +155,6 @@ The website is maintained separately and is not included in this source tree.
 Thank you to [Oil Find](https://github.com/oil-oil/oil-find),
 [DigUp](https://github.com/ARahim3/DigUp), [llama.cpp](https://github.com/ggml-org/llama.cpp)
 and their contributors for the foundations and tools that help make Pinfind possible.
-This fork builds on Fox Find by Livindesign and contributors.
+Pinfind is independently maintained and builds on [Fox Find](https://github.com/Livindesign/fox-find) by Livindesign and contributors. [Upstream references](docs/references/README.md) · [Support the original authors](docs/references/SUPPORT.md)
 
 [MIT License](LICENSE) · [Acknowledgments and origins](NOTICE.md) · [Component licenses](THIRD-PARTY-NOTICES.md)

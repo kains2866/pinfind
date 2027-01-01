@@ -8,8 +8,7 @@ take priority over adding more controls.
 - Cross-Mac acceptance, including the oldest supported macOS and large real folders.
 - Verify [first-launch approval](GETTING-STARTED.md#first-launch) on a second Mac using the Apple Development signed DMG.
 - Repeat real-world filename/OCR/PDF/photo scenarios and measure scrolling under indexing load.
-- Add maintainer-confirmed Afdian funding URL; check wording and payment terms.
-- Explicit maintainer approval to change repository visibility and enable the website.
+- Verify profile import and the first signed update on a second Mac.
 
 ## Next usability work
 

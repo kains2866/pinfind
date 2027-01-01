@@ -10,18 +10,18 @@ independent storage. A save still publishes a new file by atomic rename. It
 prepares the new pages before trying to swap them in. A busy reader or a newer
 event keeps the existing buffer. No periodic reads or new timers are required.
 
-Run the [saved catalog benchmark](../Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift)
+Run the [saved catalog benchmark](../Tests/PinfindCoreTests/PublicSearchBenchmarkTests.swift)
 on the startup volume with macOS process resource counters available.
 
 ```sh
-FOX_SNAPSHOT_BENCHMARK=1 bash scripts/benchmark-search.sh
+PINFIND_SNAPSHOT_BENCHMARK=1 bash scripts/benchmark-search.sh
 ```
 
 The command builds one synthetic snapshot in a separate process and alternates
 the copy and mapping paths in six pairs of fresh Release test processes. Both
 paths use the current matcher. Each trial checks result counts and IDs for a
 unique English name, Chinese text, full pinyin, initials and a miss. The
-`FOX_SNAPSHOT` lines include raw timings and process counters. A separate
+`PINFIND_SNAPSHOT` lines include raw timings and process counters. A separate
 query follows a full save. The timer excludes query parsing and UI rendering.
 
 With the same matcher on both paths, six pairs before the metadata change
@@ -61,7 +61,7 @@ P95 of 4.33 and 3.10 ms. The counters include unrelated process activity.
 
 The median full save took 4.65 ms and about 0.001 J more in the final version.
 No trial recorded a disk read on the first query after a save.
-The [manager](../Sources/FoxFindCore/IndexManager.swift) still checks for
+The [manager](../Sources/PinfindCore/IndexManager.swift) still checks for
 changes every 30 minutes and skips unchanged snapshots. Scan completion and
 shutdown can also trigger saves.
 
@@ -86,7 +86,7 @@ versions published the same data and returned the correct first result.
 
 ### Memory after a full scan
 
-The [scanner](../Sources/FoxFindCore/ScanWorker.swift) writes each worker's
+The [scanner](../Sources/PinfindCore/ScanWorker.swift) writes each worker's
 records into anonymous 1 MiB blocks. The builder fills the final name offset
 array directly. Blocks are released with the scan output. The public array
 view remains available to callers that request it explicitly.
@@ -123,7 +123,7 @@ dotfiles, extensionless names and Chinese. The tree also contained 16 excluded
 All eight checks (two builds, two worker counts, before and after reloading)
 found every expected path exactly once, resolved every path and returned no
 extra entries. `项目纪要`, `xiangmujiyao` and `xmjy` each returned the same
-1,024 paths every time. In the [live event tests](../Tests/FoxFindCoreTests/M7LiveTests.swift),
+1,024 paths every time. In the [live event tests](../Tests/PinfindCoreTests/M7LiveTests.swift),
 the initial, creation, mixed-change and restart inventories contained 11,
 1,011, 511 and 511 expected files. Each had zero missing, stale, excluded or
 duplicate results.
@@ -135,7 +135,7 @@ filters. Median times for `kind:image` went from 1.228 to 1.277 ms and
 `ext:pdf` from 3.022 to 3.049 ms. The batch filter already enforces both
 kind constraints and removes deleted rows. For a single positive kind or
 extension, `afa83dc` skips the redundant predicate pass and still checks the
-exact extension. [Regression tests](../Tests/FoxFindCoreTests/M6Tests.swift)
+exact extension. [Regression tests](../Tests/PinfindCoreTests/M6Tests.swift)
 compare result order and scores with the compound query path.
 
 Eight new pairs ran 3,840 queries per version. All counts matched. Each cell
@@ -182,7 +182,7 @@ RSS fell by only 1.14 MiB. The observed footprint range for the updated
 panel was 166.77 to 166.91 MiB. A running app can also hold previews,
 additional volumes, content indexes and other data outside this sample.
 
-The [window lifecycle tests](../Tests/FoxFindUITests/SearchStabilityTests.swift)
+The [window lifecycle tests](../Tests/PinfindUITests/SearchStabilityTests.swift)
 hold a weak reference to the previous catalog after a rescan. They check that
 replacing the catalog releases the old one, including references from cached
 results and inactive list or grid cells. An incremental change keeps the
@@ -198,7 +198,7 @@ window covering this activity. A process sample showed directory enumeration
 under `IndexManager.beginRescan()`. Each stream can drop events independently,
 so the observer cannot tell us which notifications reached that app.
 
-The [recovery tests](../Tests/FoxFindCoreTests/M7LiveTests.swift) inject 54 root
+The [recovery tests](../Tests/PinfindCoreTests/M7LiveTests.swift) inject 54 root
 losses 55 ms apart into a small private catalog. This interval lets each scan
 finish before the next signal. The original implementation started 54 scans.
 The updated manager started one and matched an independent scan. It waits for
@@ -218,15 +218,15 @@ a full desktop catalog still require an extended run of the updated app.
 
 ## Native file selection with 4.6 million synthetic entries · 2026-12-31
 
-The [Release panel benchmark](../Tests/FoxFindUITests/ResultMergeBenchmarkTests.swift)
+The [Release panel benchmark](../Tests/PinfindUITests/ResultMergeBenchmarkTests.swift)
 uses a flat in-memory catalog with 20 real fixture paths spaced 230,000 rows apart.
 The other rows are synthetic report names, approximately 10% Chinese. No personal
 index is loaded. Use a new disposable directory on a Spotlight-indexed volume.
 
 ```sh
-fixtures=$(mktemp -d "$PWD/../assets/fox-panel.XXXXXX")
-for n in {1..20}; do printf 'Local search acceptance sample.\n' > "$fixtures/$(printf 'Foxfixture3829lab%03d.txt' "$n")"; done
-FOX_PANEL_FIXTURES="$fixtures" bash scripts/benchmark-search.sh
+fixtures=$(mktemp -d "$PWD/../assets/pinfind-panel.XXXXXX")
+for n in {1..20}; do printf 'Local search acceptance sample.\n' > "$fixtures/$(printf 'PinfindFixture3829lab%03d.txt' "$n")"; done
+PINFIND_PANEL_FIXTURES="$fixtures" bash scripts/benchmark-search.sh
 ```
 
 On one Apple silicon Mac, all 20 queries selected the expected file. The catalog
@@ -247,8 +247,8 @@ an enabled field and the `AXConfirm` action. All 20 matched. Median and P95 were
 check. The first selection took 551.99 ms. Neither test opened the file.
 
 The panel benchmark does not automate Spotlight. System search includes its own
-catalog, ranking, polling over process boundaries and any input delays. The Fox
-Find measurement runs inside an isolated snapshot panel. These different workloads
+catalog, ranking, polling over process boundaries and any input delays. The Pinfind
+measurement runs inside an isolated snapshot panel. These different workloads
 cannot establish a speed ratio or the time from a physical keypress to a displayed
 frame. Neither measures recall on a real disk.
 
@@ -262,12 +262,12 @@ and open no search result.
 ```sh
 source scripts/swift-environment.sh
 bash scripts/build-llama.sh
-nice -n 15 env FOX_INDEX_WORKLOAD=1 swift test --jobs 1 --filter 'M7LiveTests.testLiveManifest|M7LiveTests.testSiblingTreeWorkload'
-nice -n 15 env FOX_LIVE_SEARCH=1 swift test --jobs 1 --filter InteractionStressTests.testFirstActionable
-nice -n 15 env FOX_LIVE_SEARCH=1 swift test --jobs 1 --filter ContentIntegrationTests.testFilenameSearchInterrupts
+nice -n 15 env PINFIND_INDEX_WORKLOAD=1 swift test --jobs 1 --filter 'M7LiveTests.testLiveManifest|M7LiveTests.testSiblingTreeWorkload'
+nice -n 15 env PINFIND_LIVE_SEARCH=1 swift test --jobs 1 --filter InteractionStressTests.testFirstActionable
+nice -n 15 env PINFIND_LIVE_SEARCH=1 swift test --jobs 1 --filter ContentIntegrationTests.testFilenameSearchInterrupts
 ```
 
-The [manifest test](../Tests/FoxFindCoreTests/M7LiveTests.swift) checks individual file
+The [manifest test](../Tests/PinfindCoreTests/M7LiveTests.swift) checks individual file
 paths against a list assembled independently of the scanner. The initial 11 files
 include hidden names, two identical basenames, Chinese text, decomposed Unicode,
 dependencies, an app bundle and an extensionless file. It also creates two excluded
@@ -284,7 +284,7 @@ The index arrays and hash occupied 76,237 bytes and the saved index used 55,299
 bytes in both runs. Sampling misses transient peaks. These figures describe the
 fixture and cannot estimate whole-app resident memory or battery life.
 
-The [native panel workload](../Tests/FoxFindUITests/InteractionStressTests.swift)
+The [native panel workload](../Tests/PinfindUITests/InteractionStressTests.swift)
 indexes 3,001 files. It sets the field, invokes its normal change handler, waits
 for exactly one selected online match with the expected path, then lays out,
 draws and flushes the layer transaction. It checks that Open is enabled. The
@@ -310,10 +310,10 @@ catalog, active document extraction and the Spotlight window. The scoped `MDQuer
 benchmark below has a different endpoint and cannot establish an interactive speed ratio.
 
 The panel workload also hides the window, saves the private catalog and measures
-CPU time and physical footprint in the test process. `FOX_LIVE_IDLE_SECONDS`
+CPU time and physical footprint in the test process. `PINFIND_LIVE_IDLE_SECONDS`
 sets the hidden interval from 1 to 259,200 seconds (default 3). The test samples
 at most 30 seconds apart, then renames a file while hidden and checks the selection
-after reopening. Use `FOX_LIVE_IDLE_SECONDS=60` for a short check. Longer runs
+after reopening. Use `PINFIND_LIVE_IDLE_SECONDS=60` for a short check. Longer runs
 need an awake Mac. The CPU percentage uses one core as 100%. Footprint includes
 AppKit and XCTest. A sample can miss a transient peak.
 
@@ -322,7 +322,7 @@ In a 60-second run, the process averaged 0.19% CPU and its footprint went from
 P95 was 357.72 ms. A minute of inactivity cannot establish daily power use or
 long-term stability.
 
-The [extraction test](../Tests/FoxFindContentTests/ContentIntegrationTests.swift)
+The [extraction test](../Tests/PinfindContentTests/ContentIntegrationTests.swift)
 starts a filename query on the first content publication. In one run, 1 of 120
 text files had been indexed at input. The correct file was actionable after
 46.14 ms. Typing gives the foreground search priority. Afterward the test checked
@@ -331,8 +331,8 @@ This is one interruption and recovery sample, with no OCR or model inference.
 
 ### Release matcher and scoped Spotlight recheck
 
-The [Release tests](../Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift)
-used the `FOX_SPOTLIGHT_FIXTURES` command below. The in-memory catalog had
+The [Release tests](../Tests/PinfindCoreTests/PublicSearchBenchmarkTests.swift)
+used the `PINFIND_SPOTLIGHT_FIXTURES` command below. The in-memory catalog had
 300,000 synthetic names and allocated 16,425,027 bytes for the index. Each of
 eight queries returned its expected count on all 60 timed runs. P95 was 2.08 ms
 for `Product`, 1.96 ms for `产品`, 2.85 ms for `chanpinguihua` and 3.05 ms for
@@ -343,7 +343,7 @@ alternated the order of the APIs and discarded the first timing per query. Each
 cell below shows the median and P95 for the remaining 30 calls in milliseconds.
 The test checks counts. It does not compare ranking or the time to first paint.
 
-| Filename query | Matches in each engine | Fox Find | Spotlight synchronous `MDQuery` |
+| Filename query | Matches in each engine | Pinfind | Spotlight synchronous `MDQuery` |
 | --- | ---: | ---: | ---: |
 | `预算-1428` | 1 | 0.051 / 0.105 | 195.681 / 207.400 |
 | `invoice-2719` | 1 | 0.057 / 0.093 | 199.800 / 212.186 |
@@ -383,7 +383,7 @@ thumbnail in 13.37 ms and all 12 in 34.40 ms. Cached refresh took 0.26 ms.
 
 ```sh
 source scripts/swift-environment.sh
-nice -n 15 env FOX_INTERACTION_STRESS=1 FOX_SCROLL_WORKLOAD=1 \
+nice -n 15 env PINFIND_INTERACTION_STRESS=1 PINFIND_SCROLL_WORKLOAD=1 \
   swift test --jobs 1 --filter 'InteractionStressTests|ScrollWorkloadTests'
 ```
 
@@ -396,11 +396,11 @@ unique fixture subdirectory there. The interaction tests use Debug builds.
 
 ```sh
 source scripts/swift-environment.sh
-FOX_MERGE_BENCHMARK=1 bash scripts/benchmark-search.sh
-# Optional comparison, after setting FOX_SPOTLIGHT_FIXTURES to the fixture parent
-FOX_SPOTLIGHT_FIXTURES="${FOX_SPOTLIGHT_FIXTURES:?Set a fixture parent first}" bash scripts/benchmark-search.sh
-nice -n 15 env FOX_INTERACTION_STRESS=1 FOX_UI_SMOKE=1 FOX_SCROLL_WORKLOAD=1 \
-  FOX_THUMBNAIL_WORKLOAD=1 FOXFIND_GUIDE_PERF=1 FOX_CONTENT_PERF=1 FOXFIND_PERF=1 \
+PINFIND_MERGE_BENCHMARK=1 bash scripts/benchmark-search.sh
+# Optional comparison, after setting PINFIND_SPOTLIGHT_FIXTURES to the fixture parent
+PINFIND_SPOTLIGHT_FIXTURES="${PINFIND_SPOTLIGHT_FIXTURES:?Set a fixture parent first}" bash scripts/benchmark-search.sh
+nice -n 15 env PINFIND_INTERACTION_STRESS=1 PINFIND_UI_SMOKE=1 PINFIND_SCROLL_WORKLOAD=1 \
+  PINFIND_THUMBNAIL_WORKLOAD=1 PINFIND_GUIDE_PERF=1 PINFIND_CONTENT_PERF=1 PINFIND_PERF=1 \
   swift test --jobs 1 --filter 'InteractionStressTests|ResponsivenessSmokeTests|ScrollWorkloadTests|testVisibleImageThumbnailLatency|testGuideScrollRenderingBudget|ContentPerformanceTests|testCombinedEntryPerformanceBudget|testRepeatableRenderingBenchmark'
 ```
 
@@ -487,7 +487,7 @@ Both APIs found the expected count on all 31 calls per term, alternating order.
 These numbers include `MDQuery` service overhead. The fixture and measurement
 method match the earlier comparison below. No user files were indexed for this test.
 
-| Query | Hits | Fox first / median / P95 (ms) | Spotlight first / median / P95 (ms) |
+| Query | Hits | Pinfind first / median / P95 (ms) | Spotlight first / median / P95 (ms) |
 | --- | ---: | ---: | ---: |
 | `预算-1428` | 1 | 0.266 / 0.071 / 0.112 | 202.178 / 189.236 / 194.417 |
 | `invoice-2719` | 1 | 0.068 / 0.069 / 0.108 | 191.205 / 194.258 / 206.424 |
@@ -521,14 +521,14 @@ table, other application allocations and files on disk. It does not measure resi
 The candidate scan and final scoring both read the saved full spelling and initials.
 Every sample checks its expected result count. The median averages the two middle samples.
 
-Set `FOX_SPOTLIGHT_FIXTURES` to an absolute path on an indexed volume to opt into a
+Set `PINFIND_SPOTLIGHT_FIXTURES` to an absolute path on an indexed volume to opt into a
 second benchmark. It creates 3,000 disposable files in a unique subdirectory, waits for
 both indexes, checks the expected hit counts on every run and removes the fixture on exit.
-Each engine gets one first query followed by 30 alternating runs per term. Fox Find parses
+Each engine gets one first query followed by 30 alternating runs per term. Pinfind parses
 the term and searches its in-process index. Spotlight uses a new synchronous, directory-scoped
 `MDQuery` for a case- and accent-insensitive filename substring, including service overhead.
 
-| Query | Hits | Fox first / median / P95 (ms) | Spotlight first / median / P95 (ms) |
+| Query | Hits | Pinfind first / median / P95 (ms) | Spotlight first / median / P95 (ms) |
 | --- | ---: | ---: | ---: |
 | `预算-1428` | 1 | 0.238 / 0.060 / 0.107 | 187.435 / 183.913 / 188.599 |
 | `invoice-2719` | 1 | 0.076 / 0.053 / 0.092 | 192.261 / 189.745 / 200.113 |
@@ -539,60 +539,4 @@ the term and searches its in-process index. Spotlight uses a new synchronous, di
 两组测试均为合成数据。3000 个文件的对照测量同步查询接口，含 Spotlight 服务调用成本。
 未测系统聚焦窗口的增量结果、键入至首屏显示、用户整盘索引、冷启动或正文查询。
 
-## Historical upstream measurements
-
-Fox Find 0.8.6 build 26 · 2026-10-17 · Apple M1 Pro, 16 GB · macOS 27.0.1 · Swift 6.2.3 · Debug.
-
-固定合成数据，不扫描用户目录。下列数字表示指定测试的处理耗时，并不代表所有文件、所有设备或每次查询的速度。
-These fixed synthetic workloads do not scan user folders. Results describe this device and these workloads, not every file, device or query.
-
-## Filename search / 文件名搜索
-
-300,000 filenames split evenly across six document/image categories. The index is already in memory; pinyin initialization and one warm-up query are excluded. Each query runs 60 times without a result cache. Timing covers the complete search call on a serial background queue, including dispatch overhead. Query results are materialized, not just counted.
-
-| Query | Matches | Median | P95 |
-| --- | ---: | ---: | ---: |
-| `Product` | 50,000 | 28.35 ms | 30.39 ms |
-| `产品` | 50,000 | 29.21 ms | 33.27 ms |
-| `ext:pdf` | 50,000 | 125.56 ms | 133.80 ms |
-| `kind:image` | 50,000 | 26.57 ms | 28.21 ms |
-| `README-000003` | 1 | 8.20 ms | 8.26 ms |
-| `not-a-real-file` | 0 | 8.08 ms | 8.36 ms |
-
-Includes only indexed filename search. Initial disk scanning, index loading, UI debounce/presentation, OCR extraction and semantic inference are outside this measurement. 文件名查询中，返回大量结果的筛选耗时明显更长，不能用单文件查询代表全部场景。
-
-## Scrolling / 滚动
-
-300,000 index entries including one root and 1,500 synthetic apps. Four scenarios each perform 180 scroll steps in a native window. Timed work includes updating the viewport, layout/drawing and layer-transaction submission. It does not measure final compositor/GPU presentation, display FPS, physical input latency, or loading real app bundles.
-
-| Scenario | Result count | Main-thread work P95 | Maximum | Main-loop intervals >25 ms |
-| --- | ---: | ---: | ---: | ---: |
-| List | 299,999 | 3.38 ms | 15.15 ms | 0 |
-| Grid | 299,999 | 9.79 ms | 12.37 ms | 0 |
-| Apps list | 1,500 | 5.61 ms | 9.25 ms | 0 |
-| Apps grid | 1,500 | 9.30 ms | 12.12 ms | 0 |
-
-## Thumbnails / 缩略图
-
-12 generated gradient JPEGs at 4032 × 3024 pixels, newly created on each run. Timer starts when scrolling settles and ends when the actual image replaces the icon in the grid. First image: **23.21 ms**; all 12: **44.34 ms**. Another scroll cycle reuses those same image objects in **0.54 ms**, without decoding them again.
-
-| Same fixture script | All 12 thumbnails |
-| --- | ---: |
-| Historical record before the build 25 preview-pipeline change | 190.30 ms |
-| Current build 26 run | 44.34 ms |
-
-This is approximately **77% less time**. The baseline is a retained historical measurement from the same script, **not a fresh A/B run in this session**. See the [build 25 record](validation/2026-10-17-grid-menu-build25.md). JPEG gradients compress differently from real photographs; these values do not predict RAW, network, cloud-only or third-party document-provider latency.
-
-对比采用相同生成脚本的历史基线与本次测量，未重新运行旧版本。缓存复用和首次解码是两种操作；0.54 ms 不代表冷启动加载速度。
-
-## Reproduce / 复测
-
-```sh
-bash scripts/build-llama.sh
-CI=true FOX_SEARCH_BENCHMARK=1 swift test --filter PublicSearchBenchmarkTests
-CI=true FOX_THUMBNAIL_WORKLOAD=1 FOX_SCROLL_WORKLOAD=1 swift test --filter 'GridIconTests|ScrollWorkloadTests'
-```
-
-These opt-in checks create synthetic fixtures and local test windows; they do not post keyboard or pointer events into other apps. The source tree and compile configuration, OS, concurrent work and hardware affect the numbers. No competing-product speed claim or measured human time-saving claim is made.
-
-[Machine-readable measurements](benchmarks/build26.json) · [Benchmark code](../Tests/FoxFindCoreTests/PublicSearchBenchmarkTests.swift) · [Scroll workload](../Tests/FoxFindUITests/ScrollWorkloadTests.swift) · [Thumbnail workload](../Tests/FoxFindUITests/GridIconTests.swift).
+[Historical upstream measurements](references/PERFORMANCE.md)

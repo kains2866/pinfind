@@ -3,35 +3,38 @@
 Read [README.md](README.md), [NOTICE.md](NOTICE.md) and the [development guide](docs/DEVELOPMENT.md).
 If this checkout is inside `pinfind-workspace`, also read `../AGENTS.md` and
 the handoff it links. Standalone checkouts need only the repository documents.
-Pinfind derives from the MIT-licensed public Oil Find core. Preserve the
+Pinfind includes MIT-licensed upstream code. Preserve the
 upstream and third-party notices when modifying or distributing it.
 
-## Working on this fork
+## Working on Pinfind
 
 - Check `git status --short --branch`, `git remote -v` and `gh repo set-default --view`
   before starting work. Preserve existing changes. Use focused development branches
-  and target `main` on `kains2866/fox-find` for this fork's pull requests.
-- `origin` is `kains2866/fox-find`. Use `upstream` (`Livindesign/fox-find`) for
-  reading and fetching changes. Keep issues and pull requests on the fork unless
+  and target `main` on `kains2866/pinfind` for Pinfind pull requests.
+- `origin` is `kains2866/pinfind`. Use `upstream` (see [provenance](NOTICE.md)) for
+  reading and fetching changes. Keep issues and pull requests on Pinfind unless
   the maintainer explicitly requests an upstream contribution.
-- This fork uses `io.github.kains2866.fox-find` for its identity and storage, with
-  `kains-fox-find` links. Keep the upstream updater disabled. Pinfind uses the fork's
+- Pinfind uses `io.github.kains2866.pinfind` for its identity and storage, with
+  `kains-pinfind` links. Keep the upstream updater disabled. Use only Pinfind's
   stable GitHub releases. Standard distribution uses Apple Development signing,
   Sparkle and a signed DMG without Apple notarization. Keep the first-launch
   instructions in both READMEs. Only signed distribution builds embed Sparkle. See
   [updates](docs/UPDATES.md) and `scripts/verify-isolation.py` before changing this.
+- Keep former names in [historical references](docs/references/README.md),
+  attribution, licenses and README credits. Use `PINFIND_TEST_PROFILE` for
+  isolated Debug fixtures. Never exercise migration against a personal profile.
 
 ## Where to work
 
 The SwiftPM package targets macOS 14+ on Apple silicon and uses Swift 5 language mode.
-`Sources/FoxFind/main.swift` connects the AppKit/SwiftUI app to `LocalFindExtension`.
+`Sources/Pinfind/main.swift` connects the AppKit/SwiftUI app to `PinfindExtension`.
 
 | Area | Location under `Sources/` | Tests under `Tests/` |
 | --- | --- | --- |
-| File matching, pinyin, indexing and events | `CFoxFind/`, `FoxFindCore/` | `FoxFindCoreTests/` |
-| Search panel, settings and local conversations | `FoxFindApp/`, `FoxFindApp/AITopics/` | `FoxFindUITests/` and the relevant provider tests |
-| OCR, document extraction and content index | `FoxFindContent/` | `FoxFindContentTests/` |
-| Optional local inference | `FoxFindSemanticCore/`, `LlamaRuntime/`, `SemanticWorker/` | `FoxFindContentTests/` for integration |
+| File matching, pinyin, indexing and events | `CPinfind/`, `PinfindCore/` | `PinfindCoreTests/` |
+| Search panel, settings and local conversations | `PinfindApp/`, `PinfindApp/AITopics/` | `PinfindUITests/` and the relevant provider tests |
+| OCR, document extraction and content index | `PinfindContent/` | `PinfindContentTests/` |
+| Optional local inference | `PinfindSemanticCore/`, `LlamaRuntime/`, `SemanticWorker/` | `PinfindContentTests/` for integration |
 
 ## Validation
 
