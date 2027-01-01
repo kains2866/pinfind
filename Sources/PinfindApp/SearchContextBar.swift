@@ -134,5 +134,6 @@ struct SearchNavigationState {
     var search: SavedSearch
     var selection: Selection?
     var quickKey: String?
+    var conversationKey: String?
     var scroll: NSPoint
 }

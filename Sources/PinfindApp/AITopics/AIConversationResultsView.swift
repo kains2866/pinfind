@@ -88,11 +88,14 @@ final class AIConversationResultsView: FlippedView, NSTableViewDataSource, NSTab
     func setMessage(_ text: String, setup: Bool) {
         show([], preserveSelection: false); message.stringValue = text; message.isHidden = false; settings.isHidden = !setup
     }
-    func show(_ topics: [AITopic], preserveSelection: Bool) {
-        let key = preserveSelection ? selected?.key : nil
+    func show(_ topics: [AITopic], preserveSelection: Bool, restoring key: String? = nil) {
+        let target = key ?? (preserveSelection ? selected?.key : nil)
         let origin = scroll.contentView.bounds.origin
         if self.topics != topics { self.topics = topics; table.reloadData() }
-        if !topics.isEmpty { select(key.flatMap { value in topics.firstIndex { $0.key == value } } ?? 0, scroll: !preserveSelection) }
+        if let target {
+            if let row = topics.firstIndex(where: { $0.key == target }) { select(row, scroll: !preserveSelection) }
+            else { table.deselectAll(nil) }
+        } else if !topics.isEmpty { select(0, scroll: !preserveSelection) }
         if preserveSelection { scroll.contentView.scroll(to: origin); scroll.reflectScrolledClipView(scroll.contentView) }
         scroll.isHidden = topics.isEmpty; message.isHidden = !topics.isEmpty; settings.isHidden = true
         message.stringValue = L10n.local("没有找到这段对话，试试其他关键词", "No matching conversations. Try other keywords.")

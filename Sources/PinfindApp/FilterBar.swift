@@ -124,6 +124,11 @@ final class FilterBar: FlippedView, NSMenuDelegate {
         }
         animateSelection = false
     }
+    // Restore the category and file options together without firing a second search.
+    func restore(_ search: SavedSearch) {
+        aiSelected = search.conversations == true
+        options = search.options
+    }
     func select(_ index: Int) {
         guard !isHidden, isEnabled, Self.names.indices.contains(index) else { return }
         aiSelected = false

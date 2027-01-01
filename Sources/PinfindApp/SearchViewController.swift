@@ -1346,8 +1346,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { quickLook.end(panel) }
 
     private var currentSearch: SavedSearch {
-        SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder,
-                    includeSubfolders: browsingFolder ? recursiveFolder : nil, installedApplications: browsingApplications ? true : nil, kind: filters.options.kind,
+        return SavedSearch(query: searchField.text, mode: toolsBar.mode, folder: toolsBar.folder,
+                    includeSubfolders: browsingFolder ? recursiveFolder : nil, installedApplications: browsingApplications ? true : nil,
+                    conversations: filters.aiSelected ? true : nil, kind: filters.options.kind,
                     sort: FilterBar.sortName(filters.options.sort), ascending: filters.options.ascending, assetFilter: toolsBar.refinement.media == .all ? nil : toolsBar.refinement.media, finderTag: toolsBar.refinement.tag.isEmpty ? nil : toolsBar.refinement.tag, minWidth: toolsBar.refinement.minWidth, minHeight: toolsBar.refinement.minHeight, captured: toolsBar.refinement.captured, captureMonth: toolsBar.refinement.captureMonth)
     }
     private func scheduleHistory() {
@@ -1435,15 +1436,19 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         else if NSWorkspace.shared.open(url) { hidePanel?() }
     }
     @objc private func restoreSearch(_ sender: NSMenuItem) {
-        guard var value = sender.representedObject as? SavedSearch else { return }
+        guard var value = sender.representedObject as? SavedSearch, canRestore(value) else { return }
         // Legacy saved scopes used an empty query to browse files. Make that intent explicit.
-        if value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { value.query = "*" }
+        if value.conversations != true && value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { value.query = "*" }
         setBrowsing(false); applySearch(value); startSearch(); searchField.focus()
+    }
+    private func canRestore(_ value: SavedSearch) -> Bool {
+        guard value.conversations == true && !filters.showsConversations else { return true }
+        onSettings?(.chats); return false
     }
     private func applySearch(_ value: SavedSearch) {
         clearSimilarityMode(); adoptedConditions = []; adoptedNaturalWarning = nil
         searchField.text = value.query
-        toolsBar.mode = value.mode; toolsBar.folder = value.folder; filters.options = value.options
+        toolsBar.mode = value.mode; toolsBar.folder = value.folder; filters.restore(value)
         browsingApplications = value.installedApplications == true
         browsingFolder = value.folder != nil && value.includeSubfolders != nil
         recursiveFolder = browsingFolder && value.includeSubfolders == true
@@ -1850,7 +1855,8 @@ extension SearchViewController {
     }
     private var navigationState: SearchNavigationState {
         SearchNavigationState(search: currentSearch, selection: results.selectedItem.map(SearchNavigationState.Selection.init),
-                              quickKey: selectedQuickResult?.targetKey, scroll: results.scrollOrigin)
+                              quickKey: selectedQuickResult?.targetKey, conversationKey: filters.aiSelected ? conversations.selected?.key : nil,
+                              scroll: results.scrollOrigin)
     }
     private func enterApplications() {
         backStack.append(navigationState); backStack = Array(backStack.suffix(30)); forwardStack = []
@@ -1874,11 +1880,13 @@ extension SearchViewController {
         }
     }
     func navigateBack() {
-        guard let state = backStack.popLast() else { return }
+        guard let state = backStack.last, canRestore(state.search) else { return }
+        backStack.removeLast()
         forwardStack.append(navigationState); restoreNavigation(state)
     }
     func navigateForward() {
-        guard let state = forwardStack.popLast() else { return }
+        guard let state = forwardStack.last, canRestore(state.search) else { return }
+        forwardStack.removeLast()
         backStack.append(navigationState); restoreNavigation(state)
     }
     func navigateUp() {
@@ -2213,6 +2221,8 @@ extension SearchViewController {
 
 extension SearchViewController {
     private func searchConversations(token: Int, preserveSelection: Bool) {
+        let restoredKey = restoreViewport?.conversationKey
+        restoreViewport = nil
         quickResults.show([], selection: nil); results.clear()
         calculationOnly = false; semanticPending = false; semanticAttempted = false
         pendingNewSearch = nil; selectionAnchor = nil; diagnostics = []
@@ -2228,17 +2238,17 @@ extension SearchViewController {
             conversationQuery = ""; conversationWindow?.close()
             footer.text = L10n.text("topicsDone", String(manager.count)); return
         }
-        let sameQuery = conversationQuery == text
+        let keepResults = preserveSelection && conversationQuery == text && !conversations.topics.isEmpty
         conversationQuery = text; searchInFlight = true
-        if conversations.topics.isEmpty { conversations.setMessage(L10n.local("正在查找本地对话…", "Searching local conversations…"), setup: false) }
         footer.text = L10n.local("正在查找本地对话…", "Searching local conversations…")
+        if !keepResults { conversations.setMessage(footer.text, setup: false) }
         manager.search(text == "*" ? "" : text, provider: nil, limit: 500) { [weak self] response in
             guard let self, self.filters.aiSelected, self.generation.current(token) else { return }
             self.searchInFlight = false
             switch response {
             case .success(let result):
-                self.conversations.show(result.topics, preserveSelection: preserveSelection && sameQuery)
-                self.footer.actionable = !result.topics.isEmpty
+                self.conversations.show(result.topics, preserveSelection: keepResults, restoring: restoredKey)
+                self.footer.actionable = self.conversations.selected != nil
                 self.footer.text = L10n.local("本地对话 ", "Local conversations ") + String(result.topics.count) + (result.hasMore ? "+" : "") + " · " + Presentation.elapsedText(result.elapsedMs) + " ms"
                 if result.topics.isEmpty && manager.indexing {
                     self.conversations.setMessage(L10n.local("还没有匹配的对话，已开启的来源正在同步", "No matches yet. Enabled sources are still syncing."), setup: false)

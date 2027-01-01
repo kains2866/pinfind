@@ -65,6 +65,57 @@ final class SearchTransitionTests: XCTestCase {
         XCTAssertTrue(c.browsingFolder)
     }
 
+    private func conversations(in c: SearchViewController) throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let suite = "PinfindTopics-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { try? FileManager.default.removeItem(at: home); defaults.removePersistentDomain(forName: suite) }
+        let url = home.appendingPathComponent("topics.sqlite"), index = try AITopicIndex(url: url)
+        for title in ["Orchid", "Cactus"] { try index.upsert(.init(id: UUID().uuidString, provider: .codex, title: title)) }
+        let manager = AITopicManager(defaults: defaults, url: url, locations: .init(home: home), detectProviders: { [.codex] })
+        addTeardownBlock { manager.stop() }
+        manager.installSnapshot(url: url); c.aiTopics = manager; c.filters.selectConversations()
+        type("Orchid", in: c)
+        XCTAssertEqual(c.conversations.selected?.title, "Orchid")
+    }
+
+    func testConversationChangeRetiresPreviousTargetBeforeReturn() throws {
+        let c = try panel(); try conversations(in: c)
+        let opened = expectation(description: "Open only the new conversation")
+        c.openConversationClient = { topic, done in
+            if topic.title == "Cactus" { opened.fulfill() } else { XCTFail("Opened the previous conversation") }
+            done(.dispatched)
+        }
+        c.searchField.text = "Cactus"; c.searchField.onChange?()
+        XCTAssertNil(c.conversations.selected)
+        XCTAssertFalse(c.makeActions().contains { $0.id == "topicOpen" })
+        try key(36, "\r", in: c)
+        XCTAssertEqual(c.conversations.selected?.title, "Cactus")
+        try key(36, "\r", in: c); wait(for: [opened], timeout: 2)
+    }
+
+    func testSavedConversationAndFileNavigationRestoreTheirOwnCategories() throws {
+        let c = try panel()
+        let root = try disk(c, ["invoice.txt", "Orchid.txt", "work/book.txt"])
+        c.filters.select(3); type("invoice", in: c)
+        c.enterFolder(root.appendingPathComponent("work").path); settle(c)
+        try conversations(in: c)
+        try key(2, "d", [.command, .shift], in: c)
+        type("Cactus", in: c); try key(33, "[", .command, in: c)
+        XCTAssertFalse(c.filters.aiSelected); XCTAssertEqual(c.filters.options.kind, 3)
+        XCTAssertEqual(c.results.selectedItem?.name, "invoice.txt")
+        try key(30, "]", .command, in: c)
+        XCTAssertTrue(c.filters.aiSelected); XCTAssertEqual(c.conversations.selected?.title, "Cactus")
+        c.filters.select(0); settle(c)
+        let menu = c.makeSearchLibraryMenu()
+        let row = try XCTUnwrap(menu.items.firstIndex { ($0.representedObject as? SavedSearch)?.query == "Orchid" })
+        XCTAssertTrue(menu.items[row].title.contains(L10n.text("topicsTitle")))
+        menu.performActionForItem(at: row); settle(c)
+        XCTAssertTrue(c.filters.aiSelected); XCTAssertEqual(c.conversations.selected?.title, "Orchid")
+        XCTAssertNil(c.results.selectedItem)
+    }
+
     func testBackRestoresOnlyTheFolderAndReturnOpensIt() throws {
         let c = try panel()
         let root = try disk(c, ["X-folder/a.txt", "X-report.txt"])
