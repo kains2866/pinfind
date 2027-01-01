@@ -38,9 +38,10 @@ final class SearchPresentation {
         filenameCount = result.items.count; sortedCount = result.sortedCount
     }
     var query: Query { single?.query ?? multiple!.query }
-    var total: Int { supplementedRows == nil ? (single?.total ?? multiple!.total) : count }
+    var total: Int { supplementedRows == nil ? (single?.total ?? multiple!.total) - excludedCount : count }
     var elapsedMs: Double { single?.elapsedMs ?? multiple!.elapsedMs }
-    var count: Int { filenameCount + (supplementedRows?.count ?? 0) }
+    private var excludedCount: Int { promotions?.excluded.count ?? 0 }
+    var count: Int { filenameCount + (supplementedRows?.count ?? 0) - excludedCount }
     var store: IndexStore { single?.store ?? multiple!.sources[0].store }
     private func reference(at position: Int) -> SearchReference {
         let index = promotions?.originalIndex(position) ?? position
@@ -294,11 +295,14 @@ final class SearchPresentation {
         refined(filter, reader: reader, cancelled: cancelled, progress: progress,
                 budget: budget, resume: resume, continuous: true, inspect: inspect)
     }
-    /// Only remember moved rows. A removed original position at offset i
+    /// Only remember moved or hidden rows. A removed original position at offset i
     /// leaves a gap after `position - i` unpromoted rows.
     private struct Promotions: Equatable {
-        let front: [Int], removed: [Int]
-        init(_ front: [Int]) { self.front = front; removed = front.sorted() }
+        let front: [Int], excluded: [Int], removed: [Int]
+        init(_ front: [Int], excluded: [Int] = []) {
+            self.front = front; self.excluded = excluded
+            removed = (front + excluded).sorted()
+        }
 
         func originalIndex(_ displayed: Int) -> Int {
             if displayed < front.count { return front[displayed] }
@@ -311,10 +315,38 @@ final class SearchPresentation {
             return offset + lo
         }
 
-        func displayedIndex(_ original: Int) -> Int {
+        func displayedIndex(_ original: Int) -> Int? {
+            if excluded.contains(original) { return nil }
             if let index = front.firstIndex(of: original) { return index }
             return original + front.count - removed.prefix(while: { $0 < original }).count
         }
+    }
+
+    /// Hide only bundles already offered above the file list. Keep the original
+    /// buffers intact for cached searches, query narrowing and content merges.
+    func excludingApplications(at paths: Set<String>) -> SearchPresentation {
+        guard !paths.isEmpty, count > 0 else { return self }
+        var hidden = [Int]()
+        for (i, source) in sources.enumerated() where source.isOnline {
+            let store = source.store
+            let ids: [UInt32] = store.read {
+                if store.hashReady { return paths.compactMap { store.resolve(path: $0) } }
+                // Before the path hash is ready, inspect only matching bundles.
+                let candidates = single?.items ?? multiple!.results[i].items
+                return candidates.filter { id in
+                    Int(id) < store.count && store.kind[Int(id)] == 2 && store.isLive(id) && paths.contains(store.path(id))
+                }
+            }
+            for id in Set(ids) {
+                if let row = index(of: SearchReference(sourceIndex: i, id: id)) { hidden.append(row) }
+            }
+        }
+        guard !hidden.isEmpty else { return self }
+        let excluded = hidden.map { promotions?.originalIndex($0) ?? $0 } + (promotions?.excluded ?? [])
+        let front = promotions?.front.filter { !excluded.contains($0) } ?? []
+        let result = reordered(Promotions(front, excluded: excluded.sorted()))
+        result.sortedCount -= hidden.filter { $0 < sortedCount }.count
+        return result
     }
 
     func ranked(_ scores: [String: Int], options: SearchOptions) -> SearchPresentation {
@@ -349,10 +381,13 @@ final class SearchPresentation {
             let selected = Set(front)
             front.append(contentsOf: promotions.front.filter { !selected.contains($0) })
         }
+        return reordered(Promotions(front, excluded: promotions?.excluded ?? []))
+    }
+    private func reordered(_ order: Promotions) -> SearchPresentation {
         let result = single.map(SearchPresentation.init) ?? SearchPresentation(multiple!)
         result.details = details; result.supplementedRows = supplementedRows
         result.filenameCount = filenameCount; result.sortedCount = sortedCount
-        result.promotions = Promotions(front)
+        result.promotions = order
         result.refinementChecked = refinementChecked; result.refinementLimited = refinementLimited
         result.refinementTotal = refinementTotal; result.refinementUnknown = refinementUnknown
         result.refinementRunning = refinementRunning; result.refinementPaused = refinementPaused
@@ -377,7 +412,8 @@ final class SearchPresentation {
         else if let single { original = single.items.firstIndex(of: ref.id) }
         else { original = multiple!.items.index(of: ref) }
         guard let original else { return nil }
-        return promotions?.displayedIndex(original) ?? original
+        if let promotions { return promotions.displayedIndex(original) }
+        return original
     }
     func sameRows(as other: SearchPresentation) -> Bool {
         if self === other { return true }

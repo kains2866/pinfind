@@ -43,6 +43,41 @@ final class SearchPresentationMergeTests: XCTestCase {
         XCTAssertEqual((0..<2).compactMap { only.row($0)?.id }, [3, 2])
     }
 
+    func testLauncherExclusionsPreserveRankingSourcesAndContentRows() throws {
+        let disk = source("startup", names: ["X.app", "X-report", "X-notes", "body"])
+        let archive = source("archive", names: ["X.app"])
+        let base = SearchPresentation(try XCTUnwrap(MultiSearcher.search(.parse("X"), in: [disk, archive])))
+        let appPath = disk.store.path(1), notesPath = disk.store.path(3)
+        let merged = base.supplement([.init(sourceID: disk.id, entryID: 4, detail: "body")], options: .init())
+        let result = merged.excludingApplications(at: [appPath]).ranked(["file:startup|" + notesPath: 3, "file:startup|" + appPath: 5], options: .init())
+        XCTAssertEqual(result.count, 4); XCTAssertEqual(result.total, 4); XCTAssertEqual(result.sortedCount, 4)
+        XCTAssertNil(result.index(sourceID: disk.id, store: disk.store, id: 1, path: appPath))
+        XCTAssertEqual(result.row(0)?.id, 3); XCTAssertEqual(result.detail(at: 3)?.detail, "body")
+        for i in 0..<result.count {
+            let row = try XCTUnwrap(result.row(i))
+            XCTAssertEqual(result.index(sourceID: row.source.id, store: row.source.store, id: row.id, path: ""), i)
+        }
+        XCTAssertEqual(base.count, 4); XCTAssertEqual(merged.count, 5)
+        XCTAssertNotNil(result.index(sourceID: archive.id, store: archive.store, id: 1, path: ""))
+    }
+
+    func testColdIndexHidesOnlyTheLaunchedBundleAndPreservesPartialSort() throws {
+        var buffer = ScanBuffer()
+        for (index, name) in ["Alpha.app", "Alpine.app", "Alps.app"].enumerated() {
+            Array(name.utf8).withUnsafeBufferPointer {
+                buffer.append(id: UInt32(index + 1), parent: 0, size: 0, mtime: 0, flags: PinfindFlag.userArea, depth: 1, kind: 2, name: $0)
+            }
+        }
+        let store = IndexStore(scan: ScanOutput(buffers: [buffer], count: 4, homeIndex: .max, elapsed: 0, finishedAt: 0),
+                               config: IndexConfig(rootPath: "/Applications"))
+        XCTAssertFalse(store.hashReady)
+        let base = SearchPresentation(SearchResult(store: store, query: .parse("Al"), options: .init(), items: [1, 2, 3],
+                                                   total: 3, sortedCount: 2, elapsedMs: 0, scores: [100, 50]))
+        let result = base.excludingApplications(at: [store.path(1), store.path(3)])
+        XCTAssertEqual(result.sortedCount, 1); XCTAssertEqual(result.total, 1)
+        XCTAssertEqual(result.row(0)?.id, 2); XCTAssertNil(result.row(1))
+    }
+
     func testRepeatedRankingUsesDisplayedOrderAndPreservesOfflineSelection() throws {
         let a = source("startup"), b = source("archive")
         let base = SearchPresentation(try XCTUnwrap(MultiSearcher.search(.parse("item"), in: [a, b])))

@@ -93,6 +93,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private var quickQuery = ""
+    private var quickApplicationPaths: Set<String> { Set(quickResults.items.compactMap(\.applicationPath)) }
     private var calculationOnly = false
     private var selectedQuickResult: QuickResult? {
         guard let index = quickResults.selectedIndex, quickResults.items.indices.contains(index) else { return nil }
@@ -180,7 +181,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             // Dropping content matches must not republish the previous query's filenames.
             results.clear()
         } else if contentDisabled, let result = results.result {
-            let base = toolsBar.mode == .contents ? result.supplement([], options: filters.options, only: true) : result.withoutSupplements()
+            let base = toolsBar.mode == .contents ? result.supplement([], options: filters.options, only: true)
+                : result.withoutSupplements().excludingApplications(at: quickApplicationPaths)
             let row = results.selectedItem.flatMap { base.index(sourceID: $0.source.id, store: $0.source.store, id: $0.id, path: $0.path) } ?? 0
             present(base, selection: row, resetScroll: false)
         }
@@ -315,7 +317,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             guard let self, !self.filters.aiSelected else { return }
             if self.browsingApplications { self.startSearch(preserveSelection: true) }
             else {
+                let previous = self.quickApplicationPaths
                 self.updateQuickResults(preserveSelection: true)
+                if previous != self.quickApplicationPaths, !self.searchSources.isEmpty {
+                    self.startSearch(preserveSelection: true)
+                }
                 // File results can arrive before discovery identifies a browser app.
                 if self.results.result != nil { self.results.localize() }
             }
@@ -721,6 +727,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let anchor = refresh || preserveSelection ? selectionAnchor : nil
         let searchCatalogs = self.searchCatalogs
         let installed = browsingApplications ? applicationCatalog.index : nil
+        let launcherPaths = quickApplicationPaths
         queue.async { [weak self] in
             guard let self, self.generation.current(token) else { return }
             let found: SearchPresentation
@@ -770,7 +777,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 // Keep the compact filename arrays when providers add nothing.
                 hits.isEmpty && !contentOnly ? found : found.supplement(hits, options: options, only: contentOnly, cancelled: cancelled)
             }
-            func publish(_ value: SearchPresentation, final: Bool, update: Bool = false) {
+            func publish(_ merged: SearchPresentation, final: Bool, update: Bool = false) {
+                let value = merged.excludingApplications(at: launcherPaths)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.generation.current(token) else { return }
                     // Source replacement/removal invalidates IDs. A version change in the same
@@ -813,6 +821,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let text = searchField.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let allowed = !browsingApplications && similarityPath == nil && !text.isEmpty && !searchField.editor.hasMarkedText() && toolsBar.mode != .contents && effectiveFolder == nil && !effectiveRefinement.active && naturalPlan == nil
         let previous = selectedQuickResult
+        let sameQuery = quickQuery == text
         var items: [QuickResult] = []
         calculationOnly = false
         if allowed, filters.options.kind == nil, let calculation = QuickCalculator.evaluate(text) {
@@ -823,8 +832,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if filters.options.kind == nil {
                 items = shortcuts.matches(text).compactMap { item in item.resolved(for: text).map { QuickResult.shortcut(item, $0) } } + items
             }
+            // Late discovery must not move a selected bundle out from under the user.
+            let selectedPath = restoreViewport?.selection?.path ?? (preserveSelection && sameQuery ? results.selectedItem?.path : nil)
             var seen = Set<String>()
             items = items.filter { item in
+                if let selectedPath, item.applicationPath == selectedPath { return false }
                 let key: String
                 switch item { case .application(let app): key = app.path; case .shortcut(_, let url): key = url.isFileURL ? url.path : url.absoluteString; case .calculation: key = "calculation" }
                 return seen.insert(key).inserted
@@ -834,7 +846,6 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 return a == b ? $0.offset < $1.offset : a > b
             }.prefix(3).map(\.element))
         }
-        let sameQuery = quickQuery == text
         let selection: Int?
         if let state = restoreViewport {
             selection = state.quickKey.flatMap { key in items.firstIndex { $0.targetKey == key } }
@@ -1075,6 +1086,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         naturalPlan = NaturalSearch.parse(searchField.text, projects: projects.folders); updateContextBar()
         updateQuickResults(preserveSelection: false)
         if calculationOnly { setState(.empty); synchronizeQuickVisibility(); updateQuickFooter(); return }
+        func showSnapshot(_ result: SearchPresentation) {
+            present(result.excludingApplications(at: quickApplicationPaths), selection: selection)
+        }
         if let store, let supplementaryProvider {
             let sources = [SearchSource(id: "startup", displayName: "", isOnline: true, store: store)] + additionalSources
             let query = editingQuery(store: store)
@@ -1082,15 +1096,15 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             guard let found = MultiSearcher.search(query, options: options, in: sources) else { throw SnapshotError.failed("Cannot search snapshot index") }
             diagnostics = query.diagnostics
             let base = SearchPresentation(found)
-            present(hits.isEmpty && toolsBar.mode != .contents ? base : base.supplement(hits, options: options, only: toolsBar.mode == .contents), selection: selection); return
+            showSnapshot(hits.isEmpty && toolsBar.mode != .contents ? base : base.supplement(hits, options: options, only: toolsBar.mode == .contents)); return
         }
         if let store, !additionalSources.isEmpty, let found = MultiSearcher.search(editingQuery(store: store), options: options, in: [SearchSource(id: "startup", displayName: "", isOnline: true, store: store)] + additionalSources) {
-            diagnostics = found.query.diagnostics; present(SearchPresentation(found), selection: selection); return
+            diagnostics = found.query.diagnostics; showSnapshot(SearchPresentation(found)); return
         }
         guard let store, let found = Searcher.search(editingQuery(store: store), options: options, in: store) else { throw SnapshotError.failed("Cannot search snapshot index") }
         diagnostics = Query.parse(searchField.text, store: store).diagnostics
         snapshotNoAccess = state == "no-access"
-        present(found, selection: selection)
+        showSnapshot(SearchPresentation(found))
         if state == "syntax" { toggleSyntax(true) }
         if state == "toast", let item = results.selectedItem { footer.showToast(.copiedPath, value: item.path, snapshot: true) }
         if state == "empty" {
@@ -1157,7 +1171,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if event.keyCode == 49 && flags.intersection([.command, .control, .option, .shift]).isEmpty && browsingResults && previewWithSpace {
             if !event.isARepeat { previewSelected() }; return true
         }
-        if results.gridMode && browsingResults && [123, 124].contains(event.keyCode) && !command { results.select(results.selectedRow + (event.keyCode == 123 ? -1 : 1)); return true }
+        if results.gridMode && browsingResults && selectedQuickResult == nil && [123, 124].contains(event.keyCode) && !command {
+            results.select(results.selectedRow + (event.keyCode == 123 ? -1 : 1)); return true
+        }
         switch event.keyCode {
         case 115: results.select(0, repeatKey: event.isARepeat); return true
         case 119: results.select((results.result?.count ?? 1) - 1, repeatKey: event.isARepeat); return true

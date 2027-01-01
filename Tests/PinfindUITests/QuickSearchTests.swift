@@ -66,6 +66,52 @@ final class QuickSearchTests: XCTestCase {
         XCTAssertTrue(c.applicationCatalog.matches("llq.app").isEmpty)
         XCTAssertTrue(c.applicationCatalog.matches("X").contains(xcode))
     }
+    func testOnlyVisibleLaunchersAreRemovedFromDiskResultsAcrossCatalogChanges() throws {
+        let c = controller()
+        let apps = ["Chrome", "Ego", "Other", "Work"].map { (browser: String) in
+            LauncherApplication(path: "/Applications/\(browser)/X.app", name: "X", bundleID: "test.\(browser)", browser: browser)
+        }
+        let disk = ApplicationIndex(apps)
+        c.additionalSources = { [.init(id: "startup", displayName: "", isOnline: true, store: disk.store)] }
+        func check(_ expected: [LauncherApplication], file: StaticString = #filePath, line: UInt = #line) throws {
+            let deadline = Date().addingTimeInterval(2)
+            while c.searchInFlight && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+            XCTAssertFalse(c.searchInFlight, file: file, line: line)
+            let result = try XCTUnwrap(c.results.result)
+            let paths = (0..<result.count).compactMap { c.results.item(at: $0)?.path }
+            XCTAssertEqual(c.quickResults.items, expected.map(QuickResult.application), file: file, line: line)
+            XCTAssertEqual(Set(paths), Set(apps.map(\.path)).subtracting(expected.map(\.path)), file: file, line: line)
+            XCTAssertEqual(result.total, apps.count - expected.count, file: file, line: line)
+            XCTAssertEqual(result.sortedCount, result.count, file: file, line: line)
+        }
+        c.applicationCatalog.replace(apps)
+        c.filters.select(2); c.searchField.text = "X"; c.startSearch()
+        try check(Array(apps.prefix(3)))
+        XCTAssertTrue(c.handleKey(key(119, "\u{f72b}")))
+        XCTAssertEqual(c.results.selectedItem?.path, apps.last?.path)
+        c.applicationCatalog.replace([]); try check([])
+        XCTAssertEqual(c.results.selectedItem?.path, apps.last?.path)
+        c.applicationCatalog.replace(Array(apps.prefix(2))); try check(Array(apps.prefix(2)))
+        XCTAssertEqual(c.results.selectedItem?.path, apps.last?.path)
+        c.enterFolder("/Applications/Chrome")
+        let deadline = Date().addingTimeInterval(2)
+        while c.searchInFlight && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        XCTAssertTrue(c.quickResults.items.isEmpty); XCTAssertEqual(c.results.selectedItem?.path, apps.first?.path)
+    }
+    func testGridArrowsDoNotSelectAFileBehindTheActiveLauncher() throws {
+        let c = controller()
+        let preview = LauncherApplication(path: "/Applications/Safari Preview.app", name: "Safari Preview", bundleID: "test.preview")
+        let disk = ApplicationIndex([safari, preview])
+        c.setGridMode(true)
+        try c.prepareSnapshot(state: "results", query: "Safari", options: .init(kind: 2), store: disk.store, selection: 0)
+        XCTAssertEqual(c.results.result?.count, 1)
+        XCTAssertEqual(c.results.item(at: 0)?.path, preview.path)
+        XCTAssertTrue(c.handleKey(key(125, "\u{f701}")))
+        XCTAssertTrue(c.handleKey(key(126, "\u{f700}")))
+        XCTAssertEqual(c.quickResults.selectedIndex, 0)
+        _ = c.handleKey(key(124, "\u{f703}"))
+        XCTAssertNil(c.results.selectedItem); XCTAssertTrue(c.results.grid.collection.selectionIndexPaths.isEmpty)
+    }
     func testInstalledApplicationNamesSearchAliasesAndRestoreFromFavorites() throws {
         let c = controller()
         let idle = try XCTUnwrap(c.view.subviews.compactMap { $0 as? StateView }.first { $0.state == .idle })
