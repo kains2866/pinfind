@@ -1,5 +1,25 @@
 # Changelog
 
+## Pinfind 0.0.5 · build 46 · 2027-01-01
+
+### 中文
+
+- 输入完整应用名（如 `X.app`）时，回车不会再误开名称仅部分匹配的应用。仍可手动选中并打开这些结果。
+- 应用从列表中消失时，相关操作面板会关闭。启动期间连续按回车只发出一次请求，启动完成也不会关闭新的搜索窗口。
+- 选中的文件被删除后，回车不会打开相邻文件。同一路径的文件被替换后，旧收藏不会打开或定位到新文件。
+- 在 AI 对话中改搜其他关键词后立即按回车，不会再打开上一次的结果。恢复已保存的搜索、后退或前进时会回到正确的分类。
+- 调整窗口宽度导致宫格换列时，原本可见的选中项会留在视野内。
+- 修复「应用程序」按大小排序和筛选时把应用大小算作零的问题。列表和宫格会显示计算出的应用包大小。
+
+### English
+
+- Typing a full app name such as `X.app` and pressing Return no longer opens a partial match. You can still select and open those results manually.
+- The actions panel closes when its app disappears. Repeated presses of Return send only one launch request while an app is opening, and completing a launch no longer hides a newer search.
+- Deleting the selected file no longer selects a neighboring file. If another file takes its place at the same path, the old favorite can no longer open or reveal the replacement.
+- Pressing Return immediately after changing an AI conversation query no longer opens the previous result. Saved searches, Back and Forward now restore the correct category.
+- A visible selection stays in view when resizing the window changes the number of grid columns.
+- Sorting and filtering by size in Applications now use the contents of each app bundle. List and grid views display the calculated sizes.
+
 ## Pinfind 0.0.4 · build 45 · 2027-01-01
 
 ### 中文
