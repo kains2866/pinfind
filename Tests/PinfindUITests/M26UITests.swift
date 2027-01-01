@@ -216,8 +216,8 @@ extension M26UITests {
 }
 
 extension M26UITests {
-    func testShrinkingResultsNeverClampPassiveViewport() throws {
-        let (root, store, config) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+    func testShrinkingResultsStopAtLastRowAfterLiveScroll() throws {
+        let (root, store, _) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
         let view = ResultsView(frame: NSRect(x: 0, y: 0, width: 760, height: 450))
         let query = Query.parse("row"), options = SearchOptions(sort: .name, ascending: true)
         view.show(try XCTUnwrap(Searcher.search(query, options: options, in: store)))
@@ -225,16 +225,43 @@ extension M26UITests {
         let scroll = try XCTUnwrap(view.subviews.compactMap { $0 as? NSScrollView }.first)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 4500.5))
         let origin = scroll.contentView.bounds.origin
-        let paths = (5..<100).map { root.appendingPathComponent(String(format: "row%03d.txt", $0)).path }
-        for path in paths { try FileManager.default.removeItem(atPath: path) }
-        _ = IndexUpdater(config: config).apply(paths.map { FSChange(path: $0) }, to: store)
-        let next = try XCTUnwrap(Searcher.search(query, options: options, in: store))
+        let next = try XCTUnwrap(Searcher.search(.parse("row00 | row010"), options: options, in: store))
+        XCTAssertEqual(next.total, 11)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         view.refresh(next)
-        view.layoutSubtreeIfNeeded()
         XCTAssertEqual(scroll.contentView.bounds.origin, origin)
-        view.show(next)
+        XCTAssertEqual(view.result?.count, 100)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         view.layoutSubtreeIfNeeded()
-        XCTAssertLessThan(scroll.contentView.bounds.origin.y, origin.y)
+        let table = try XCTUnwrap(scroll.documentView as? NSTableView)
+        XCTAssertEqual(table.numberOfRows, 11)
+        let bottom = table.rect(ofRow: 10).maxY + scroll.contentInsets.bottom
+        XCTAssertEqual(scroll.contentView.bounds.maxY, bottom, accuracy: 1)
+        for _ in 0..<5 {
+            view.restoreScroll(NSPoint(x: 0, y: 10_000))
+            view.refresh(next)
+            view.layoutSubtreeIfNeeded()
+        }
+        XCTAssertEqual(scroll.contentView.bounds.maxY, bottom, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(scroll.verticalScroller).doubleValue, 1, accuracy: 0.01)
+        view.refresh(try XCTUnwrap(Searcher.search(.parse("row000"), in: store)))
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.scrollOrigin.y, -scroll.contentInsets.top, accuracy: 1)
+        XCTAssertFalse(try XCTUnwrap(scroll as? ResultScrollView).scrollIndicatorVisible)
+    }
+
+    func testShortListDoesNotKeepHeightFromSmallerViewport() throws {
+        let (root, store, _) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let view = ResultsView(frame: NSRect(x: 0, y: 0, width: 760, height: 120))
+        let result = try XCTUnwrap(Searcher.search(.parse("row00"), in: store))
+        view.show(result); view.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(view.subviews.compactMap { $0 as? ResultScrollView }.first)
+        view.restoreScroll(NSPoint(x: 0, y: 5000))
+        view.refresh(result)
+        view.frame.size.height = 510; view.layoutSubtreeIfNeeded()
+        view.restoreScroll(NSPoint(x: 0, y: 5000))
+        XCTAssertEqual(view.scrollOrigin.y, -scroll.contentInsets.top, accuracy: 1)
+        XCTAssertFalse(scroll.fadesBottom)
     }
 }
 

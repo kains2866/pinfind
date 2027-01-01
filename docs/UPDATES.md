@@ -1,8 +1,8 @@
 # Pinfind updates · 安装与更新
 
-**Upgrading from 0.0.3 or earlier.** The published 0.0.2 and 0.0.3 apps validate the previous GitHub address and reject redirected metadata. When a newer release appears on [GitHub Releases](https://github.com/kains2866/pinfind/releases/latest), quit the old app and install the new DMG manually once. The current source uses `io.github.kains2866.pinfind` and `kains-pinfind` links. macOS may ask for permissions again. Check Launch at Login after upgrading.
+**Upgrading from 0.0.3 or earlier.** Versions 0.0.2 and 0.0.3 check the previous GitHub address and reject redirected metadata. Quit the old app, then manually install the DMG from [GitHub Releases](https://github.com/kains2866/pinfind/releases/latest) once. Starting with 0.0.4, Pinfind uses `io.github.kains2866.pinfind` and `kains-pinfind` links. macOS may ask for permissions again. Check Launch at Login after upgrading. Avoid running both versions at once.
 
-**从 0.0.3 或更早版本升级。** 0.0.2 和 0.0.3 会拒绝仓库改名后的更新地址。新版发布后请先退出旧版，再从[版本页](https://github.com/kains2866/pinfind/releases/latest)下载新版 DMG，手动安装一次。macOS 可能要求重新授权，升级后请检查登录项。不要同时运行两个版本。
+**从 0.0.3 或更早版本升级。** 0.0.2 和 0.0.3 会拒绝仓库改名后的更新地址。请先退出旧版，再从[版本页](https://github.com/kains2866/pinfind/releases/latest)下载新版 DMG，手动安装一次。从 0.0.4 起，Pinfind 使用新标识 `io.github.kains2866.pinfind` 和 `kains-pinfind` 链接。macOS 可能要求重新授权，升级后请检查登录项。不要同时运行两个版本。
 
 On first launch with the new identifier, Pinfind copies the previous local data directory if the destination is absent and imports missing preferences once. The old profile stays in place. Allow space for a second copy. The filename index may rebuild to apply the new exclusions. A separate CLI cache starts empty.
 

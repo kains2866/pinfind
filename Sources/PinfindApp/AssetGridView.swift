@@ -181,12 +181,12 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         let semantic = file.detail?.semanticScore == nil ? nil : L10n.text("semantic.match")
         let primary = file.source.isOnline ? (semantic ?? caption) : L10n.text("source.offline")
         let displayCaption = primary + (page.map { " · " + $0 } ?? "")
-        cell.tile.name.stringValue = file.name; cell.tile.detail.stringValue = displayCaption
+        cell.tile.name.stringValue = file.displayName; cell.tile.detail.stringValue = displayCaption
         cell.tile.location.stringValue = Presentation.abbreviate(path: file.parentPath, home: NSHomeDirectory())
         cell.tile.location.toolTip = file.parentPath
         cell.tile.detail.lineBreakMode = page == nil ? .byTruncatingTail : .byTruncatingHead
         cell.tile.detail.toolTip = displayCaption
-        cell.tile.toolTip = (file.detail?.detail).map { $0 + "\n" + file.path } ?? file.path; cell.tile.setAccessibilityLabel(file.name)
+        cell.tile.toolTip = (file.detail?.detail).map { $0 + "\n" + file.path } ?? file.path; cell.tile.setAccessibilityLabel(file.displayName)
         cell.tile.star.isEnabled = true; cell.tile.actions.isEnabled = true
         cell.tile.star.isFavorite = favorite
         // A live result may disappear or change sources between drawing and clicking.

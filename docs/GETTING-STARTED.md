@@ -6,7 +6,7 @@ Quit any running copy of Pinfind. Open the [Pinfind DMG](https://github.com/kain
 
 Pinfind uses an Apple Development signature and has not been notarized by Apple. If macOS cannot verify the developer, confirm that you trust the download, go to **System Settings → Privacy & Security** and click **Open Anyway** for Pinfind. Confirm when prompted. This option is usually available for about an hour after the launch attempt. macOS remembers the exception for this app. [Apple’s instructions](https://support.apple.com/en-us/102445)
 
-Versions through 0.0.3 require a [one-time manual upgrade](UPDATES.md) when the next release is available. After that, check for updates in **Settings → About**.
+Versions through 0.0.3 require a [one-time manual upgrade](UPDATES.md) to 0.0.4 or later. After that, check for updates in **Settings → About**.
 
 ## Guided tour
 

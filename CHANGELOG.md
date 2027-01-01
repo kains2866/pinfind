@@ -1,5 +1,25 @@
 # Changelog
 
+## Pinfind 0.0.4 · build 45 · 2027-01-01
+
+### 中文
+
+- 首页「应用程序」汇集多个安装位置的应用，支持别名、全拼和首字母搜索。即使文件索引尚未完成，也能浏览应用。
+- 同名网页应用会标注来源浏览器，例如「X · Chrome」和「X · Ego」。快速启动中已显示的应用不再重复出现在文件列表里。输入 `X.app` 时，快速启动只匹配完整的应用包文件名。
+- 修复后退或刷新时选错文件、快速启动与文件同时选中，以及结果变少后滚动越界的问题。切换列表和宫格时，选中项会自动滚动到可见位置。
+- 收藏和历史记录会保留「仅此目录」或「包含子目录」的选择。位置菜单会勾选自然语言查询实际使用的目录。
+- 修复后台刷新应用列表时，AI 对话搜索中出现应用并抢占回车操作的问题。
+- 更新检查改用新的 Pinfind 仓库地址。首次启动时可从旧版复制本地数据并导入缺少的偏好设置，保留旧版数据目录。
+
+### English
+
+- Browse apps from multiple installation locations in Applications, even while file indexing is in progress. Search by alias, full pinyin or initials.
+- Web apps with the same name now show their browser, such as X · Chrome and X · Ego. Apps shown in Quick Launch no longer appear twice. Typing `X.app` in Quick Launch now matches only the complete bundle filename.
+- Fixed incorrect selections after going back or refreshing, simultaneous app and file selections, and scrolling past the last result when the list shrinks. Switching between list and grid keeps the selection in view.
+- Saved searches and history now remember whether to include subfolders. The location menu reflects the folder used by natural language queries.
+- Fixed background app refreshes inserting launchers into AI conversation results and intercepting Return.
+- Update checks now use the new Pinfind repository. On first launch, Pinfind can copy local data and import missing preferences from the previous version while keeping the original data directory intact.
+
 ## Pinfind 0.0.3 · build 44 · 2026-12-31
 
 ### 中文

@@ -17,7 +17,7 @@ public final class SearchResult {
     public let storeVersion: UInt64, options: SearchOptions
     public let isNarrowed: Bool
     public let createdAt: Date
-    init(store: IndexStore, query: Query, options: SearchOptions, items: [UInt32], total: Int, sortedCount: Int, elapsedMs: Double, scores: [Int32], isNarrowed: Bool = false, createdAt: Date = Date()) {
+    package init(store: IndexStore, query: Query, options: SearchOptions, items: [UInt32], total: Int, sortedCount: Int, elapsedMs: Double, scores: [Int32], isNarrowed: Bool = false, createdAt: Date = Date()) {
         self.store = store; self.query = query; self.items = items; self.total = total
         self.sortedCount = sortedCount; self.elapsedMs = elapsedMs; self.scores = scores
         self.storeVersion = store.version; self.options = options; self.isNarrowed = isNarrowed

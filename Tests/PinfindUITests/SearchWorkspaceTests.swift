@@ -38,6 +38,18 @@ final class SearchWorkspaceTests: XCTestCase {
         restored.clearHistory(); restored.toggleFavorite(value)
         XCTAssertTrue(SearchLibrary(defaults: defaults).history.isEmpty); XCTAssertTrue(SearchLibrary(defaults: defaults).favorites.isEmpty)
     }
+    func testDepthSurvivesHistoryReloadAlongsideLegacyScopes() throws {
+        let suite = "PinfindDepth-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = SavedSearch(query: "report", folder: "/work")
+        defaults.set(try JSONEncoder().encode([legacy]), forKey: "search.history")
+        let library = SearchLibrary(defaults: defaults)
+        var direct = legacy, recursive = legacy
+        direct.includeSubfolders = false; recursive.includeSubfolders = true
+        library.record(direct); library.record(recursive)
+        XCTAssertEqual(SearchLibrary(defaults: defaults).history, [recursive, direct, legacy])
+    }
     func testCSVPreservesCommasQuotesUnicodeAndPreventsFormulas() {
         let csv = SearchExport.csv([["name", "path"], ["项目, \"A\".txt", "/tmp/a\nb"], ["=HYPERLINK(\"bad\")", "safe"]])
         XCTAssertTrue(csv.hasPrefix("\u{feff}\"name\",\"path\"\r\n"))

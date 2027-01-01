@@ -2,6 +2,13 @@ import AppKit
 
 enum QuickResult: Equatable {
     case application(LauncherApplication), calculation(Calculation), shortcut(SearchShortcut, URL)
+    var applicationPath: String? {
+        switch self {
+        case .application(let app): return app.path
+        case .shortcut(_, let url) where url.isFileURL && url.pathExtension.lowercased() == "app": return url.path
+        default: return nil
+        }
+    }
     var targetKey: String {
         switch self {
         case .application(let app): return "app:" + app.path
@@ -11,7 +18,7 @@ enum QuickResult: Equatable {
     }
     var title: String {
         switch self {
-        case .application(let app): return app.name
+        case .application(let app): return app.title
         case .shortcut(let shortcut, _): return shortcut.name
         case .calculation(let calculation): return calculation.errorKey.map { L10n.text($0) } ?? calculation.output
         }

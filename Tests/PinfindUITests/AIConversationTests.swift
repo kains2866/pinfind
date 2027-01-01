@@ -57,6 +57,21 @@ final class AIConversationTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
+    func testApplicationDiscoveryDoesNotInsertLaunchersIntoConversations() throws {
+        let (root, defaults) = try fixture(), url = root.appendingPathComponent("index.sqlite")
+        let index = try AITopicIndex(url: url)
+        try index.upsert(AITopic(id: UUID().uuidString, provider: .codex, title: "X notes"))
+        let manager = AITopicManager(defaults: defaults, url: url, locations: .init(home: root), detectProviders: { [.codex] })
+        manager.installSnapshot(url: url); defer { manager.stop() }
+        let c = SearchViewController(snapshot: true, preferences: defaults); _ = c.view; c.aiTopics = manager
+        c.filters.selectConversations(); c.searchField.text = "X"; c.startSearch()
+        eventually { c.conversations.selected?.title == "X notes" }
+        c.applicationCatalog.replace([.init(path: "/Applications/X.app", name: "X", bundleID: "test.x")])
+        XCTAssertTrue(c.quickResults.items.isEmpty); XCTAssertTrue(c.quickResults.isHidden)
+        XCTAssertEqual(c.conversations.selected?.title, "X notes")
+        c.filters.select(0)
+        XCTAssertEqual(c.quickResults.items.map(\.title), ["X"])
+    }
     func testTranscriptPreservesCaseRoleOrderAndBoundedExtraction() throws {
         let (root, _) = try fixture(), index = try AITopicIndex(url: root.appendingPathComponent("index.sqlite"))
         var topic = AITopic(id: UUID().uuidString, provider: .codex, title: "包装讨论")

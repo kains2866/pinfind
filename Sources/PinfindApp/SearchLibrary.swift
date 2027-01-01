@@ -5,6 +5,9 @@ struct SavedSearch: Codable, Equatable {
     var query: String
     var mode: SearchMode = .combined
     var folder: String?
+    // Only folder browsing has a depth toggle. Legacy and ordinary scopes search recursively.
+    var includeSubfolders: Bool?
+    var installedApplications: Bool?
     var kind: UInt8?
     var sort = "relevance"
     var ascending = false
@@ -20,10 +23,11 @@ struct SavedSearch: Codable, Equatable {
     }
     var title: String {
         let body = query.isEmpty ? (L10n.chinese ? "最近文件" : "Recent files") : query
-        let scope = folder.map { " · " + URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+        let scope = installedApplications == true ? " · " + L10n.installedApps : folder.map { " · " + URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+        let depth = includeSubfolders.map { " · " + L10n.text($0 ? "workspace.recursive" : "workspace.direct") } ?? ""
         let modeName = mode == .contents ? (L10n.chinese ? "内容" : "Contents") : mode == .names ? (L10n.chinese ? "文件名" : "Names") : (L10n.chinese ? "综合" : "All")
-        let type = kind.map { " · " + Query.kindNames[Int($0) - 1] } ?? ""
-        return String(body.prefix(70)) + scope + type + " · " + modeName + (assetFilter.map { " · " + $0.title } ?? "") + (finderTag.map { " · #" + $0 } ?? "")
+        let type = installedApplications == true ? "" : kind.map { " · " + Query.kindNames[Int($0) - 1] } ?? ""
+        return String(body.prefix(70)) + scope + depth + type + " · " + modeName + (assetFilter.map { " · " + $0.title } ?? "") + (finderTag.map { " · #" + $0 } ?? "")
     }
 }
 

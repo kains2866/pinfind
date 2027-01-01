@@ -6,7 +6,7 @@
 
 Pinfind 使用 Apple Development 签名，未经 Apple 公证。如果 macOS 无法验证开发者，核实来源后，在「系统设置 → 隐私与安全性」底部找到 Pinfind，点「仍要打开」并确认。这个选项通常在尝试打开后的一小时内可用。系统会记住对该应用的许可。[Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
 
-使用 0.0.3 或更早版本时，请在下一版发布后[手动升级一次](UPDATES.md)。之后可在「设置 → 关于」检查更新。
+从 0.0.3 或更早版本升级到 0.0.4 或更高版本时，请[手动安装一次](UPDATES.md)。之后可在「设置 → 关于」检查更新。
 
 ## 使用引导
 

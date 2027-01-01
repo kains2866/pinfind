@@ -21,8 +21,9 @@ final class AppearanceLayoutTests: XCTestCase {
         }
         var selected: [String] = []
         idle.onFolder = { selected.append(($0 as NSString).lastPathComponent) }
+        idle.onApplications = { selected.append("Installed Apps") }
         for button in buttons { button.performClick(nil) }
-        XCTAssertEqual(selected, ["Downloads", "Documents", "Desktop", "Applications"])
+        XCTAssertEqual(selected, ["Downloads", "Documents", "Desktop", "Installed Apps"])
     }
     func testCategoryTitleRenderedInkIsCentered() throws {
         _ = NSApplication.shared

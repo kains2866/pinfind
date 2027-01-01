@@ -8,10 +8,12 @@ struct ResultItem {
     let source: SearchSource
     let name: String, parentPath: String, path: String
     let size: UInt64, modified: Date, flags: UInt8, kind: UInt8
+    var applicationTitle: String?
+    var displayName: String { applicationTitle ?? name }
     func sameDisplay(as other: ResultItem) -> Bool {
         guard id == other.id, source.id == other.source.id, source.store === other.source.store,
               source.isOnline == other.source.isOnline, source.displayName == other.source.displayName,
-              name == other.name, parentPath == other.parentPath, path == other.path,
+              name == other.name, applicationTitle == other.applicationTitle, parentPath == other.parentPath, path == other.path,
               size == other.size, modified == other.modified, flags == other.flags, kind == other.kind else { return false }
         if let detail, let rhs = other.detail { return detail.samePresentation(as: rhs) }
         return detail == nil && other.detail == nil
@@ -105,13 +107,13 @@ final class ResultCell: NSTableCellView {
         displayedItem = item; displayedQuery = query.raw
         favoriteButton.isFavorite = isFavorite
         favoriteButton.onPress = onToggleFavorite; favoriteButton.isEnabled = onToggleFavorite != nil
-        favoriteButton.toolTip = favoriteButton.title + " · " + item.name
+        favoriteButton.toolTip = favoriteButton.title + " · " + item.displayName
         configuration += 1
         let token = configuration
         displayingThumbnail = false
         updateThumbnailStyle()
-        let name = NSMutableAttributedString(string: item.name, attributes: [.font: nameLabel.font!, .foregroundColor: item.source.isOnline ? NSColor.labelColor : Theme.Ink.glassDetail])
-        for range in item.source.isOnline ? Presentation.highlightRanges(name: item.name, query: query) : [] {
+        let name = NSMutableAttributedString(string: item.displayName, attributes: [.font: nameLabel.font!, .foregroundColor: item.source.isOnline ? NSColor.labelColor : Theme.Ink.glassDetail])
+        for range in item.source.isOnline ? Presentation.highlightRanges(name: item.displayName, query: query) : [] {
             name.addAttributes([.foregroundColor: Theme.accentText(self), .font: NSFont.systemFont(ofSize: 14, weight: .semibold)], range: range)
         }
         nameLabel.attributedStringValue = name
@@ -146,10 +148,6 @@ final class ResultCell: NSTableCellView {
 }
 
 private final class ResultTable: NSTableView {
-    var minimumDocumentHeight: CGFloat = 0
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(NSSize(width: newSize.width, height: max(newSize.height, minimumDocumentHeight)))
-    }
     var contextMenu: ((Int) -> NSMenu?)?
     var onPointerMove: (() -> Void)?
     var onPointerExit: (() -> Void)?
@@ -355,7 +353,9 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     var scrollOrigin: NSPoint { (gridMode ? grid.scroll : scroll).contentView.bounds.origin }
     func restoreScroll(_ point: NSPoint) {
         let viewport = gridMode ? grid.scroll : scroll
-        viewport.contentView.scroll(to: viewport.contentView.constrainBoundsRect(NSRect(origin: point, size: viewport.contentSize)).origin)
+        // Constrain the actual viewport. contentSize already subtracts the insets.
+        var rect = viewport.contentView.bounds; rect.origin = point
+        viewport.contentView.scroll(to: viewport.contentView.constrainBoundsRect(rect).origin)
         viewport.reflectScrolledClipView(viewport.contentView)
     }
     private let table = ResultTable()
@@ -366,16 +366,17 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         scroll.isHidden = gridMode; grid.isHidden = !gridMode
         if gridMode {
             if gridNeedsReload { reloadGrid() }
-            else { grid.refreshVisibleItems(); grid.select(selectedRow, reveal: false) }
+            else { grid.refreshVisibleItems() }
         } else {
             grid.suspendPreviews()
-            let selectionChanged = table.selectedRow != selectedRow
             if tableNeedsReload { reloadTable() }
             syncTableSelection()
-            if selectionChanged && selectedRow >= 0 { table.scrollRowToVisible(selectedRow) }
         }
         finishInteraction(); needsLayout = true
+        revealSelectionAfterLayout = selectedRow >= 0
+        if !bounds.isEmpty { layoutSubtreeIfNeeded() }
     } }
+    private var revealSelectionAfterLayout = false
     private var gridNeedsReload = true
     private var tableNeedsReload = false
     private var tableNeedsLocalization = false
@@ -427,6 +428,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         actionsSuspended ? nil : super.hitTest(point)
     }
     var currentSource: ((String) -> SearchSource?)?
+    var applicationTitle: ((String) -> String?)?
     var isFavorite: ((ResultItem) -> Bool)?
     var onToggleFavorite: ((ResultItem) -> Void)?
     var onPointerSelection: (() -> Void)?
@@ -520,6 +522,13 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if grid.frame != bounds { grid.frame = bounds }
         let width = scroll.contentSize.width
         if table.tableColumns[0].width != width { table.tableColumns[0].width = width }
+        // A mode change can precede the first viewport. Reveal once, after the
+        // collection has computed its columns and document height.
+        if revealSelectionAfterLayout && !bounds.isEmpty {
+            revealSelectionAfterLayout = false
+            if gridMode { grid.layoutSubtreeIfNeeded() }
+            if selectedRow >= 0 { select(selectedRow) }
+        }
         updateSelection(animated: false); recomputeHover()
     }
     func show(_ result: SearchResult, selection: Int = 0, resetScroll: Bool = true) { show(SearchPresentation(result), selection: selection, resetScroll: resetScroll) }
@@ -528,7 +537,6 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if !resetScroll { refresh(result); return }
         cancelPendingRefresh(); hideHover(immediately: true)
         refreshing = true
-        table.minimumDocumentHeight = 0
         self.result = result; reloadTable()
         select(selection)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: -scroll.contentInsets.top))
@@ -540,13 +548,9 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         cancelPendingRefresh()
         if preservingViewport && (scrolling || dragging || menuTracking) { pendingClear = true; return }
         let hadSelection = selectedRow >= 0
-        let origin = scroll.contentView.bounds.origin
-        if preservingViewport { table.minimumDocumentHeight = max(table.minimumDocumentHeight, origin.y + scroll.contentView.bounds.height) }
-        else { table.minimumDocumentHeight = 0 }
         cancelPress(); result = nil; selectionIdentity = nil; grid.reload(count: 0, selection: -1); gridNeedsReload = false
         selectedRow = -1; reloadTable(); syncTableSelection()
         updateSelection(animated: false); hideHover(immediately: true)
-        if preservingViewport { scroll.contentView.scroll(to: origin); scroll.reflectScrolledClipView(scroll.contentView) }
         if hadSelection && !refreshing { onSelection?() }
     }
     func cancelPendingRefresh() { pendingRefresh = nil; pendingClear = false }
@@ -571,11 +575,15 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if action == .deferRefresh { pendingRefresh = result; return }
         pendingRefresh = nil; pendingClear = false
         let origin = scroll.contentView.bounds.origin
-        // A shorter result must not clamp a passive refresh to the new bottom.
-        table.minimumDocumentHeight = max(table.minimumDocumentHeight, origin.y + scroll.contentView.bounds.height)
         var row = selectedRow
         if action == .reloadPreservingViewport {
-            row = selectionIdentity.flatMap { result.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) } ?? max(0, selectedRow)
+            // A missing navigation target leaves a populated list deliberately
+            // unselected. A passive update must not arm Return on the first row.
+            if let identity = selectionIdentity {
+                row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? selectedRow
+            } else if previous?.query.raw != result.query.raw || previous?.count == 0 {
+                row = 0
+            }
         }
         refreshing = true; self.result = result
         if gridMode {
@@ -600,9 +608,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         case .reloadPreservingViewport:
             hideHover(immediately: true); table.reloadData()
             setSelection(row, reveal: false)
-            var rect = scroll.contentView.bounds; rect.origin = origin
-            scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(rect).origin)
-            scroll.reflectScrolledClipView(scroll.contentView)
+            restoreScroll(origin)
             updateSelection(animated: false)
         case .deferRefresh: break
         } }
@@ -702,9 +708,11 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let store = hit.source.store, id = hit.id
         return store.read {
             guard Int(id) < store.count, store.isLive(id) else { return nil }
-            let name = store.name(id), parent = store.parentPath(id)
-            return ResultItem(detail: result.detail(at: row), id: id, source: source, name: name, parentPath: parent, path: parent == "/" ? "/" + name : parent + "/" + name,
-                              size: store.size(id), modified: store.modified(id), flags: store.flags[Int(id)], kind: store.kind[Int(id)])
+            let name = store.name(id), parent = store.parentPath(id), kind = store.kind[Int(id)]
+            let path = parent == "/" ? "/" + name : parent + "/" + name
+            return ResultItem(detail: result.detail(at: row), id: id, source: source, name: name, parentPath: parent, path: path,
+                              size: store.size(id), modified: store.modified(id), flags: store.flags[Int(id)], kind: kind,
+                              applicationTitle: kind == 2 ? applicationTitle?(path) : nil)
         }
     }
     var selectedItem: ResultItem? { actionsSuspended ? nil : item(at: selectedRow) }
@@ -718,7 +726,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         setSelection(row, reveal: true)
     }
     private func setSelection(_ row: Int, reveal: Bool) {
-        guard let result, result.count > 0 else { deselect(); return }
+        guard let result, result.count > 0, reveal || row >= 0 else { deselect(); return }
         let row = min(max(0, row), result.count - 1)
         let changed = selectedRow != row
         selectedRow = row; syncTableSelection()
@@ -768,7 +776,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     func move(_ delta: Int, repeatKey: Bool = false) {
         guard let result, result.count > 0 else { return }
-        let target = max(0, selectedRow) + delta * (gridMode ? grid.columns : 1)
+        let target = selectedRow < 0 ? 0 : selectedRow + delta * (gridMode ? grid.columns : 1)
         if !repeatKey && (target < 0 || target >= result.count) { nudge(delta) }
         select(target, repeatKey: repeatKey)
     }
@@ -859,7 +867,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     }
     private func rememberSelection() {
         if let item = selectedItem { selectionIdentity = (item.source.id, item.source.store, item.id, item.path) }
-        else if result?.count == 0 { selectionIdentity = nil }
+        else if selectedRow < 0 || result?.count == 0 { selectionIdentity = nil }
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !refreshing, !gridMode else { return }

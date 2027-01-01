@@ -16,11 +16,11 @@
 
 ## 开始体验
 
-**从 0.0.2 或 0.0.3 升级**　这两个版本仍会检查旧仓库地址。下一版发布后，请退出 Pinfind，从[正式版页面](https://github.com/kains2866/pinfind/releases/latest)手动下载安装一次。[升级说明](docs/UPDATES.md)
+**从 0.0.2 或 0.0.3 升级**　这两个版本仍会检查旧仓库地址。请先退出 Pinfind，再用下方的新版 DMG 手动安装一次。[升级说明](docs/UPDATES.md)
 
 支持 Apple 芯片和 macOS 14 或更高版本，已在 macOS 27.0.1 上测试。分发包使用 Apple Development 签名，未经 Apple 公证。
 
-1. [下载 Pinfind 0.0.3 的 DMG](https://github.com/kains2866/pinfind/releases/download/pinfind-v0.0.3/Pinfind-0.0.3.dmg)，打开后将 **Pinfind.app** 拖到「应用程序」，再从那里打开。[版本说明](https://github.com/kains2866/pinfind/releases/tag/pinfind-v0.0.3) · [本地构建](#build)
+1. [下载 Pinfind 0.0.4 的 DMG](https://github.com/kains2866/pinfind/releases/download/pinfind-v0.0.4/Pinfind-0.0.4.dmg)，打开后将 **Pinfind.app** 拖到「应用程序」，再从那里打开。[版本说明](https://github.com/kains2866/pinfind/releases/tag/pinfind-v0.0.4) · [本地构建](#build)
 2. 如果首次打开时 macOS 提示无法验证开发者，请先核实下载来源。确认可信后，到 **系统设置 → 隐私与安全性**，向下滚动到「安全性」，找到 Pinfind，点 **「仍要打开」** 并按提示确认。[Apple 的说明](https://support.apple.com/zh-cn/102445)
 3. 按 **⌘⇧L** 输入文件名。要搜文件里的文字，请在「设置 → 内容」添加文件夹，等待索引完成。选中正文命中的文件后按 **⌘⇧Y** 查看文字或跳到 PDF 对应页。
 
