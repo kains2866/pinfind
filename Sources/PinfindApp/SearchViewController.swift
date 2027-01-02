@@ -974,6 +974,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         updateQuickFooter()
         if guide?.hasResult == true { reportGuideResults() }
     }
+    private func hideAfterAction() {
+        if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+    }
     private func activateQuickResult() {
         switch selectedQuickResult {
         case .calculation(let calculation):
@@ -983,7 +986,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         case .shortcut(let shortcut, let url):
             if openResource(url) {
                 usage.record(query: searchField.text, target: "shortcut:" + shortcut.id)
-                library.record(currentSearch); hidePanel?()
+                library.record(currentSearch); hideAfterAction()
             } else { footer.warning = true; footer.text = L10n.text("workspace.actionFailed", shortcut.name) }
         case .application(let app):
             guard launchingApplications.insert(app.path).inserted else { return }
@@ -992,7 +995,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 guard let self else { return }
                 self.launchingApplications.remove(app.path)
                 guard context == self.launchContext, self.selectedQuickResult == .application(app) else { return }
-                if success { self.guide?.send(.useResult); self.usage.record(query: search.query, target: "app:" + app.path); self.library.record(search); self.hidePanel?() }
+                if success { self.guide?.send(.useResult); self.usage.record(query: search.query, target: "app:" + app.path); self.library.record(search); self.hideAfterAction() }
                 else { self.footer.warning = true; self.footer.text = L10n.text("quick.failed") }
             }
         case nil: break
@@ -1004,9 +1007,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             switch event.keyCode {
             case 36, 76:
                 if command, case .application(let app) = selectedQuickResult {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]); hidePanel?()
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]); hideAfterAction()
                 } else if command, case .shortcut(_, let url) = selectedQuickResult, url.isFileURL {
-                    NSWorkspace.shared.activateFileViewerSelecting([url]); hidePanel?()
+                    NSWorkspace.shared.activateFileViewerSelecting([url]); hideAfterAction()
                 } else if !command { activateQuickResult() }
                 return true
             case 125, 121, 119:
@@ -1081,11 +1084,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         if reveal {
             NSWorkspace.shared.activateFileViewerSelecting([url])
-            if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+            hideAfterAction()
         } else if openResource(url) {
             library.recordOpened(sourceID: item.sourceID, path: item.path)
             if stateView === idle { refreshIdleHome() }
-            if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+            hideAfterAction()
         } else {
             NSSound.beep()
         }
@@ -1415,7 +1418,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             }
             if opened > 0 {
                 guide?.send(.useResult)
-                if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+                hideAfterAction()
             } else { NSSound.beep() }
             return
         }
@@ -1431,7 +1434,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 self.library.recordOpened(sourceID: item.source.id, path: item.path)
             }
             self.guide?.send(.useResult)
-            if (self.view.window as? SearchPanel)?.pinned != true { self.hidePanel?() }
+            self.hideAfterAction()
         }
     }
     private func revealSelected() {
@@ -1444,12 +1447,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 return
             }
             NSWorkspace.shared.activateFileViewerSelecting(urls)
-            if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+            hideAfterAction()
             return
         }
         guard stateView == nil, let url = selectedURL, allowOnlineAction() else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
-        if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+        hideAfterAction()
     }
     @discardableResult
     private func allowOnlineAction() -> Bool {
@@ -1714,8 +1717,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if let window = view.window { alert.beginSheetModal(for: window) }
             return
         }
-        if sender.tag == 1 { NSWorkspace.shared.activateFileViewerSelecting([url]); if (view.window as? SearchPanel)?.pinned != true { hidePanel?() } }
-        else if openResource(url) { library.recordOpened(sourceID: file.sourceID, path: file.path); if (view.window as? SearchPanel)?.pinned != true { hidePanel?() } }
+        if sender.tag == 1 { NSWorkspace.shared.activateFileViewerSelecting([url]); hideAfterAction() }
+        else if openResource(url) { library.recordOpened(sourceID: file.sourceID, path: file.path); hideAfterAction() }
     }
     @objc private func restoreSearch(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? SavedSearch else { return }
@@ -2579,7 +2582,7 @@ extension SearchViewController {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let application = panel.url else { return }
             NSWorkspace.shared.open([url], withApplicationAt: application, configuration: .init()) { _, error in
-                DispatchQueue.main.async { if let error { self?.footer.text = error.localizedDescription } else { self?.hidePanel?() } }
+                DispatchQueue.main.async { if let error { self?.footer.text = error.localizedDescription } else { self?.hideAfterAction() } }
             }
         }
     }
@@ -2590,7 +2593,7 @@ extension SearchViewController {
             DispatchQueue.main.async {
                 guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
                 NSWorkspace.shared.open([folder], withApplicationAt: app, configuration: .init()) { _, error in
-                    DispatchQueue.main.async { if let error { self?.footer.text = error.localizedDescription } else { self?.hidePanel?() } }
+                    DispatchQueue.main.async { if let error { self?.footer.text = error.localizedDescription } else { self?.hideAfterAction() } }
                 }
             }
         }
@@ -2690,7 +2693,7 @@ extension SearchViewController {
                 self.openingConversation = nil
                 switch result {
                 case .dispatched:
-                    self.auxiliaryWindows.suspend(); self.conversationWindow?.close(); self.hidePanel?()
+                    self.auxiliaryWindows.suspend(); self.conversationWindow?.close(); self.hideAfterAction()
                 case .unavailable, .failed:
                     let message = result == .unavailable
                         ? L10n.local("找不到可打开此对话的桌面客户端。可预览内容或复制继续会话命令。", "No desktop client is available. Preview the content or copy the resume command.")

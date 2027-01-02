@@ -265,11 +265,12 @@ final class SearchPanel: NSPanel {
         searchController.searchField.focus(selectAll: false)
     }
     private func isWindowDragLocation(_ pointInWindow: NSPoint) -> Bool {
-        guard attachedSheet == nil, let contentView else { return false }
+        guard attachedSheet == nil, let contentView, let parent = contentView.superview else { return false }
         let inHeader = pointInWindow.y >= frame.height - Theme.searchHeight
         let inFooter = pointInWindow.y <= Theme.footerHeight
         guard inHeader || inFooter else { return false }
-        let hit = contentView.hitTest(contentView.convert(pointInWindow, from: nil))
+        // hitTest takes a point in the superview. PanelSurface itself is flipped.
+        let hit = contentView.hitTest(parent.convert(pointInWindow, from: nil))
         var current = hit
         while let view = current {
             if let field = view as? NSTextField {
@@ -281,7 +282,7 @@ final class SearchPanel: NSPanel {
         }
         return true
     }
-    private func trackWindowDrag(startingAt startEvent: NSEvent) -> Bool {
+    private func trackWindowDrag() {
         let startMouse = NSEvent.mouseLocation
         let startOrigin = frame.origin
         var dragged = false
@@ -309,7 +310,6 @@ final class SearchPanel: NSPanel {
             recordCustomPosition(frame.origin, on: screen)
             searchController.guideOverlay?.needsLayout = true
         }
-        return dragged
     }
     override func sendEvent(_ event: NSEvent) {
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
@@ -321,7 +321,9 @@ final class SearchPanel: NSPanel {
                 recenter(animated: true)
                 return
             }
-            if trackWindowDrag(startingAt: event) { return }
+            // Tracking consumes mouse-up even when the pointer stays still.
+            trackWindowDrag()
+            return
         }
         super.sendEvent(event)
     }

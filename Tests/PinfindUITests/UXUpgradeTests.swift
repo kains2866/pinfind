@@ -25,6 +25,63 @@ final class UXUpgradeTests: XCTestCase {
 
     // MARK: - 1. Window Drag Magnetic Snap, Recenter, and Pin Mode
 
+    func testDoubleClickOnlyRecentersOnNoninteractiveChrome() throws {
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main)
+        let panel = SearchPanel(snapshot: true, preferences: try XCTUnwrap(UserDefaults(suiteName: "PinfindDrag-\(UUID())")))
+        defer { panel.close() }
+        let c = panel.searchController
+        c.searchField.text = "sample query"
+        c.view.layoutSubtreeIfNeeded()
+        panel.recordCustomPosition(NSPoint(x: screen.frame.midX, y: screen.frame.midY), on: screen)
+        func doubleClick(_ point: NSPoint) throws {
+            func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 2, pressure: 1))
+            }
+            let up = try mouse(.leftMouseUp)
+            NSApp.postEvent(up, atStart: true)
+            panel.sendEvent(try mouse(.leftMouseDown))
+            if NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: false) === up {
+                _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
+            }
+        }
+        let field = c.searchField.input
+        try doubleClick(field.convert(NSPoint(x: 24, y: field.bounds.midY), to: nil))
+        XCTAssertFalse(panel.isCentered)
+        try doubleClick(c.footer.convert(NSPoint(x: 320, y: c.footer.bounds.midY), to: nil))
+        XCTAssertTrue(panel.isCentered)
+    }
+
+    func testPinnedShortcutsAndAppLaunchStayVisibleUntilExplicitDismissal() throws {
+        _ = NSApplication.shared
+        let suite = "PinfindPinned-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let panel = SearchPanel(snapshot: true, preferences: defaults)
+        defer { panel.close() }
+        let c = panel.searchController
+        let url = URL(fileURLWithPath: "/synthetic/sample.txt")
+        var hides = 0, opens = 0
+        c.hidePanel = { hides += 1 }
+        c.openResource = { XCTAssertEqual($0, url); opens += 1; return true }
+        c.launchApplication = { _, done in opens += 1; done(true) }
+        panel.setPinned(true)
+        let enter = makeKeyEvent(36, characters: "\r", window: panel)
+        c.quickResults.show([.shortcut(.init(name: "Report", destination: url.path), url)], selection: 0)
+        XCTAssertTrue(c.handleKey(enter))
+        c.quickResults.show([.application(.init(path: "/synthetic/Demo.app", name: "Demo", bundleID: "demo.app"))], selection: 0)
+        XCTAssertTrue(c.handleKey(enter))
+        XCTAssertEqual(opens, 2)
+        XCTAssertEqual(hides, 0)
+        XCTAssertTrue(c.handleKey(makeKeyEvent(13, characters: "w", modifiers: .command, window: panel)))
+        XCTAssertEqual(hides, 1)
+        panel.setPinned(false)
+        XCTAssertTrue(c.handleKey(enter))
+        XCTAssertEqual(hides, 2)
+    }
+
     func testSnappedOriginMagnetsToCenterAndClampsToVisibleFrame() {
         let screen = NSRect(x: 0, y: 0, width: 1920, height: 1080)
         let visible = NSRect(x: 0, y: 40, width: 1920, height: 1015)
