@@ -25,9 +25,21 @@ struct ResultItem {
 }
 
 private final class ResultRow: NSTableRowView {
+    var drawsMultiSelection = false {
+        didSet { if drawsMultiSelection != oldValue { needsDisplay = true } }
+    }
+    override var isSelected: Bool {
+        didSet { if isSelected != oldValue && drawsMultiSelection { needsDisplay = true } }
+    }
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
     override var isEmphasized: Bool { get { true } set {} }
-    override func drawBackground(in dirtyRect: NSRect) {}
+    override func drawBackground(in dirtyRect: NSRect) {
+        guard drawsMultiSelection, isSelected, bounds.width > 20, bounds.height > 2 else { return }
+        let rect = bounds.insetBy(dx: 10, dy: 1)
+        let fill = Theme.accent.withAlphaComponent(Theme.dark(self) ? 0.27 : 0.13)
+        fill.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: Theme.Surface.rowRadius, yRadius: Theme.Surface.rowRadius).fill()
+    }
     override func drawSelection(in dirtyRect: NSRect) {}
 }
 
@@ -173,9 +185,10 @@ private final class ResultTable: NSTableView {
     override func mouseExited(with event: NSEvent) { onPointerExit?() }
     override func mouseDown(with event: NSEvent) {
         selectingWithPointer = true; defer { selectingWithPointer = false }
-        if row(at: convert(event.locationInWindow, from: nil)) >= 0 { onPointerSelection?() }
+        let clicked = row(at: convert(event.locationInWindow, from: nil))
+        if clicked >= 0 { onPointerSelection?() }
         // Reselecting a row does not emit a selection-change notification.
-        if selectedRow >= 0, row(at: convert(event.locationInWindow, from: nil)) == selectedRow { onPointerReselection?() }
+        if clicked >= 0, selectedRowIndexes.count == 1, clicked == selectedRow { onPointerReselection?() }
         super.mouseDown(with: event)
     }
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -183,7 +196,10 @@ private final class ResultTable: NSTableView {
         guard row >= 0 else { return nil }
         selectingWithPointer = true; defer { selectingWithPointer = false }
         onPointerSelection?()
-        if row == selectedRow { onPointerReselection?() }
+        if selectedRowIndexes.contains(row) && selectedRowIndexes.count > 1 {
+            return contextMenu?(row)
+        }
+        if row == selectedRow && selectedRowIndexes.count == 1 { onPointerReselection?() }
         selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         return contextMenu?(row)
     }
@@ -386,7 +402,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     private var tableNeedsLocalization = false
     private func reloadGrid() {
         gridNeedsReload = true
-        if gridMode { grid.reload(count: result?.count ?? 0, selection: selectedRow); gridNeedsReload = false }
+        if gridMode { grid.reload(count: result?.count ?? 0, selection: selectedRows, primary: selectedRow); gridNeedsReload = false }
     }
     private let hoverPlate = TintPlate(radius: Theme.Surface.rowRadius) { _ in NSColor.labelColor.withAlphaComponent(0.04) }
     private let selectionPlate = TintPlate(radius: Theme.Surface.rowRadius, finish: .selection) { view in
@@ -448,6 +464,8 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     var onInteractionActivity: (() -> Void)?
     var onRefreshApplied: ((SearchPresentation) -> Void)?
     // Selection belongs to the result, not to the hidden list's cached row count.
+    private(set) var selectedRows = IndexSet()
+    private var selectionPivot: Int?
     private(set) var selectedRow = -1 {
         didSet {
             guard selectedRow != oldValue else { return }
@@ -466,7 +484,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     private func updateAccessories(at row: Int) {
         guard row >= 0, row < table.numberOfRows,
               let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? ResultCell else { return }
-        cell.showAccessories(alwaysShowAccessories || row == selectedRow || row == hoverRow)
+        cell.showAccessories(alwaysShowAccessories || (selectedRows.count <= 1 && row == selectedRow) || row == hoverRow)
     }
     var selectedID: UInt32? {
         guard let result, selectedRow >= 0 && selectedRow < result.count else { return nil }
@@ -484,7 +502,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         table.style = .plain
         table.backgroundColor = .clear; table.headerView = nil; table.rowHeight = Theme.rowHeight
         table.intercellSpacing = .zero; table.usesAutomaticRowHeights = false
-        table.selectionHighlightStyle = .regular; table.allowsMultipleSelection = false
+        table.selectionHighlightStyle = .regular; table.allowsMultipleSelection = true
         table.focusRingType = .none; table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("result")); column.resizingMask = .autoresizingMask
         table.addTableColumn(column); table.delegate = self; table.dataSource = self
@@ -502,6 +520,11 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         grid.item = { [weak self] in self?.item(at: $0) }
         grid.isFavorite = { [weak self] in self?.isFavorite?($0) ?? false }
         grid.onSelect = { [weak self] row in self?.onPointerSelection?(); self?.select(row) }
+        grid.onSelectionChange = { [weak self] rows, primary in
+            guard let self else { return }
+            if !rows.isEmpty { self.onPointerSelection?() }
+            self.setSelection(rows, primary: self.pointerPrimary(in: rows) ?? primary, reveal: false)
+        }
         grid.onFavorite = { [weak self] in self?.onToggleFavorite?($0) }
         grid.onOpen = { [weak self] in self?.onOpen?() }
         grid.onMenu = { [weak self] in self?.onContextMenu?($0) }
@@ -542,7 +565,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if revealSelectionAfterLayout && !bounds.isEmpty {
             revealSelectionAfterLayout = false
             if gridMode { grid.layoutSubtreeIfNeeded() }
-            if selectedRow >= 0 { select(selectedRow) }
+            if !selectedRows.isEmpty { setSelection(selectedRows, primary: selectedRow, reveal: true) }
         }
         updateSelection(animated: false, preserveInFlight: true); recomputeHover()
     }
@@ -563,10 +586,10 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     func clear(preservingViewport: Bool = false) {
         cancelPendingRefresh()
         if preservingViewport && (scrolling || dragging || menuTracking) { pendingClear = true; return }
-        let hadSelection = selectedRow >= 0
+        let hadSelection = selectedRow >= 0 || !selectedRows.isEmpty
         cancelPress(); result = nil; selectionIdentity = nil; awaitingFirstMatch = false
-        grid.reload(count: 0, selection: -1); gridNeedsReload = false
-        selectedRow = -1; reloadTable(); syncTableSelection()
+        grid.reload(count: 0, selection: IndexSet(), primary: -1); gridNeedsReload = false
+        selectedRows = IndexSet(); selectionPivot = nil; selectedRow = -1; reloadTable(); syncTableSelection()
         updateSelection(animated: false); hideHover(immediately: true)
         if hadSelection && !refreshing { onSelection?() }
     }
@@ -596,21 +619,30 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if action == .deferRefresh { pendingRefresh = result; return }
         pendingRefresh = nil; pendingClear = false
         let origin = scroll.contentView.bounds.origin
-        var row = selectedRow
         refreshing = true; self.result = result
-        if action == .reloadPreservingViewport {
+        func restoreSelection() {
+            if let previous, selectedRows.count > 1, previous.query.raw == result.query.raw {
+                let mapped = result.remappedRows(selectedRows, from: previous)
+                let rows = IndexSet(mapped.values)
+                selectionPivot = selectionPivot.flatMap { mapped[$0] } ?? rows.first
+                setSelection(rows, primary: mapped[selectedRow], reveal: false)
+                awaitingFirstMatch = false
+                return
+            }
             // Only the first match of a new search gets a default selection. A
             // removed target stays unselected, even across an interim empty list.
+            var row = selectedRow
             if let identity = selectionIdentity {
                 row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? -1
             } else if previous?.query.raw != result.query.raw || awaitingFirstMatch {
                 row = canSelectFirstMatch ? 0 : -1
             }
             awaitingFirstMatch = row >= 0 && result.count == 0
+            setSelection(row, reveal: false)
         }
         if gridMode {
             if action != .replaceResult { tableNeedsReload = true }
-            if action == .reloadPreservingViewport { setSelection(row, reveal: false) }
+            if action == .reloadPreservingViewport { restoreSelection() }
         } else { switch action {
         case .replaceResult: break
         case .reloadVisibleRows:
@@ -629,7 +661,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
             }
         case .reloadPreservingViewport:
             hideHover(immediately: true); table.reloadData()
-            setSelection(row, reveal: false)
+            restoreSelection()
             restoreScroll(origin)
             updateSelection(animated: false)
         case .deferRefresh: break
@@ -652,7 +684,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let point = window.mouseLocationOutsideOfEventStream
         guard scroll.contentView.bounds.contains(scroll.contentView.convert(point, from: nil)) else { hideHover(); return }
         let row = table.row(at: table.convert(point, from: nil))
-        guard row >= 0, row != selectedRow else { hideHover(); return }
+        guard row >= 0, !selectedRows.contains(row) else { hideHover(); return }
         Theme.Motion.frame(hoverPlate, to: table.rect(ofRow: row).insetBy(dx: 10, dy: 1), using: nil)
         if hoverRow == nil { Theme.Motion.opacity(hoverPlate, to: 1, using: Theme.Motion.basic(Theme.Motion.hover)) }
         hoverRow = row
@@ -757,32 +789,81 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         }
     }
     var selectedItem: ResultItem? { actionsSuspended ? nil : item(at: selectedRow) }
+    var selectedItems: [ResultItem] {
+        guard !actionsSuspended else { return [] }
+        return selectedRows.compactMap { item(at: $0) }
+    }
     func deselect() {
-        let changed = selectedRow != -1
-        selectedRow = -1; syncTableSelection(); grid.select(-1, reveal: false); updateSelection(animated: false)
+        let changed = selectedRow != -1 || !selectedRows.isEmpty
+        let previous = selectedRows
+        selectedRows = IndexSet(); selectionPivot = nil; selectedRow = -1
+        for row in previous { updateAccessories(at: row) }
+        syncTableSelection(); grid.select(rows: IndexSet(), primary: -1, reveal: false); updateSelection(animated: false)
         if changed && !refreshing { rememberSelection(); recomputeHover(); onSelection?() }
     }
     func select(_ row: Int, repeatKey: Bool = false) {
         repeating = repeatKey; defer { repeating = false }
         setSelection(row, reveal: true)
     }
+    func select(rows: IndexSet, primary: Int? = nil, reveal: Bool = false) {
+        setSelection(rows, primary: primary, reveal: reveal)
+    }
+    func extendSelection(by delta: Int, linear: Bool = false, repeatKey: Bool = false) {
+        guard let result, result.count > 0 else { return }
+        repeating = repeatKey; defer { repeating = false }
+        let step = delta * (gridMode && !linear ? grid.columns : 1)
+        let pivot = selectionPivot ?? (selectedRow >= 0 ? selectedRow : 0)
+        let current = selectedRow >= 0 ? selectedRow : pivot
+        let rawTarget = current + step
+        if !repeatKey && (rawTarget < 0 || rawTarget >= result.count) { nudge(delta) }
+        let target = min(max(0, rawTarget), result.count - 1)
+        selectionPivot = pivot
+        setSelection(IndexSet(integersIn: min(pivot, target)...max(pivot, target)), primary: target, reveal: true)
+    }
+    @discardableResult
+    func selectAll(limit: Int = 500) -> (count: Int, truncated: Bool) {
+        guard let result, result.count > 0 else { return (0, false) }
+        let count = min(result.count, limit)
+        let rows = IndexSet(integersIn: 0..<count)
+        selectionPivot = 0
+        let primary = selectedRow >= 0 && rows.contains(selectedRow) ? selectedRow : 0
+        setSelection(rows, primary: primary, reveal: false)
+        return (count, result.count > limit)
+    }
     private func setSelection(_ row: Int, reveal: Bool) {
         guard let result, result.count > 0, reveal || row >= 0 else { deselect(); return }
         let row = min(max(0, row), result.count - 1)
-        let changed = selectedRow != row
-        selectedRow = row; syncTableSelection()
-        if reveal && !gridMode { table.scrollRowToVisible(row) }
-        if gridMode { grid.select(row, reveal: reveal) }
+        selectionPivot = row
+        setSelection(IndexSet(integer: row), primary: row, reveal: reveal)
+    }
+    private func setSelection(_ rows: IndexSet, primary: Int?, reveal: Bool) {
+        guard let result, result.count > 0 else { deselect(); return }
+        let valid = rows.filteredIndexSet { $0 >= 0 && $0 < result.count }
+        guard !valid.isEmpty else { deselect(); return }
+        let resolvedPrimary = primary.flatMap { valid.contains($0) ? $0 : nil } ?? valid.last!
+        let changed = selectedRows != valid || selectedRow != resolvedPrimary
+        let previous = selectedRows
+        selectedRows = valid
+        if valid.count == 1 { selectionPivot = resolvedPrimary }
+        else if selectionPivot.map(valid.contains) != true { selectionPivot = valid.first }
+        selectedRow = resolvedPrimary
+        if (previous.count > 1) != (valid.count > 1) {
+            table.enumerateAvailableRowViews { _, row in updateAccessories(at: row) }
+        }
+        syncTableSelection()
+        if reveal && !gridMode { table.scrollRowToVisible(resolvedPrimary) }
+        if gridMode { grid.select(rows: valid, primary: resolvedPrimary, reveal: reveal) }
         if changed && !refreshing {
-            rememberSelection(); updateSelection(animated: !table.selectingWithPointer); recomputeHover(); onSelection?()
+            rememberSelection(); updateSelection(animated: !table.selectingWithPointer && valid.count == 1); recomputeHover(); onSelection?()
         }
     }
     private func syncTableSelection() {
         guard !gridMode else { return }
         let wasRefreshing = refreshing; refreshing = true
         defer { refreshing = wasRefreshing }
-        if selectedRow >= 0 && selectedRow < table.numberOfRows {
-            table.selectRowIndexes(IndexSet(integer: selectedRow), byExtendingSelection: false)
+        let valid = selectedRows.filteredIndexSet { $0 >= 0 && $0 < table.numberOfRows }
+        if !valid.isEmpty {
+            table.selectRowIndexes(valid, byExtendingSelection: false)
         } else { table.deselectAll(nil) }
     }
     // Inactive views defer reloads until the next switch. Release prepared
@@ -826,7 +907,15 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         select(max(0, selectedRow) + delta * step, repeatKey: repeatKey)
     }
     private func updateSelection(animated: Bool, preserveInFlight: Bool = false) {
-        if gridMode { grid.select(selectedRow, reveal: false); return }
+        if gridMode { grid.select(rows: selectedRows, primary: selectedRow, reveal: false); return }
+        let multi = selectedRows.count > 1
+        table.enumerateAvailableRowViews { rowView, _ in
+            (rowView as? ResultRow)?.drawsMultiSelection = multi
+        }
+        if multi {
+            selectionPlate.isHidden = true
+            return
+        }
         guard selectedRow >= 0, selectedRow < table.numberOfRows else { selectionPlate.isHidden = true; return }
         var rowRect = table.rect(ofRow: selectedRow)
         rowRect.size.width = scroll.contentView.bounds.width
@@ -877,7 +966,9 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let identifier = NSUserInterfaceItemIdentifier("row")
         let view = tableView.makeView(withIdentifier: identifier, owner: self) as? ResultRow ?? ResultRow(frame: .zero)
-        view.identifier = identifier; return view
+        view.identifier = identifier
+        view.drawsMultiSelection = selectedRows.count > 1
+        return view
     }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let identifier = NSUserInterfaceItemIdentifier("cell")
@@ -907,17 +998,41 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
                 guard let current = self.item(at: row), current.path == item.path, current.source.id == item.source.id else { return }
                 self.select(row); self.onToggleFavorite?(current)
             }, onlyIfChanged: onlyIfChanged)
-            cell.showAccessories(alwaysShowAccessories || row == selectedRow || row == hoverRow)
+            cell.showAccessories(alwaysShowAccessories || (selectedRows.count <= 1 && row == selectedRow) || row == hoverRow)
         }
     }
     private func rememberSelection() {
         if let item = selectedItem { selectionIdentity = (item.source.id, item.source.store, item.id, item.path) }
         else if selectedRow < 0 || result?.count == 0 { selectionIdentity = nil }
     }
+    private func pointerPrimary(in rows: IndexSet) -> Int? {
+        // AppKit reports the whole added range. The active end is the one
+        // away from the anchor, including when the user extends upwards.
+        let added = rows.subtracting(selectedRows)
+        if let pivot = selectionPivot, let last = added.last, last < pivot { return added.first }
+        if let last = added.last { return last }
+        if rows.contains(selectedRow) { return selectedRow }
+        if let pivot = selectionPivot, selectedRow < pivot { return rows.first }
+        return rows.last
+    }
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !refreshing, !gridMode else { return }
-        selectedRow = table.selectedRow
-        rememberSelection(); updateSelection(animated: !table.selectingWithPointer); recomputeHover(); onSelection?()
+        let rows = table.selectedRowIndexes
+        let primary = pointerPrimary(in: rows)
+        let wasMulti = selectedRows.count > 1
+        selectedRows = rows
+        if rows.isEmpty {
+            selectedRow = -1; selectionPivot = nil
+        } else if rows.count == 1, let only = rows.first {
+            selectedRow = only; selectionPivot = only
+        } else if let primary {
+            selectedRow = primary
+            if selectionPivot.map(rows.contains) != true { selectionPivot = rows.first }
+        }
+        if wasMulti != (rows.count > 1) {
+            table.enumerateAvailableRowViews { _, row in updateAccessories(at: row) }
+        }
+        rememberSelection(); updateSelection(animated: !table.selectingWithPointer && rows.count == 1); recomputeHover(); onSelection?()
     }
     @objc private func doubleClicked() { if table.clickedRow >= 0 { onOpen?() } }
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {

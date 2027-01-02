@@ -42,19 +42,28 @@ final class SearchIconButton: PanelButton {
     private let icon = NSImageView()
     private var tracking: NSTrackingArea?
     private var hovered = false
+    private let symbolSize: CGFloat
+    var active = false { didSet { if active != oldValue { updateAppearance() } } }
+    var symbolName: String { didSet { if symbolName != oldValue { updateAppearance() } } }
     var onPress: (() -> Void)?
     init(symbol: String, size: CGFloat) {
+        self.symbolName = symbol
+        self.symbolSize = size
         super.init(frame: .zero)
         title = ""; isBordered = false; setButtonType(.momentaryChange)
         target = self; action = #selector(pressed)
-        icon.image = Theme.symbol(symbol, size: size, weight: .regular)
         icon.imageScaling = .scaleProportionallyUpOrDown; icon.imageAlignment = .alignCenter
-        icon.contentTintColor = .secondaryLabelColor
         addSubview(icon)
+        updateAppearance()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden && alphaValue > 0 }
     @objc private func pressed() { onPress?() }
+    private func updateAppearance() {
+        icon.image = Theme.symbol(symbolName, size: symbolSize, weight: active ? .medium : .regular)
+        icon.contentTintColor = active ? Theme.accent : (hovered ? .labelColor : .secondaryLabelColor)
+        needsDisplay = true
+    }
     override func layout() {
         super.layout()
         icon.frame = NSRect(x: (bounds.width - 20) / 2, y: (bounds.height - 20) / 2, width: 20, height: 20)
@@ -64,7 +73,10 @@ final class SearchIconButton: PanelButton {
         return NSPointInRect(convert(point, from: superview), bounds) ? self : nil
     }
     override func draw(_ dirtyRect: NSRect) {
-        if hovered || cell?.isHighlighted == true {
+        if active {
+            Theme.accent.withAlphaComponent(hovered ? 0.20 : 0.14).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
+        } else if hovered || cell?.isHighlighted == true {
             NSColor.labelColor.withAlphaComponent(cell?.isHighlighted == true ? 0.12 : 0.06).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: Theme.filterCorner, yRadius: Theme.filterCorner).fill()
         }
@@ -79,8 +91,8 @@ final class SearchIconButton: PanelButton {
         tracking = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(tracking!); super.updateTrackingAreas()
     }
-    override func mouseEntered(with event: NSEvent) { hovered = true; icon.contentTintColor = .labelColor; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovered = false; icon.contentTintColor = .secondaryLabelColor; needsDisplay = true }
+    override func mouseEntered(with event: NSEvent) { hovered = true; updateAppearance() }
+    override func mouseExited(with event: NSEvent) { hovered = false; updateAppearance() }
     override func becomeFirstResponder() -> Bool { needsDisplay = true; return super.becomeFirstResponder() }
     override func resignFirstResponder() -> Bool { needsDisplay = true; return super.resignFirstResponder() }
 }
@@ -94,12 +106,22 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
     let editor = SearchEditor()
     private let glass = NSImageView()
     let clear = SearchIconButton(symbol: "xmark.circle.fill", size: 18)
+    let pin = SearchIconButton(symbol: "pin", size: 15)
     private let progress = PassiveProgressIndicator()
     private var selectionObserver: NSObjectProtocol?
     private var clearVisible = false, progressVisible = false
     var onSelectionChange: (() -> Void)?
     var onChange: (() -> Void)?
     var onKey: ((NSEvent) -> Bool)?
+    var onPin: (() -> Void)?
+    var pinned = false {
+        didSet {
+            guard pinned != oldValue else { return }
+            pin.active = pinned
+            pin.symbolName = pinned ? "pin.fill" : "pin"
+            localizePin()
+        }
+    }
     var indexing = false { didSet { updateAccessory() } }
     var text: String {
         get { input.stringValue }
@@ -124,21 +146,33 @@ final class SearchField: FlippedView, NSTextFieldDelegate {
         selectionObserver = NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification, object: editor, queue: .main) { [weak self] _ in self?.onSelectionChange?() }
         editor.handleKey = { [weak self] event in self?.onKey?(event) ?? false }
         clear.onPress = { [weak self] in self?.clearText() }
+        pin.onPress = { [weak self] in self?.onPin?() }
         progress.style = .spinning; progress.controlSize = .small; progress.isDisplayedWhenStopped = false
         [clear, progress].forEach { $0.wantsLayer = true; $0.alphaValue = 0 }
-        [glass, input, clear, progress].forEach(addSubview)
+        [glass, input, clear, pin, progress].forEach(addSubview)
         localize(); updateAccessory()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    private func localizePin() {
+        let label = pinned
+            ? L10n.local("取消钉住窗口", "Unpin Window")
+            : L10n.local("钉住窗口", "Pin Window")
+        let help = pinned
+            ? L10n.local("已钉住 · 切换应用时保持显示 · ⌘⇧P", "Pinned · Stay open when switching apps · ⇧⌘P")
+            : L10n.local("钉住窗口 · 切换应用时保持显示，方便拖放对照 · ⌘⇧P", "Pin window · Stay open when switching apps for drag and drop · ⇧⌘P")
+        pin.setAccessibilityLabel(label); pin.toolTip = help
+    }
     func localize() {
         input.placeholderAttributedString = NSAttributedString(string: L10n.text("placeholder"), attributes: [.font: input.font!, .foregroundColor: NSColor.secondaryLabelColor])
         clear.toolTip = L10n.local("清除搜索", "Clear Search"); clear.setAccessibilityLabel(clear.toolTip)
+        localizePin()
         input.setAccessibilityLabel(L10n.local("搜索文件与内容", "Search files and content"))
     }
     override func layout() {
         super.layout()
         glass.frame = NSRect(x: 21, y: bounds.midY - 11, width: 22, height: 22)
-        clear.frame = NSRect(x: bounds.width - 48, y: bounds.midY - 16, width: 32, height: 32)
+        pin.frame = NSRect(x: bounds.width - 48, y: bounds.midY - 16, width: 32, height: 32)
+        clear.frame = NSRect(x: pin.frame.minX - 34, y: bounds.midY - 16, width: 32, height: 32)
         input.frame = NSRect(x: 53, y: bounds.midY - 21, width: max(0, clear.frame.minX - 61), height: 42)
         progress.frame = NSRect(x: clear.frame.midX - 8, y: bounds.midY - 8, width: 16, height: 16)
     }

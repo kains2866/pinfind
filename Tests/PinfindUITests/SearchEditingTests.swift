@@ -103,4 +103,47 @@ final class SearchEditingTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), file.lastPathComponent)
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 4))
     }
+
+    func testSelectAllAndCopyFollowResultNavigationAndTextReselection() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("PinfindEditing-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for i in 0..<3 { try Data().write(to: root.appendingPathComponent("report-\(i).txt")) }
+        let config = IndexConfig(rootPath: root.path, indexSystemDirs: true)
+        let store = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
+        let panel = SearchPanel(snapshot: true), editor = IsolatedEditor()
+        defer { panel.close(); editor.board.releaseGlobally() }
+        editor.isFieldEditor = true
+        panel.delegate = editor
+        let c = panel.searchController
+        c.resultPasteboard = editor.board
+        try c.prepareSnapshot(state: "results", query: "report", options: .init(), store: store, selection: 0)
+        c.searchField.focus(selectAll: true)
+        guard c.searchField.input.currentEditor() === editor else { return XCTFail("Expected isolated editor") }
+        let down = event("\u{f701}", code: 125, in: panel, modifiers: [])
+        let selectAll = event("a", code: 0, in: panel), copy = event("c", code: 8, in: panel)
+        XCTAssertTrue(c.handleKey(down))
+        XCTAssertTrue(c.handleKey(selectAll))
+        XCTAssertEqual(c.results.selectedRows.count, 3)
+        XCTAssertTrue(c.handleKey(copy))
+        XCTAssertEqual(editor.board.string(forType: .string), c.results.selectedItems.map(\.path).joined(separator: "\n"))
+
+        XCTAssertTrue(c.handleKey(down))
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
+        XCTAssertTrue(c.handleKey(selectAll))
+        XCTAssertEqual(c.results.selectedRows.count, 1)
+        XCTAssertTrue(c.handleKey(copy))
+        XCTAssertEqual(editor.board.string(forType: .string), "report")
+
+        panel.makeFirstResponder(nil)
+        panel.delegate = c
+        c.searchField.focus(selectAll: true)
+        c.results.onPointerSelection?()
+        XCTAssertTrue(c.browsingResults)
+        c.searchField.editor.setSelectedRange(NSRange(location: 1, length: 2))
+        XCTAssertFalse(c.browsingResults)
+        XCTAssertTrue(c.handleKey(selectAll))
+        XCTAssertEqual(c.searchField.editor.selectedRange(), NSRange(location: 0, length: 6))
+    }
 }

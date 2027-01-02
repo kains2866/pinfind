@@ -59,10 +59,10 @@ final class ResultsSelectionTests: XCTestCase {
         XCTAssertTrue(controller.handleKey(key(125, repeating: true)))
         try assertKeyboardMotion(repeating: true)
 
-        func mouse(_ type: NSEvent.EventType, row: Int) -> NSEvent {
+        func mouse(_ type: NSEvent.EventType, row: Int, flags: NSEvent.ModifierFlags = []) -> NSEvent {
             let rect = table.rect(ofRow: row)
             return NSEvent.mouseEvent(with: type, location: table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil),
-                                      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                      modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                       clickCount: 1, pressure: 1)!
         }
@@ -100,5 +100,26 @@ final class ResultsSelectionTests: XCTestCase {
         XCTAssertEqual(plate.frame, table.rect(ofRow: 3).insetBy(dx: 10, dy: 1))
         XCTAssertNil(layer.animation(forKey: "position"))
         XCTAssertNil(layer.animation(forKey: "bounds"))
+
+        // Shift-click above the anchor, then continue in the same direction with the keyboard.
+        NSApp.postEvent(mouse(.leftMouseUp, row: 6), atStart: true)
+        table.mouseDown(with: mouse(.leftMouseDown, row: 6))
+        NSApp.postEvent(mouse(.leftMouseUp, row: 2, flags: .shift), atStart: true)
+        table.mouseDown(with: mouse(.leftMouseDown, row: 2, flags: .shift))
+        XCTAssertEqual(results.selectedRows, IndexSet(integersIn: 2...6))
+        XCTAssertEqual(results.selectedRow, 2)
+        results.extendSelection(by: -1)
+        XCTAssertEqual(results.selectedRows, IndexSet(integersIn: 1...6))
+
+        controller.setGridMode(true)
+        controller.view.layoutSubtreeIfNeeded()
+        results.select(6)
+        let grid = results.grid
+        let added = Set((2...5).map { IndexPath(item: $0, section: 0) })
+        grid.collection.selectionIndexPaths.formUnion(added)
+        grid.collectionView(grid.collection, didSelectItemsAt: added)
+        XCTAssertEqual(results.selectedRow, 2)
+        results.extendSelection(by: -1, linear: true)
+        XCTAssertEqual(results.selectedRows, IndexSet(integersIn: 1...6))
     }
 }

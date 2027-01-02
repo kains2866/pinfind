@@ -38,6 +38,7 @@ final class SettingsModel: ObservableObject {
     private let preferences: UserDefaults
     @Published var loginError: String?
     @Published var previewWithSpace: Bool
+    @Published var showHomeActivity: Bool
     @Published var excludedExtensionsText: String
     @Published var pinyinEnabled: Bool
     @Published var excludedPaths: [String]
@@ -89,6 +90,7 @@ final class SettingsModel: ObservableObject {
         indexUserLibrary = snapshot || defaults.bool(forKey: "indexUserLibrary")
         indexSystemDirs = snapshot || defaults.bool(forKey: "indexSystemDirs")
         previewWithSpace = snapshot ? true : (preferences.object(forKey: "previewWithSpace") as? Bool ?? true)
+        showHomeActivity = preferences.object(forKey: "showHomeActivity") as? Bool ?? true
         excludedExtensionsText = snapshot ? "" : (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
         pinyinEnabled = snapshot ? true : defaults.bool(forKey: "pinyinEnabled")
         excludedPaths = snapshot ? [] : ExcludedFolders.adding(defaults.stringArray(forKey: "userExcludedPaths") ?? [], to: [])
@@ -179,6 +181,26 @@ final class SettingsModel: ObservableObject {
     func setPreviewWithSpace(_ enabled: Bool) {
         previewWithSpace = enabled
         preferences.set(enabled, forKey: "previewWithSpace")
+    }
+    func setShowHomeActivity(_ enabled: Bool) {
+        showHomeActivity = enabled
+        preferences.set(enabled, forKey: "showHomeActivity")
+        NotificationCenter.default.post(name: SettingsPreferences.homeActivityChanged, object: preferences)
+    }
+    func historyEnabled(_ option: HistoryOption) -> Bool { option.enabled(in: preferences) }
+    func setHistoryOption(_ option: HistoryOption, _ enabled: Bool) {
+        guard historyEnabled(option) != enabled else { return }
+        objectWillChange.send()
+        preferences.set(enabled, forKey: option.rawValue)
+        switch option {
+        case .recordSearchHistory, .recordRecentFiles:
+            NotificationCenter.default.post(name: HistoryOption.recordingChanged, object: preferences, userInfo: ["option": option])
+        case .showHomeSearches, .showHomeFavorites, .showHomeRecentFiles:
+            NotificationCenter.default.post(name: SettingsPreferences.homeActivityChanged, object: preferences)
+        }
+    }
+    func clearAllHistory() {
+        HistoryOption.clearAll(in: preferences)
     }
     var hasPendingExcludedExtensions: Bool {
         excludedExtensionsText != (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
@@ -361,6 +383,7 @@ struct AboutSettingsView: View {
 
 private struct SettingsForm: View {
     @ObservedObject var model: SettingsModel
+    @State private var showingPrivacy = false
     var appExtension: ApplicationExtension?
     var externalDrives: ExternalDriveCatalog
     var window: () -> NSWindow?
@@ -369,7 +392,7 @@ private struct SettingsForm: View {
     var body: some View {
         ScrollView {
             if model.page == .content { guideHeader }
-            VStack(alignment: .leading, spacing: Theme.Space.group) {
+            VStack(alignment: .leading, spacing: model.page == .general ? Theme.Space.control : Theme.Space.group) {
                 switch model.page {
                 case .general: general
                 case .index: index
@@ -387,7 +410,8 @@ private struct SettingsForm: View {
                 }
                 }
             }
-            .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.small).padding(.bottom, Theme.Space.page)
+            .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.small)
+            .padding(.bottom, model.page == .general ? Theme.Space.group : Theme.Space.page)
             .background(SettingsScrollStyling())
         }
         // Entering the guide on an already scrolled Content page must reveal its first step.
@@ -401,31 +425,44 @@ private struct SettingsForm: View {
                 HStack {
                     SettingsOptionLabel(L10n.text("settings.language"), symbol: "globe"); Spacer()
                     LanguagePicker(model: model).modifier(SettingsValueControl(symbol: "chevron.up.chevron.down"))
-                }.settingsRow(first: true)
+                }.settingsRow(first: true, minHeight: 42, verticalPadding: 6)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         SettingsOptionLabel(L10n.text("settings.shortcut"), symbol: "keyboard"); Spacer()
                         ShortcutRecorder(model: model).modifier(SettingsValueControl(symbol: "pencil", recording: model.recording))
                     }
                     if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
-                }.settingsRow()
+                }.settingsRow(minHeight: 42, verticalPadding: 6)
                 SpotlightShortcutRow(shortcut: model.spotlightShortcut,
                                      duplicate: SpotlightShortcut.matches(model.keyCode, model.modifiers))
-                    .id(model.language).disabled(model.recording).settingsRow()
+                    .id(model.language).disabled(model.recording).settingsRow(minHeight: 42, verticalPadding: 6)
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)) {
                         SettingsOptionLabel(L10n.text("settings.login"), symbol: "power")
                     }
                     if let error = model.loginError { hint(error).foregroundStyle(.red) }
-                }.settingsRow()
+                }.settingsRow(minHeight: 42, verticalPadding: 6)
             }
             SettingsGroup(rows: true) {
                 Toggle(isOn: Binding(get: { model.pinyinEnabled }, set: model.setPinyin)) {
                     SettingsOptionLabel(L10n.text("settings.pinyin"), symbol: "character.phonetic", note: L10n.text("settings.pinyinHint"))
-                }.settingsRow(first: true)
+                }.settingsRow(first: true, minHeight: 42, verticalPadding: 6)
                 Toggle(isOn: Binding(get: { model.previewWithSpace }, set: model.setPreviewWithSpace)) {
                     SettingsOptionLabel(L10n.text("settings.previewSpace"), symbol: "eye", note: L10n.text("settings.previewSpaceHint"))
-                }.settingsRow()
+                }.settingsRow(minHeight: 42, verticalPadding: 6)
+                Toggle(isOn: Binding(get: { model.showHomeActivity }, set: model.setShowHomeActivity)) {
+                    SettingsOptionLabel(L10n.local("首页显示记录与收藏", "History & favorites on home"),
+                                        symbol: "clock.arrow.circlepath")
+                }
+                .toggleStyle(SettingsToggleStyle {
+                    Button(L10n.local("隐私与历史记录…", "Privacy & History…")) { showingPrivacy = true }
+                        .buttonStyle(SettingsButtonStyle()).fixedSize().padding(.trailing, Theme.Space.control)
+                        .accessibilityIdentifier("settings.privacy")
+                })
+                .help(L10n.local("仅控制首页显示。要停止记录，请打开“隐私与历史记录”。", "This only changes the home screen. To stop recording, open Privacy & History."))
+                .accessibilityIdentifier("settings.showHomeActivity")
+                .sheet(isPresented: $showingPrivacy) { HistoryPrivacyView(model: model) }
+                .settingsRow(minHeight: 42, verticalPadding: 6)
             }
             if let onReplayGuide {
                 Button(action: onReplayGuide) { Label(L10n.text("guide.menu"), systemImage: "questionmark.circle") }

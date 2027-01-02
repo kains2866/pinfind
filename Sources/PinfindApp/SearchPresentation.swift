@@ -405,6 +405,32 @@ final class SearchPresentation {
         guard let resolved else { return nil }
         return index(of: SearchReference(sourceIndex: sourceIndex, id: resolved))
     }
+    /// Look up a whole selection in one pass, including promoted and supplemental rows.
+    func remappedRows(_ rows: IndexSet, from previous: SearchPresentation) -> [Int: Int] {
+        var pending = [SearchReference: Int]()
+        for oldRow in rows {
+            guard let old = previous.row(oldRow),
+                  let sourceIndex = sources.firstIndex(where: { $0.id == old.source.id }) else { continue }
+            let store = sources[sourceIndex].store
+            var id = old.id
+            if store === old.source.store {
+                guard store.read({ Int(id) < store.count && store.isLive(id) }) else { continue }
+            } else {
+                // Entry IDs are local to a catalog. Resolve by path across rebuilds.
+                let prior = old.source.store
+                let path = prior.read { Int(old.id) < prior.count && prior.isLive(old.id) ? prior.path(old.id) : nil }
+                guard let path, let resolved = store.read({ store.hashReady ? store.resolve(path: path) : nil }) else { continue }
+                id = resolved
+            }
+            pending[SearchReference(sourceIndex: sourceIndex, id: id)] = oldRow
+        }
+        var mapped = [Int: Int]()
+        for row in 0..<count {
+            if pending.isEmpty { break }
+            if let old = pending.removeValue(forKey: reference(at: row)) { mapped[old] = row }
+        }
+        return mapped
+    }
     private func index(of ref: SearchReference) -> Int? {
         let original: Int?
         if let offset = supplementedRows?.firstIndex(of: ref) { original = filenameCount + offset }

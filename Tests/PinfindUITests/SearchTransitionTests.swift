@@ -187,6 +187,46 @@ final class SearchTransitionTests: XCTestCase {
         type("Firefox.app", in: c); XCTAssertEqual(c.results.selectedItem?.name, "Firefox.app")
     }
 
+    func testPassiveRefreshRetainsMultiselectionPrimaryAndRangeAnchor() throws {
+        for grid in [false, true] {
+            let c = try panel()
+            let root = try disk(c, ["B.txt", "C.txt", "D.txt", "E.txt", "F.txt"])
+            c.setGridMode(grid); c.filters.options.sort = .name; c.filters.options.ascending = true
+            type(".txt", in: c)
+            let results = c.results, store = try XCTUnwrap(results.result?.store)
+            let config = IndexConfig(rootPath: root.path)
+            let updater = IndexUpdater(config: config)
+            func refresh(_ file: URL) {
+                _ = updater.apply([FSChange(path: file.path)], to: store)
+                c.startSearch(preserveSelection: true); settle(c)
+            }
+            results.select(4)
+            results.extendSelection(by: -2, linear: true)
+            let inserted = root.appendingPathComponent("A.txt")
+            try Data().write(to: inserted); refresh(inserted)
+            XCTAssertEqual(results.selectedItems.map(\.name), ["D.txt", "E.txt", "F.txt"])
+            XCTAssertEqual(results.selectedItem?.name, "D.txt")
+            results.extendSelection(by: -1, linear: true)
+            XCTAssertEqual(results.selectedRows, IndexSet(integersIn: 2...5))
+            let removed = root.appendingPathComponent("C.txt")
+            try FileManager.default.removeItem(at: removed); refresh(removed)
+            XCTAssertEqual(results.selectedItems.map(\.name), ["D.txt", "E.txt", "F.txt"])
+            XCTAssertTrue(results.selectedRows.contains(results.selectedRow))
+
+            results.select(rows: IndexSet([0, 2, 4]), primary: 2)
+            let rebuilt = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
+            rebuilt.write { rebuilt.buildHash() }
+            c.additionalSources = { [.init(id: "startup", displayName: "", isOnline: true, store: rebuilt)] }
+            c.filters.options.ascending = false
+            c.startSearch(preserveSelection: true); settle(c)
+            XCTAssertEqual(results.selectedItems.map(\.name), ["F.txt", "D.txt", "A.txt"])
+            XCTAssertEqual(results.selectedItem?.name, "D.txt")
+            if grid {
+                XCTAssertEqual(results.grid.collection.selectionIndexPaths, Set([0, 2, 4].map { IndexPath(item: $0, section: 0) }))
+            }
+        }
+    }
+
     func testPassiveRefreshNeverSubstitutesTheNextFileForARemovedTarget() throws {
         for grid in [false, true] {
             let c = try panel()

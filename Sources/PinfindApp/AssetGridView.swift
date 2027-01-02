@@ -97,8 +97,9 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
     }
     var count = 0
     var item: ((Int) -> ResultItem?)?, isFavorite: ((ResultItem) -> Bool)?
-    var onSelect: ((Int) -> Void)?, onFavorite: ((ResultItem) -> Void)?
+    var onSelect: ((Int) -> Void)?, onSelectionChange: ((IndexSet, Int) -> Void)?, onFavorite: ((ResultItem) -> Void)?
     var onOpen: (() -> Void)?, onMenu: ((Int) -> NSMenu?)?, onDragging: ((Bool) -> Void)?
+    private var syncingSelection = false
     var columns: Int { max(1, Int((scroll.contentView.bounds.width - 22) / 206)) }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -107,6 +108,7 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         metadataWork.maxConcurrentOperationCount = 1; metadataWork.qualityOfService = .utility
         collection.autoresizingMask = [.width]
         collection.collectionViewLayout = flow; collection.backgroundColors = [.clear]; collection.isSelectable = true
+        collection.allowsMultipleSelection = true
         collection.register(AssetGridItem.self, forItemWithIdentifier: .init("asset")); collection.dataSource = self; collection.delegate = self
         collection.setDraggingSourceOperationMask(.copy, forLocal: false)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.documentView = collection; addSubview(scroll)
@@ -130,7 +132,11 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         if collection.frame.width != width { collection.setFrameSize(NSSize(width: width, height: collection.frame.height)) }
     }
     func reload(count: Int, selection: Int) {
-        reloadCount += 1; generation += 1; suspendPreviews(); self.count = count; collection.reloadData(); select(selection, reveal: false)
+        reload(count: count, selection: selection >= 0 ? IndexSet(integer: selection) : IndexSet(), primary: selection)
+    }
+    func reload(count: Int, selection: IndexSet, primary: Int = -1) {
+        reloadCount += 1; generation += 1; suspendPreviews(); self.count = count; collection.reloadData()
+        select(rows: selection, primary: primary, reveal: false)
     }
     func refreshVisibleItems() {
         for indexPath in collection.indexPathsForVisibleItems() {
@@ -151,10 +157,16 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
     }
     func resetScroll() { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) }
     func select(_ row: Int, reveal: Bool) {
-        guard row >= 0 && row < count else { collection.selectionIndexPaths = []; return }
-        let path = IndexPath(item: row, section: 0)
-        if collection.selectionIndexPaths != [path] { collection.selectionIndexPaths = [path] }
-        if reveal, let attributes = flow.layoutAttributesForItem(at: path) {
+        select(rows: row >= 0 ? IndexSet(integer: row) : IndexSet(), primary: row, reveal: reveal)
+    }
+    func select(rows: IndexSet, primary: Int, reveal: Bool) {
+        let valid = rows.filteredIndexSet { $0 >= 0 && $0 < count }
+        syncingSelection = true
+        defer { syncingSelection = false }
+        let paths = Set(valid.map { IndexPath(item: $0, section: 0) })
+        if collection.selectionIndexPaths != paths { collection.selectionIndexPaths = paths }
+        let focus = primary >= 0 && primary < count ? primary : valid.first
+        if reveal, let focus, let attributes = flow.layoutAttributesForItem(at: IndexPath(item: focus, section: 0)) {
             // Reveal the exact fixed-grid rect, including items far outside
             // the collection's currently prepared region.
             collection.scrollToVisible(attributes.frame)
@@ -204,8 +216,14 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         }
         cell.tile.onOpen = { [weak self] in if selectCurrent() != nil { self?.onOpen?() } }
         cell.tile.menuProvider = { [weak self] in
-            guard selectCurrent() != nil else { return nil }
-            return self?.onMenu?(indexPath.item)
+            guard let self, (self.superview as? ResultsView)?.actionsSuspended != true,
+                  indexPath.item < self.count, let current = self.item?(indexPath.item),
+                  current.id == file.id, current.path == file.path, current.source.id == file.source.id,
+                  current.source.store === file.source.store else { return nil }
+            if !(self.collection.selectionIndexPaths.contains(indexPath) && self.collection.selectionIndexPaths.count > 1) {
+                self.onSelect?(indexPath.item)
+            }
+            return self.onMenu?(indexPath.item)
         }
         cell.preview?.cancel(); cell.preview = nil
         cell.metadataWork?.cancel(); cell.metadataWork = nil
@@ -264,7 +282,19 @@ final class AssetGridView: FlippedView, NSCollectionViewDataSource, NSCollection
         default: return true
         }
     }
-    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) { if let row = indexPaths.first?.item { onSelect?(row) } }
+    private func reportCollectionSelection(preferred: Int?) {
+        guard !syncingSelection else { return }
+        let rows = IndexSet(collection.selectionIndexPaths.map(\.item).filter { $0 >= 0 && $0 < count })
+        let primary = preferred.flatMap { rows.contains($0) ? $0 : nil } ?? rows.last ?? -1
+        if let onSelectionChange { onSelectionChange(rows, primary) }
+        else if primary >= 0 { onSelect?(primary) }
+    }
+    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
+        reportCollectionSelection(preferred: indexPaths.map(\.item).max())
+    }
+    func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
+        reportCollectionSelection(preferred: nil)
+    }
     func collectionView(_ collectionView: NSCollectionView, pasteboardWriterForItemAt indexPath: IndexPath) -> NSPasteboardWriting? {
         guard (superview as? ResultsView)?.actionsSuspended != true,
               let file = item?(indexPath.item), file.source.isOnline else { return nil }

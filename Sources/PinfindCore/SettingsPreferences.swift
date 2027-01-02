@@ -2,6 +2,7 @@ import Foundation
 
 public enum SettingsPreferences {
     public static let excludedExtensionsChanged = Notification.Name("io.github.kains2866.pinfind.excludedExtensionsChanged")
+    public static let homeActivityChanged = Notification.Name("io.github.kains2866.pinfind.homeActivityChanged")
     public static func setExcludedExtensions(_ text: String, in defaults: UserDefaults = .standard) -> String {
         let values = IndexConfig.normalizeExtensions(text)
         let previous = defaults.stringArray(forKey: "excludedExtensions") ?? []
@@ -15,7 +16,7 @@ public enum SettingsPreferences {
         defaults.register(defaults: [
             "hotKeyCode": Int(Shortcut.defaultKeyCode), "hotKeyModifiers": Int(Shortcut.defaultModifiers),
             "useSpotlightShortcut": false,
-            "previewWithSpace": true, "excludedExtensions": [String](), "pinyinEnabled": true, "userExcludedPaths": [String](), "skippedFullDiskAccess": false, "didFinishOnboarding": false,
+            "previewWithSpace": true, "showHomeActivity": true, "excludedExtensions": [String](), "pinyinEnabled": true, "userExcludedPaths": [String](), "skippedFullDiskAccess": false, "didFinishOnboarding": false,
             "indexDependencyDirs": true, "indexPackageContents": true, "indexUserLibrary": true, "indexSystemDirs": true,
             "sortKey": "relevance", "sortAscending": false
         ])

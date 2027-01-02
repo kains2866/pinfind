@@ -64,6 +64,14 @@ the system clipboard, where other clipboard applications may access it.
 
 ## Your controls
 
+In **Settings → General → Privacy & History**, you can separately stop saving
+searches and recently opened files. Both are enabled by default. Pinfind keeps up
+to 20 searches and 12 recently opened file paths in local preferences. It also
+learns how to rank results from up to 1,000 query and target pairs. Turning either
+setting off pauses this learning and keeps existing records. Home screen switches
+only change which items appear. **Clear History** removes all three kinds of
+records after confirmation. It keeps favorite files and saved searches.
+
 Pause content indexing or remove content folders in Settings. Semantic indexing
 can be disabled independently. Review the clearing/rebuilding dialogs before
 deleting caches; they explain what is removed. Search data is not a backup of
@@ -75,5 +83,7 @@ in a public issue. See the getting-started guide for uninstall instructions.
 从 build 44 或更早版本[升级](docs/UPDATES.md)时，首次启动会在新目录不存在时复制旧版数据，可能包括已提取的正文和本地对话缓存。旧目录会保留。清除新版缓存不会删除旧版的副本。
 本地 AI 对话搜索默认关闭，开启后仅只读指定来源的本地可见消息；压缩副本不加密，
 可在设置中关闭并清除，原会话不受影响。复制内容会写入系统剪贴板。
+
+在「设置 → 通用 → 隐私与历史记录」可以分别关闭搜索历史和最近打开的文件记录。两项默认开启，本机偏好设置中最多保留 20 条搜索、12 条最近打开的文件路径，以及用于结果排序的 1,000 组搜索词与打开目标。关闭任一项会暂停学习排序偏好，已有记录会保留。首页开关只影响显示。确认「清空历史记录」会删除这三类记录，保留收藏文件和已保存的搜索。
 
 ⌘ 空格接管默认关闭。开启并授权「辅助功能」后，Pinfind 通过 macOS 会话事件过滤器接收按键按下和松开事件，检查键码和空格键的修饰键来识别该组合键。过滤器不读取输入文字，不记录或上传按键。关闭开关或退出 Pinfind 即移除过滤器。普通全局快捷键无需此权限。你可以在「系统设置 → 隐私与安全性 → 辅助功能」撤销授权。
