@@ -335,8 +335,9 @@ class ChromeButton: PanelButton {
     override var acceptsFirstResponder: Bool { isEnabled && NSApp.isFullKeyboardAccessEnabled }
     @objc private func pressed() { onPress?() }
     override func mouseEntered(with event: NSEvent) {
-        guard let content = window?.contentView,
-              let hit = content.hitTest(content.convert(event.locationInWindow, from: nil)),
+        // hitTest takes the point in the superview's coordinates, even for a flipped content view.
+        guard let content = window?.contentView, let parent = content.superview,
+              let hit = content.hitTest(parent.convert(event.locationInWindow, from: nil)),
               hit === self || hit.isDescendant(of: self) else { hovered = false; return }
         hovered = true
     }
