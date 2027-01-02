@@ -1,5 +1,25 @@
 # Changelog
 
+## Pinfind 0.0.6 · build 47 · 2027-01-02
+
+### 中文
+
+- 拖动搜索窗口的顶栏或底栏空白处，靠近屏幕中线时会自动吸附。按 ⌘0 回到中央，按 ⌘⇧P 钉住窗口，切换应用时也能保留搜索结果。
+- 列表和宫格都支持按住 ⌘ 多选或按住 ⇧ 连选。按 ⌘K 可批量打开文件、复制路径或加入收集篮。结果刷新后会保留选择，执行操作前会重新核对文件。
+- 首页可以显示最近搜索、收藏和最近打开的文件。在「设置 → 通用 → 隐私与历史记录」中，可分别控制记录和显示哪些内容。清空历史记录会保留收藏和已保存的搜索。
+- 更新窗口沿用搜索主窗口的按钮和滚动效果。滚动版本说明时，版本号和操作按钮始终可见。下载时同时显示已下载大小、总大小和百分比。
+- 修复搜索窗口开合时的偏移、滚动结束后部分结果不再刷新，以及操作菜单遮挡时按钮误亮的问题。
+- 修复外置磁盘取消弹出后搜索未恢复、解锁后快捷键失效，以及部分非英文文件名仅改变大小写后索引未更新的问题。
+
+### English
+
+- Drag an empty part of the search header or footer to move the window. It snaps to the center lines of the screen. Press ⌘0 to center it or ⌘⇧P to keep it visible when switching apps.
+- Use ⌘-click or ⇧-click to select multiple results in list and grid views. Press ⌘K to open files, copy paths or add items to a collection in one step. Pinfind preserves selections across refreshes and rechecks files before acting on them.
+- Show recent searches, favorites and recently opened files on the home screen. Choose what to save and what to show in Settings → General → Privacy & History. Clearing history keeps favorites and saved searches.
+- The update window now uses the search panel’s buttons and scrolling behavior. Versions and actions stay visible as you scroll the release notes. Downloads show the amount received, total size and percentage together.
+- Fixed window drift when showing or hiding search, results that stopped refreshing after scrolling, and buttons lighting up behind menus.
+- Fixed search failing to resume after a canceled drive ejection, shortcuts failing after unlocking the Mac, and missed index updates after case-only changes to some non-English filenames.
+
 ## Pinfind 0.0.5 · build 46 · 2027-01-01
 
 ### 中文
