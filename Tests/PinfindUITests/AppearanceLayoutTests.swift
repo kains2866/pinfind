@@ -225,6 +225,29 @@ final class AppearanceLayoutTests: XCTestCase {
             }
         }
     }
+    @MainActor func testSearchFooterHoverRequiresAnUncoveredButtonInFlippedPanel() throws {
+        _ = NSApplication.shared
+        let panel = SearchPanel(snapshot: true)
+        defer { panel.close() }
+        let content = try XCTUnwrap(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        let button = panel.searchController.footer.settings
+        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        button.mouseEntered(with: event)
+        XCTAssertTrue(button.hovered)
+        let overlay = NSView(frame: button.convert(button.bounds, to: content))
+        content.addSubview(overlay)
+        button.mouseEntered(with: event)
+        XCTAssertFalse(button.hovered)
+        overlay.removeFromSuperview()
+        button.mouseEntered(with: event)
+        XCTAssertTrue(button.hovered)
+        button.mouseExited(with: event)
+        XCTAssertFalse(button.hovered)
+    }
+
     func testToolbarFitsBothLanguagesAndSmallScreenWidth() {
         _ = NSApplication.shared
         defer { L10n.snapshotChinese = nil }

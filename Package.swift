@@ -29,7 +29,8 @@ let package = Package(
                           linkerSettings: sparkle ? [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])] : []),
         .executableTarget(name: "pinfind-cli", dependencies: ["PinfindCore"]),
         .testTarget(name: "PinfindCoreTests", dependencies: ["PinfindCore", "CPinfind"]),
-        .testTarget(name: "PinfindUITests", dependencies: ["PinfindApp", "PinfindCore"]),
+        .testTarget(name: "PinfindUITests", dependencies: ["PinfindApp", "PinfindCore"],
+                    swiftSettings: sparkle ? [.define("PINFIND_SPARKLE")] : []),
         .testTarget(name: "PinfindContentTests", dependencies: ["PinfindContent", "PinfindCore", "PinfindSemanticCore"], resources: [.copy("Fixtures")])
     ], swiftLanguageVersions: [.v5]
 )
