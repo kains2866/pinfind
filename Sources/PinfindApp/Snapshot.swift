@@ -31,7 +31,15 @@ enum Snapshot {
                 throw SnapshotError.failed("Live settings require a synthetic settings snapshot and existing capture access")
             }
         }
-        guard ["conversations", "conversation-actions", "conversation-preview", "guide", "results", "idle", "recent", "empty", "indexing", "welcome", "toast", "settings", "content-preview", "actions", "menu", "no-access", "diagnostic", "syntax", "update-available", "update-downloading", "update-failed", "update-latest", "update-ready", "update-blocked"].contains(state) else { throw SnapshotError.failed("Invalid state: \(state)") }
+        let updateStates: [String: UpdateState] = [
+            "update-checking": .checking, "update-available": .available, "update-manual": .available,
+            "update-latest": .latest, "update-unpublished": .unpublished, "update-check-failed": .failed,
+            "update-preparing": .transfer(.checking), "update-downloading": .transfer(.downloading(0.42)),
+            "update-verifying": .transfer(.verifying), "update-ready": .transfer(.ready),
+            "update-blocked": .transfer(.blocked(.draft)), "update-retry-quit": .transfer(.retryQuit),
+            "update-cancelling": .transfer(.cancelling), "update-installing": .transfer(.installing), "update-failed": .failed
+        ]
+        guard updateStates[state] != nil || ["conversations", "conversation-actions", "conversation-preview", "guide", "results", "idle", "recent", "empty", "indexing", "welcome", "toast", "settings", "content-preview", "actions", "menu", "no-access", "diagnostic", "syntax"].contains(state) else { throw SnapshotError.failed("Invalid state: \(state)") }
         let appearance = values["--appearance"] ?? "light"
         guard ["light", "dark"].contains(appearance) else { throw SnapshotError.failed("Invalid appearance: \(appearance)") }
         let filter = values["--filter"] ?? "all"
@@ -74,19 +82,18 @@ enum Snapshot {
             }
             return
         }
-        if state.hasPrefix("update-") {
-            let count = Int(values["--update-notes"] ?? "2") ?? 0
-            guard (1...20).contains(count) else { throw SnapshotError.failed("Invalid update note count") }
-            let notes = [L10n.local("优化大型文件索引的内存占用。", "Reduces the memory used by large file indexes."),
-                         L10n.local("加快了文件名、拼音和类型筛选的搜索速度。", "Speeds up filename searches, pinyin and file type filters.")]
-            let release = PinfindRelease(version: "0.0.3", download: PinfindRelease.releases, notes: PinfindRelease.releases,
-                summary: (0..<count).map { notes[$0 % 2] }.joined(separator: "\n\n"),
-                installation: .init(version: "0.0.3", feed: PinfindRelease.releases, archive: PinfindRelease.releases, length: 1))
-            let states: [String: UpdateState] = ["update-available": .available, "update-downloading": .transfer(.downloading(0.42)),
-                "update-failed": .failed, "update-latest": .latest, "update-ready": .transfer(.ready), "update-blocked": .transfer(.blocked(.draft))]
+        if let updateState = updateStates[state] {
+            guard let count = Int(values["--update-notes"] ?? "3"), (0...20).contains(count) else { throw SnapshotError.failed("Invalid update note count") }
+            let notes = [L10n.local("减少大型文件索引的内存占用。", "Large file indexes use less memory."),
+                         L10n.local("加快文件名、拼音和类型筛选的搜索速度。", "Search by filename, pinyin or file type is faster."),
+                         L10n.local("调整窗口宽度时，宫格中选中的文件会留在视野内。", "The selected file stays in view when you resize the grid.")]
+            let release = PinfindRelease(version: "0.0.5", download: PinfindRelease.releases, notes: PinfindRelease.releases,
+                summary: (0..<count).map { "- " + notes[$0 % notes.count] }.joined(separator: "\n"),
+                installation: state == "update-manual" ? nil : .init(version: "0.0.5", feed: PinfindRelease.releases, archive: PinfindRelease.releases, length: 28_400_000))
+            let hasOffer = !["update-latest", "update-checking", "update-check-failed", "update-unpublished"].contains(state)
             let controller = MainActor.assumeIsolated {
-                let model = UpdateManager(snapshot: true)
-                model.prepareSnapshot(states[state]!, manifest: state == "update-latest" ? nil : release)
+                let model = UpdateManager(snapshot: true, current: "0.0.4")
+                model.prepareSnapshot(updateState, manifest: hasOffer ? release : nil)
                 return UpdateWindowController(model: model)
             }
             guard let window = controller.window, let view = window.contentView else { throw SnapshotError.failed("Cannot create update view") }

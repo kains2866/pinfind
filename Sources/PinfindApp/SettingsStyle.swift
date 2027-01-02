@@ -78,11 +78,15 @@ extension View {
 }
 
 struct SettingsButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { SettingsButtonBody(configuration: configuration) }
+    var minHeight: CGFloat = 28
+    func makeBody(configuration: Configuration) -> some View {
+        SettingsButtonBody(configuration: configuration, minHeight: minHeight)
+    }
 }
 
 private struct SettingsButtonBody: View {
     let configuration: ButtonStyleConfiguration
+    let minHeight: CGFloat
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -94,7 +98,7 @@ private struct SettingsButtonBody: View {
         let highlight = pressed ? Theme.Control.pressed : hovered && enabled ? Theme.Control.hover : NSColor.clear
         configuration.label.font(.system(size: 13, weight: .medium))
             .foregroundStyle(Color.primary.opacity(enabled ? 1 : 0.38))
-            .padding(.horizontal, Theme.Space.control).frame(minHeight: 28)
+            .padding(.horizontal, Theme.Space.control).frame(minHeight: minHeight)
             .background(Color(nsColor: highlight), in: shape)
             .background(Color.white.opacity(scheme == .dark ? 0.13 : 0.9), in: shape)
             .overlay {

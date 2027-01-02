@@ -4,6 +4,82 @@ import PinfindCore
 @testable import PinfindApp
 
 final class PinfindUpdateTests: XCTestCase {
+    func testReleaseNotesPreferTheAppLanguageAndKeepUnrecognizedText() {
+        let notes = "### 中文\r\n\r\n- 改进搜索\r\n- 改进预览\r\n\r\n### English\r\n\r\n- Faster search\r\n- Better previews"
+        XCTAssertEqual(UpdateNotes.lines(in: notes, chinese: true), ["- 改进搜索", "- 改进预览"])
+        XCTAssertEqual(UpdateNotes.lines(in: notes, chinese: false), ["- Faster search", "- Better previews"])
+        let plain = "Important\n### English\n[Details](https://example.org)"
+        XCTAssertEqual(UpdateNotes.lines(in: plain, chinese: true), ["Important", "### English", "[Details](https://example.org)"])
+        XCTAssertEqual(UpdateNotes.lines(in: " \n\t", chinese: true), [])
+    }
+
+    @MainActor func testLongNotesUseTheSharedScrollerAndEscapeDoesNotConfirmAnInstall() throws {
+        _ = NSApplication.shared
+        let body = try response { entry, _ in entry["body"] = String(repeating: "- A change to search results.\n", count: 40) }
+        let release = try XCTUnwrap(PinfindRelease.parse(body, current: "1.0.9"))
+        let model = UpdateManager(snapshot: true, current: "1.0.9")
+        model.prepareSnapshot(.available, manifest: release)
+        let panel = UpdateWindowController(model: model)
+        let window = try XCTUnwrap(panel.window)
+        defer { panel.close() }
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap(scrollView).first
+        }
+        let scroll = try XCTUnwrap(scrollView(in: XCTUnwrap(window.contentView)))
+        XCTAssertTrue(scroll.verticalScroller is TransientResultScroller)
+        XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).bounds.height, scroll.contentView.bounds.height)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        window.sendEvent(escape)
+        XCTAssertEqual(model.state, .idle)
+        for phase in [TransferPhase.downloading(0.42), .ready, .installing] {
+            model.prepareSnapshot(.transfer(phase), manifest: release)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            window.sendEvent(escape)
+            XCTAssertEqual(model.state, .transfer(phase))
+        }
+    }
+
+    @MainActor private func clickFooter(in window: NSWindow, x: CGFloat) throws {
+        // Deliver events only to this panel, never to another application.
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let click = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: NSPoint(x: x, y: 43),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(click)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+
+    @MainActor func testRetryAndCloseFromTheSamePanel() throws {
+        _ = NSApplication.shared
+        let suite = "PinfindUpdatePanel." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var attempts = 0
+        let model = UpdateManager(preferences: UpdatePreferences(defaults: defaults)) { _ in
+            attempts += 1
+            if attempts == 1 { throw PinfindRelease.Failure.network }
+            return nil
+        }
+        let panel = UpdateWindowController(model: model)
+        defer { panel.close() }
+        let window = try XCTUnwrap(panel.window)
+        window.makeKeyAndOrderFront(nil)
+        model.check()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        XCTAssertEqual(model.state, .failed)
+        try clickFooter(in: window, x: 390)
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(model.state, .latest)
+        try clickFooter(in: window, x: 390)
+        XCTAssertEqual(model.state, .idle)
+    }
+
     @MainActor func testSkipButtonDismissesOnlyThisOffer() throws {
         _ = NSApplication.shared
         let model = UpdateManager(snapshot: true)
@@ -15,27 +91,22 @@ final class PinfindUpdateTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         content.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        // The lower left action is Skip in both languages. Deliver events only to this panel.
-        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let click = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: NSPoint(x: 67, y: 41),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(click)
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try clickFooter(in: window, x: 67)
         XCTAssertEqual(model.state, .idle)
         XCTAssertNil(model.release)
     }
     @MainActor func testUpdateWindowFitsOfferAndConfirmationInSameSession() throws {
         _ = NSApplication.shared
         let release = try PinfindRelease.parse(response(), current: "1.0.9")
+        let empty = try PinfindRelease.parse(response { entry, _ in entry["body"] = " \n" }, current: "1.0.9")
         let model = UpdateManager(snapshot: true)
         model.prepareSnapshot(.checking, manifest: nil)
         let panel = UpdateWindowController(model: model)
         let window = try XCTUnwrap(panel.window)
         defer { window.close() }
-        for (phase, height) in [(UpdateState.available, 406.0), (.transfer(.ready), 270.0)] {
-            model.prepareSnapshot(phase, manifest: release)
+        for (phase, offer, height) in [(UpdateState.available, empty, 270.0), (.available, release, 406.0),
+                                       (.transfer(.downloading(0.42)), release, 270.0), (.transfer(.ready), release, 270.0)] {
+            model.prepareSnapshot(phase, manifest: offer)
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
             window.contentView?.layoutSubtreeIfNeeded()
             XCTAssertEqual(window.contentView?.bounds.size, NSSize(width: 440, height: height))
