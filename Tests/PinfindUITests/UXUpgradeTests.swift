@@ -63,15 +63,20 @@ final class UXUpgradeTests: XCTestCase {
         defer { panel.close() }
         let c = panel.searchController
         let url = URL(fileURLWithPath: "/synthetic/sample.txt")
-        var hides = 0, opens = 0
+        var hides = 0, opens = 0, revealed = [String]()
         c.hidePanel = { hides += 1 }
+        c.revealFiles = { revealed += $0.map(\.path) }
         c.openResource = { XCTAssertEqual($0, url); opens += 1; return true }
         c.launchApplication = { _, done in opens += 1; done(true) }
         panel.setPinned(true)
         let enter = makeKeyEvent(36, characters: "\r", window: panel)
+        let reveal = makeKeyEvent(36, characters: "\r", modifiers: .command, window: panel)
         c.quickResults.show([.shortcut(.init(name: "Report", destination: url.path), url)], selection: 0)
+        XCTAssertTrue(c.handleKey(reveal))
         XCTAssertTrue(c.handleKey(enter))
         c.quickResults.show([.application(.init(path: "/synthetic/Demo.app", name: "Demo", bundleID: "demo.app"))], selection: 0)
+        XCTAssertTrue(c.handleKey(reveal))
+        XCTAssertEqual(revealed, [url.path, "/synthetic/Demo.app"])
         XCTAssertTrue(c.handleKey(enter))
         XCTAssertEqual(opens, 2)
         XCTAssertEqual(hides, 0)
@@ -188,6 +193,78 @@ final class UXUpgradeTests: XCTestCase {
         XCTAssertEqual(c.footer.text, L10n.local("所选文件已在收集篮中。", "Already in collection."))
     }
 
+    func testBatchActionsRejectStaleTargetsAndUseOnlyVerifiedFiles() throws {
+        _ = NSApplication.shared
+        let (root, store) = try makeStore(count: 6)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "PinfindBatch-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let panel = SearchPanel(snapshot: true, preferences: defaults), c = panel.searchController
+        let board = NSPasteboard.withUniqueName()
+        defer { panel.close(); board.releaseGlobally() }
+        c.resultPasteboard = board
+        var opened = [URL](), revealed = [URL](), shared = [URL](), recycled = [URL]()
+        c.openResource = { opened.append($0); return true }
+        c.revealFiles = { revealed += $0 }
+        c.shareFiles = { urls, _ in shared += urls }
+        c.recycleFiles = { urls, complete in recycled += urls; complete(nil) }
+        c.hidePanel = {}
+        try c.prepareSnapshot(state: "results", query: "report", options: .init(sort: .name, ascending: true), store: store, selection: 0)
+        let original = IndexSet([0, 2, 4])
+        c.results.select(rows: original, primary: 2)
+        let actions = c.makeFileActions()
+        XCTAssertEqual(actions.filter(\.enabled).count, 8)
+        let urls = c.results.selectedItems.map { URL(fileURLWithPath: $0.path) }
+        XCTAssertEqual(urls.count, 3)
+        board.clearContents(); board.setString("untouched", forType: .string)
+        let initialChanges = board.changeCount
+        func assertNoAction(file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertEqual(board.changeCount, initialChanges, file: file, line: line)
+            XCTAssertTrue(opened.isEmpty && revealed.isEmpty && shared.isEmpty && recycled.isEmpty, file: file, line: line)
+            XCTAssertEqual(c.workCollection.value.count, 0, file: file, line: line)
+        }
+
+        c.showActions()
+        let copy = try XCTUnwrap(c.actionPalette.actions.firstIndex { $0.id == "copyFile" })
+        c.results.currentSource = { .init(id: $0, displayName: "Disk", isOnline: false, store: store) }
+        c.actionPalette.activate(row: copy)
+        assertNoAction()
+        actions.forEach { $0.run() }
+        assertNoAction()
+
+        let config = IndexConfig(rootPath: root.path)
+        let rebuilt = IndexStore(scan: try XCTUnwrap(Scanner(config: config, threads: 1).run()), config: config)
+        c.results.currentSource = { .init(id: $0, displayName: "Disk", isOnline: true, store: rebuilt) }
+        actions.forEach { $0.run() }
+        assertNoAction()
+        c.results.currentSource = nil
+        c.results.select(rows: IndexSet([1, 2, 5]), primary: 2)
+        actions.forEach { $0.run() }
+        assertNoAction()
+        XCTAssertEqual(c.results.selectedRows, IndexSet([1, 2, 5]))
+        c.results.select(rows: original, primary: 2)
+        let moved = root.appendingPathComponent("moved.txt")
+        try FileManager.default.moveItem(at: urls[0], to: moved)
+        for action in actions where ["open", "reveal", "copyFile", "share", "trash"].contains(action.id) { action.run() }
+        assertNoAction()
+        try FileManager.default.moveItem(at: moved, to: urls[0])
+        c.results.suspendFileActions()
+        actions.forEach { $0.run() }
+        assertNoAction()
+
+        try c.prepareSnapshot(state: "results", query: "report", options: .init(sort: .name, ascending: true), store: store, selection: 0)
+        c.results.select(rows: original, primary: 2)
+        let fresh = c.makeFileActions()
+        for id in ["open", "reveal", "copyFile", "share", "trash"] {
+            try XCTUnwrap(fresh.first { $0.id == id }).run()
+        }
+        XCTAssertEqual(opened, urls); XCTAssertEqual(revealed, urls)
+        XCTAssertEqual(shared, urls); XCTAssertEqual(recycled, urls)
+        XCTAssertEqual(board.pasteboardItems?.count, urls.count)
+        XCTAssertTrue(urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
     func testMultiSelectionShiftRangeSelectAllAndBatchActions() throws {
         _ = NSApplication.shared
         let (root, store) = try makeStore(count: 15)
@@ -282,6 +359,7 @@ final class UXUpgradeTests: XCTestCase {
         _ = c.view
         var opened = [String]()
         c.openResource = { opened.append($0.path); return true }
+        c.revealFiles = { _ in XCTFail("Must not reveal an unverified favorite") }
         let file = root.appendingPathComponent("report-00.txt")
         let untracked = FileFavorite(sourceID: "startup", path: file.path)
         c.fileFavorites.toggle(untracked)
@@ -289,6 +367,7 @@ final class UXUpgradeTests: XCTestCase {
         let pending = try XCTUnwrap(c.idle.idleData?.files.first)
         XCTAssertFalse(pending.isOnline)
         c.idle.onOpenFile?(pending, false)
+        c.idle.onOpenFile?(pending, true)
         XCTAssertTrue(opened.isEmpty)
         XCTAssertEqual(c.footer.text, L10n.text("file.unavailable"))
 

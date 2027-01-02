@@ -74,6 +74,13 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var semanticPreviewKeys: PreviewKeys?
     private let previewQueue = DispatchQueue(label: "io.github.kains2866.pinfind.preview", qos: .userInitiated)
     var openResource: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    var revealFiles: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }
+    var shareFiles: ([URL], NSView) -> Void = { urls, anchor in
+        NSSharingServicePicker(items: urls).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+    }
+    var recycleFiles: ([URL], @escaping (Error?) -> Void) -> Void = { urls, completion in
+        NSWorkspace.shared.recycle(urls) { _, error in completion(error) }
+    }
     private var effectiveFolder: String? { naturalPlan?.folder ?? toolsBar.folder }
     private var effectiveRefinement: AssetRefinement {
         var value = toolsBar.refinement
@@ -1019,9 +1026,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             switch event.keyCode {
             case 36, 76:
                 if command, case .application(let app) = selectedQuickResult {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)]); hideAfterAction()
+                    revealFiles([URL(fileURLWithPath: app.path)]); hideAfterAction()
                 } else if command, case .shortcut(_, let url) = selectedQuickResult, url.isFileURL {
-                    NSWorkspace.shared.activateFileViewerSelecting([url]); hideAfterAction()
+                    revealFiles([url]); hideAfterAction()
                 } else if !command { activateQuickResult() }
                 return true
             case 125, 121, 119:
@@ -1097,7 +1104,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             return
         }
         if reveal {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
+            revealFiles([url])
             hideAfterAction()
         } else if openResource(url) {
             library.recordOpened(sourceID: item.sourceID, path: item.path)
@@ -1403,10 +1410,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let current = resultSources.first { $0.id == item.source.id }
         return item.source.isOnline && (snapshot || (current?.isOnline == true && current?.store === item.source.store))
     }
-    private func openSelected() {
+    private func openSelected(batch: [ResultItem]? = nil) {
         if filters.aiSelected { openConversation(); return }
         if selectedQuickResult != nil { activateQuickResult(); return }
-        let selected = results.selectedItems
+        let selected = batch ?? results.selectedItems
         if selected.count > 1 {
             guard stateView == nil, (view.window as? SearchPanel)?.hiding != true else { return }
             let online = selected.filter { isOnlineItem($0) && FileManager.default.fileExists(atPath: $0.path) }
@@ -1451,8 +1458,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             self.hideAfterAction()
         }
     }
-    private func revealSelected() {
-        let selected = results.selectedItems
+    private func revealSelected(batch: [ResultItem]? = nil) {
+        let selected = batch ?? results.selectedItems
         if selected.count > 1 {
             guard stateView == nil else { return }
             let urls = selected.filter(isOnlineItem).map { URL(fileURLWithPath: $0.path) }
@@ -1460,12 +1467,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 if let offline = selected.first { footer.warning = true; footer.text = L10n.text("source.unavailable", offline.source.displayName) }
                 return
             }
-            NSWorkspace.shared.activateFileViewerSelecting(urls)
+            revealFiles(urls)
             hideAfterAction()
             return
         }
         guard stateView == nil, let url = selectedURL, allowOnlineAction() else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        revealFiles([url])
         hideAfterAction()
     }
     @discardableResult
@@ -1489,8 +1496,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if quickLook.isVisible { guide?.send(.useResult) }
         }
     }
-    private func copyPath() {
-        let selected = results.selectedItems
+    private func copyPath(batch: [ResultItem]? = nil) {
+        let selected = batch ?? results.selectedItems
         if selected.count > 1 {
             guard stateView == nil else { return }
             let onlineURLs = selected.filter(isOnlineItem).map { URL(fileURLWithPath: $0.path) as NSURL }
@@ -1508,8 +1515,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         resultPasteboard.setString(url.path, forType: .string)
         footer.showToast(.copiedPath, value: url.path)
     }
-    private func copyName() {
-        let selected = results.selectedItems
+    private func copyName(batch: [ResultItem]? = nil) {
+        let selected = batch ?? results.selectedItems
         if selected.count > 1 {
             guard stateView == nil else { return }
             let joined = selected.map(\.name).joined(separator: "\n")
@@ -1521,8 +1528,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         resultPasteboard.clearContents(); resultPasteboard.setString(item.name, forType: .string)
         footer.showToast(.copiedName, value: item.name)
     }
-    private func trashSelected() {
-        let selected = results.selectedItems
+    private func trashSelected(batch: [ResultItem]? = nil) {
+        let selected = batch ?? results.selectedItems
         if selected.count > 1 {
             guard stateView == nil else { return }
             let urls = selected.compactMap { item -> URL? in
@@ -1531,7 +1538,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 return trashing.insert(url).inserted ? url : nil
             }
             guard !urls.isEmpty else { return }
-            NSWorkspace.shared.recycle(urls) { [weak self] _, error in
+            recycleFiles(urls) { [weak self] error in
                 DispatchQueue.main.async {
                     urls.forEach { self?.trashing.remove($0) }
                     if error != nil { NSSound.beep() }
@@ -1543,7 +1550,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         guard stateView == nil, let url = selectedURL, let item = results.selectedItem else { return }
         guard !FileActionCapabilities(item).isRoot else { return }
         guard allowOnlineAction(), FileManager.default.fileExists(atPath: url.path), trashing.insert(url).inserted else { return }
-        NSWorkspace.shared.recycle([url]) { [weak self] _, error in
+        recycleFiles([url]) { [weak self] error in
             DispatchQueue.main.async {
                 self?.trashing.remove(url)
                 if error != nil { NSSound.beep() }
@@ -1731,7 +1738,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if let window = view.window { alert.beginSheetModal(for: window) }
             return
         }
-        if sender.tag == 1 { NSWorkspace.shared.activateFileViewerSelecting([url]); hideAfterAction() }
+        if sender.tag == 1 { revealFiles([url]); hideAfterAction() }
         else if openResource(url) { library.recordOpened(sourceID: file.sourceID, path: file.path); hideAfterAction() }
     }
     @objc private func restoreSearch(_ sender: NSMenuItem) {
@@ -2322,14 +2329,14 @@ extension SearchViewController {
                         self?.resultPasteboard.clearContents(); self?.resultPasteboard.writeObjects([url as NSURL])
                         self?.footer.showToast(.copiedPath, value: url.lastPathComponent)
                     }
-                    add("reveal", "ctx.reveal", "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    add("reveal", "ctx.reveal", "folder") { [weak self] in self?.revealFiles([url]) }
                     if url.pathExtension.lowercased() != "app" {
                         add("openWith", "workspace.openWith", "app") { [weak self] in self?.openWith(url) }
                     }
                     add("terminal", "workspace.terminal", "terminal") { [weak self] in self?.openTerminal(url.pathExtension.lowercased() == "app" ? url.deletingLastPathComponent() : url) }
                     add("share", "workspace.share", "square.and.arrow.up") { [weak self] in
                         guard let self else { return }
-                        NSSharingServicePicker(items: [url]).show(relativeTo: self.toolsBar.more.bounds, of: self.toolsBar.more, preferredEdge: .minY)
+                        self.shareFiles([url], self.toolsBar.more)
                     }
                 }
 
@@ -2362,48 +2369,70 @@ extension SearchViewController {
         }
     }
     private func makeBatchFileActions(_ items: [ResultItem]) -> [SearchAction] {
+        // Keep only the dispatch identity. A closed palette can outlive a retired catalog.
+        struct Target: Equatable {
+            let source: String, store: ObjectIdentifier, id: UInt32, path: String, online: Bool
+            init(_ item: ResultItem) {
+                source = item.source.id; store = ObjectIdentifier(item.source.store)
+                id = item.id; path = item.path; online = item.source.isOnline
+            }
+        }
+        let targets = items.map(Target.init), context = launchContext
+        var actions = [SearchAction]()
+        func add(_ id: String, _ title: String, _ symbol: String, group: SearchAction.Group,
+                 enabled: Bool = true, detail: String = "", shortcut: String = "", key: String = "",
+                 modifiers: NSEvent.ModifierFlags = .command, needsFiles: Bool = false,
+                 _ run: @escaping (SearchViewController, [ResultItem]) -> Void) {
+            actions.append(SearchAction(id: id, title: title, detail: enabled ? "" : detail, symbol: symbol, group: group,
+                                        enabled: enabled, shortcut: shortcut, keyEquivalent: key, modifiers: modifiers) { [weak self] in
+                guard enabled, let self, self.launchContext == context, !self.results.actionsSuspended,
+                      self.stateView == nil, !self.filters.aiSelected, self.selectedQuickResult == nil else { return }
+                let current = self.results.selectedItems
+                guard self.results.selectedRows.count == targets.count, current.map(Target.init) == targets else {
+                    self.footer.warning = true
+                    self.footer.text = L10n.local("所选文件或磁盘状态已变化，请重新选择。", "Selection or drive status changed. Select the files again.")
+                    return
+                }
+                if needsFiles && !current.allSatisfy({ !$0.source.isOnline || (self.isOnlineItem($0) && FileManager.default.fileExists(atPath: $0.path)) }) {
+                    self.footer.warning = true; self.footer.text = L10n.text("workspace.fileGone")
+                    return
+                }
+                run(self, current)
+            })
+        }
         let onlineItems = items.filter(isOnlineItem)
-        let onlineURLs = onlineItems.map { URL(fileURLWithPath: $0.path) }
-        let trashable = onlineItems.filter { !FileActionCapabilities($0).isRoot }
+        let trashable = onlineItems.contains { !FileActionCapabilities($0).isRoot }
         let hasOnline = !onlineItems.isEmpty
         let offlineDetail = L10n.text("source.offline")
-        let canOpenAll = hasOnline && onlineItems.count <= 10
-        let openDetail = !hasOnline ? offlineDetail : (onlineItems.count > 10 ? L10n.local("单次最多同时打开 10 项", "Open up to 10 items at once") : "")
-        return [
-            SearchAction(id: "open", title: L10n.local("打开所选 \(items.count) 项", "Open \(items.count) Items"),
-                         detail: canOpenAll ? "" : openDetail, symbol: "arrow.up.forward.app", group: .view,
-                         enabled: canOpenAll, shortcut: "↵", keyEquivalent: "\r", modifiers: []) { [weak self] in self?.openSelected() },
-            SearchAction(id: "reveal", title: L10n.local("在 Finder 中显示全部", "Reveal All in Finder"),
-                         detail: hasOnline ? "" : offlineDetail, symbol: "folder", group: .view,
-                         enabled: hasOnline, shortcut: "⌘↵", keyEquivalent: "\r", modifiers: .command) { [weak self] in self?.revealSelected() },
-            SearchAction(id: "copyFile", title: L10n.local("拷贝所选文件", "Copy Files"),
-                         detail: hasOnline ? "" : offlineDetail, symbol: "doc.on.doc", group: .use, enabled: hasOnline) { [weak self] in
-                guard let self, !onlineURLs.isEmpty else { return }
-                self.resultPasteboard.clearContents()
-                self.resultPasteboard.writeObjects(onlineURLs.map { $0 as NSURL })
-                self.footer.showToast(.copiedPath, value: L10n.local("\(onlineURLs.count) 项", "\(onlineURLs.count) items"))
-            },
-            SearchAction(id: "collectFile", title: L10n.local("全部加入收集篮", "Add All to Collection"),
-                         symbol: "tray.and.arrow.down", group: .use, shortcut: "⌘⇧C", keyEquivalent: "c", modifiers: [.command, .shift]) { [weak self] in
-                guard let self else { return }
-                self.collectSelectedFiles(self.results.selectedItems)
-            },
-            SearchAction(id: "copyPath", title: L10n.local("拷贝全部路径", "Copy All Paths"),
-                         symbol: "link", group: .use, shortcut: "⌘C", keyEquivalent: "c", modifiers: .command) { [weak self] in self?.copyPath() },
-            SearchAction(id: "copyName", title: L10n.local("拷贝全部文件名", "Copy All Names"),
-                         symbol: "textformat", group: .use, shortcut: "⌘⌥C", keyEquivalent: "c", modifiers: [.command, .option]) { [weak self] in self?.copyName() },
-            SearchAction(id: "share", title: L10n.local("共享所选文件…", "Share Selected…"),
-                         detail: hasOnline ? "" : offlineDetail, symbol: "square.and.arrow.up", group: .use, enabled: hasOnline) { [weak self] in
-                guard let self, !onlineURLs.isEmpty else { return }
-                NSSharingServicePicker(items: onlineURLs).show(relativeTo: self.toolsBar.more.bounds, of: self.toolsBar.more, preferredEdge: .minY)
-            },
-            SearchAction(id: "trash", title: L10n.local("全部移到废纸篓", "Move All to Trash"),
-                         detail: trashable.isEmpty ? offlineDetail : "", symbol: "trash", group: .destructive,
-                         enabled: !trashable.isEmpty, shortcut: "⌘⌫", keyEquivalent: "\u{8}", modifiers: .command) { [weak self] in self?.trashSelected() }
-        ]
+        let openDetail = hasOnline ? L10n.local("单次最多同时打开 10 项", "Open up to 10 items at once") : offlineDetail
+        add("open", L10n.local("打开所选 \(items.count) 项", "Open \(items.count) Items"), "arrow.up.forward.app", group: .view,
+            enabled: hasOnline && onlineItems.count <= 10, detail: openDetail, shortcut: "↵", key: "\r", modifiers: [], needsFiles: true) { $0.openSelected(batch: $1) }
+        add("reveal", L10n.local("在 Finder 中显示全部", "Reveal All in Finder"), "folder", group: .view,
+            enabled: hasOnline, detail: offlineDetail, shortcut: "⌘↵", key: "\r", needsFiles: true) { $0.revealSelected(batch: $1) }
+        add("copyFile", L10n.local("拷贝所选文件", "Copy Files"), "doc.on.doc", group: .use,
+            enabled: hasOnline, detail: offlineDetail, needsFiles: true) { controller, files in
+            let urls = files.filter(\.source.isOnline).map { NSURL(fileURLWithPath: $0.path) }
+            controller.resultPasteboard.clearContents(); controller.resultPasteboard.writeObjects(urls)
+            controller.footer.showToast(.copiedPath, value: L10n.local("\(urls.count) 项", "\(urls.count) items"))
+        }
+        add("collectFile", L10n.local("全部加入收集篮", "Add All to Collection"), "tray.and.arrow.down", group: .use,
+            shortcut: "⌘⇧C", key: "c", modifiers: [.command, .shift]) { $0.collectSelectedFiles($1) }
+        add("copyPath", L10n.local("拷贝全部路径", "Copy All Paths"), "link", group: .use,
+            shortcut: "⌘C", key: "c") { $0.copyPath(batch: $1) }
+        add("copyName", L10n.local("拷贝全部文件名", "Copy All Names"), "textformat", group: .use,
+            shortcut: "⌘⌥C", key: "c", modifiers: [.command, .option]) { $0.copyName(batch: $1) }
+        add("share", L10n.local("共享所选文件…", "Share Selected…"), "square.and.arrow.up", group: .use,
+            enabled: hasOnline, detail: offlineDetail, needsFiles: true) { controller, files in
+            let urls = files.filter(\.source.isOnline).map { URL(fileURLWithPath: $0.path) }
+            controller.shareFiles(urls, controller.toolsBar.more)
+        }
+        add("trash", L10n.local("全部移到废纸篓", "Move All to Trash"), "trash", group: .destructive,
+            enabled: trashable, detail: offlineDetail, shortcut: "⌘⌫", key: "\u{8}", needsFiles: true) { $0.trashSelected(batch: $1) }
+        return actions
     }
     func makeFileActions() -> [SearchAction] {
         let selected = results.selectedItems
+        guard selected.count == results.selectedRows.count else { return [] }
         if selected.count > 1 { return makeBatchFileActions(selected) }
         guard let file = results.selectedItem else { return [] }
         let url = URL(fileURLWithPath: file.path)
@@ -2458,7 +2487,7 @@ extension SearchViewController {
             add("openWith", L10n.text("workspace.openWith"), "app", group: .use, enabled: online) { $0.openWith(url) }
         }
         add("share", L10n.text("workspace.share"), "square.and.arrow.up", group: .use, enabled: online) {
-            NSSharingServicePicker(items: [url]).show(relativeTo: $0.toolsBar.more.bounds, of: $0.toolsBar.more, preferredEdge: .minY)
+            $0.shareFiles([url], $0.toolsBar.more)
         }
         add("alias", L10n.text("workspace.aliasSelected"), "textformat.abc", group: .more) { $0.editShortcut(SearchShortcut(name: file.name, destination: file.path)) }
         let terminalTitle = capabilities.isFolder ? L10n.local("在终端中打开文件夹", "Open Folder in Terminal") : L10n.local("在终端中打开所在文件夹", "Open enclosing folder in Terminal")
