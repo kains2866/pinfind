@@ -145,4 +145,73 @@ final class WindowFlowTests: XCTestCase {
             window.close()
         }
     }
+    func testPanelShowFloatsUpFromCenterAndHideShrinksToCenter() throws {
+        try fixture { panel, _ in
+            let layer = try XCTUnwrap(panel.contentView?.layer)
+
+            // Verify centeredTransform directly regardless of anchorPoint or size.
+            for anchor in [CGPoint(x: 0, y: 0), CGPoint(x: 0.5, y: 0.5)] {
+                let probe = CALayer()
+                probe.bounds = CGRect(x: 0, y: 0, width: 960, height: 650)
+                probe.anchorPoint = anchor
+                probe.position = CGPoint(x: anchor.x * 960, y: anchor.y * 650)
+                probe.transform = SearchPanel.centeredTransform(for: probe, scale: Theme.Motion.panelInScale, verticalOffset: -Theme.Motion.panelInOffset)
+                XCTAssertEqual(probe.frame.midX, 480, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.midY, 325 - Theme.Motion.panelInOffset, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.width, 960 * Theme.Motion.panelInScale, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.height, 650 * Theme.Motion.panelInScale, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.minX, 960 - probe.frame.maxX, accuracy: 0.01)
+                XCTAssertGreaterThan(probe.frame.minY, 0)
+            }
+
+            // Exercise first show -> hide -> second cold show so AppKit resets anchorPoint to (0, 0).
+            panel.show(source: .interaction)
+            drain()
+            panel.hide(source: .interaction)
+            if !Theme.Motion.reduced {
+                let expectedHide = SearchPanel.centeredTransform(for: layer, scale: Theme.Motion.panelOutScale)
+                XCTAssertEqual(layer.transform.m11, expectedHide.m11, accuracy: 0.001)
+                XCTAssertEqual(layer.transform.m41, expectedHide.m41, accuracy: 0.01)
+                XCTAssertEqual(layer.transform.m42, expectedHide.m42, accuracy: 0.01)
+                XCTAssertEqual(layer.frame.midX, layer.bounds.midX, accuracy: 0.01)
+                XCTAssertEqual(layer.frame.midY, layer.bounds.midY, accuracy: 0.01)
+            }
+            let hideDeadline = Date().addingTimeInterval(1.0)
+            while panel.isVisible && Date() < hideDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            XCTAssertFalse(panel.isVisible)
+            XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
+
+            panel.show(source: .interaction)
+            if !Theme.Motion.reduced {
+                let animation = try XCTUnwrap(layer.animation(forKey: "transform") as? CASpringAnimation)
+                let start = try XCTUnwrap((animation.fromValue as? NSValue)?.caTransform3DValue)
+                let end = try XCTUnwrap((animation.toValue as? NSValue)?.caTransform3DValue)
+                XCTAssertTrue(CATransform3DIsIdentity(end))
+                XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
+
+                // Apply the recorded start transform to an identical probe layer to verify true visual geometry.
+                let probe = CALayer()
+                probe.bounds = layer.bounds
+                probe.anchorPoint = layer.anchorPoint
+                probe.position = layer.position
+                probe.transform = start
+                let expectedLift = min(Theme.Motion.panelInOffset, (1 - Theme.Motion.panelInScale) * layer.bounds.height / 2)
+                XCTAssertEqual(probe.frame.width, layer.bounds.width * Theme.Motion.panelInScale, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.height, layer.bounds.height * Theme.Motion.panelInScale, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.midX, layer.bounds.midX, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.midY, layer.bounds.midY - expectedLift, accuracy: 0.01)
+                XCTAssertEqual(probe.frame.minX, layer.bounds.width - probe.frame.maxX, accuracy: 0.01)
+                XCTAssertGreaterThanOrEqual(probe.frame.minY, -0.01)
+
+                // Restoring from an auxiliary window must cancel any in-flight transform animation.
+                panel.restoreFromAuxiliary()
+                XCTAssertNil(layer.animation(forKey: "transform"))
+                XCTAssertTrue(CATransform3DIsIdentity(layer.transform))
+            }
+            panel.restoreFromAuxiliary()
+            panel.orderOut(nil)
+        }
+    }
 }

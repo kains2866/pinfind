@@ -99,6 +99,7 @@ private final class WindowFade: NSAnimation, NSAnimationDelegate {
         animationBlockingMode = .nonblocking; frameRate = 60; delegate = self
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var runLoopModesForAnimating: [RunLoop.Mode]? { [.common] }
     override var currentProgress: NSAnimation.Progress {
         get { super.currentProgress }
         set {
@@ -126,20 +127,23 @@ final class SearchPanel: NSPanel {
         isReleasedWhenClosed = false
         contentViewController = searchController; delegate = searchController
         searchController.hidePanel = { [weak self] in self?.hide(source: .interaction) }
-        if let layer = contentView?.layer {
-            let frame = layer.frame; layer.anchorPoint = CGPoint(x: 0.5, y: 0.5); layer.frame = frame
-        }
         invalidateShadow()
     }
+    static func centeredTransform(for layer: CALayer, scale: CGFloat, verticalOffset: CGFloat = 0) -> CATransform3D {
+        Theme.Motion.centeredTransform(for: layer, scale: scale, verticalOffset: verticalOffset)
+    }
     func toggle(source: PanelSource = .hotkey) {
+        guard attachedSheet == nil else { return }
         if isVisible && isKeyWindow && !hiding { hide(source: source) } else { show(source: source) }
     }
     func show(source: PanelSource = .interaction) {
+        guard attachedSheet == nil else { return }
         let cold = !isVisible
-        if cold {
+        if cold || hiding || !isKeyWindow {
             let mouse = NSEvent.mouseLocation
             guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
-            let size = NSSize(width: min(Theme.panelSize.width, screen.visibleFrame.width - 48), height: min(Theme.panelSize.height, screen.visibleFrame.height - 80))
+            let size = NSSize(width: max(320, min(Theme.panelSize.width, screen.visibleFrame.width - 48)),
+                              height: max(240, min(Theme.panelSize.height, screen.visibleFrame.height - 80)))
             let frame = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (screen.frame.midY - size.height / 2).rounded(), width: size.width, height: size.height)
             setFrame(frame, display: false)
         }
@@ -152,12 +156,15 @@ final class SearchPanel: NSPanel {
         animationGeneration += 1; hiding = false; fade?.stop()
         contentView?.layoutSubtreeIfNeeded()
         if let layer = contentView?.layer {
+            let start: CATransform3D?
             if cold {
                 alphaValue = 0
-                let transform = CATransform3DScale(CATransform3DMakeTranslation(0, Theme.Motion.panelInOffset, 0), Theme.Motion.panelInScale, Theme.Motion.panelInScale, 1)
-                Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: Theme.Motion.reduced ? CATransform3DIdentity : transform), using: nil)
+                let lift = min(Theme.Motion.panelInOffset, (1 - Theme.Motion.panelInScale) * layer.bounds.height / 2)
+                start = Theme.Motion.reduced ? CATransform3DIdentity : Self.centeredTransform(for: layer, scale: Theme.Motion.panelInScale, verticalOffset: -lift)
+            } else {
+                start = nil
             }
-            Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), using: Theme.Motion.reduced ? nil : Theme.Motion.panelIn)
+            Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), using: Theme.Motion.reduced ? nil : Theme.Motion.panelIn, from: start.map(NSValue.init(caTransform3D:)))
         }
         orderFrontRegardless(); makeKey()
         searchController.guideOverlay?.needsLayout = true
@@ -166,33 +173,47 @@ final class SearchPanel: NSPanel {
         fade?.start()
     }
     func hide(source: PanelSource = .interaction) {
-        guard isVisible, !hiding else { return }
+        guard isVisible, !hiding, attachedSheet == nil else { return }
         AppLog.logger.info("panel hide source=\(source.rawValue, privacy: .public)")
         animationGeneration += 1; let token = animationGeneration
         searchController.aiTopics?.visibilityChanged(false)
         searchController.panelWillHide()
         hiding = true; fade?.stop(); searchController.guideOverlay?.hideDetached(); searchController.inlinePreview.clear(); searchController.results.cancelPress()
         if let layer = contentView?.layer {
-            let target = CATransform3DMakeScale(Theme.Motion.panelOutScale, Theme.Motion.panelOutScale, 1)
+            let target = Self.centeredTransform(for: layer, scale: Theme.Motion.panelOutScale)
             Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: Theme.Motion.reduced ? CATransform3DIdentity : target), using: Theme.Motion.reduced ? nil : Theme.Motion.basic(Theme.Motion.panelOut, .easeIn))
         }
         fade = WindowFade(window: self, target: 0, duration: Theme.Motion.reduced ? Theme.Motion.reducedFade : Theme.Motion.panelOut, curve: .easeIn) { [weak self] in
             guard let self, self.hiding, self.animationGeneration == token else { return }
             self.orderOut(nil); self.searchController.quickLook.close(returnToOwner: false); self.hiding = false
+            if let layer = self.contentView?.layer {
+                Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), using: nil)
+            }
         }
         fade?.start()
     }
     /// Preserve query, result selection and frame when returning from a tool.
     func restoreFromAuxiliary() {
+        guard attachedSheet == nil else { return }
         animationGeneration += 1; hiding = false; fade?.stop(); alphaValue = 1
-        contentView?.layer?.transform = CATransform3DIdentity
+        if let layer = contentView?.layer {
+            Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), using: nil)
+        }
+        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }), let screen = NSScreen.main {
+            let size = NSSize(width: max(320, min(Theme.panelSize.width, screen.visibleFrame.width - 48)),
+                              height: max(240, min(Theme.panelSize.height, screen.visibleFrame.height - 80)))
+            let target = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (screen.frame.midY - size.height / 2).rounded(), width: size.width, height: size.height)
+            setFrame(target, display: false)
+        }
         orderFrontRegardless(); makeKey()
+        searchController.guideOverlay?.needsLayout = true
         searchController.panelWillShow()
         searchController.searchField.focus(selectAll: false)
     }
     override func sendEvent(_ event: NSEvent) {
-        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
-            searchController.dismissActions(outside: event.locationInWindow)
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
+           searchController.dismissActions(outside: event.locationInWindow) {
+            return
         }
         super.sendEvent(event)
     }

@@ -85,9 +85,19 @@ enum Theme {
             animation.timingFunction = CAMediaTimingFunction(name: curve)
             return animation
         }
-        // Read the presentation value before replacing the model target or its animation.
+        /// Express scale and vertical offset relative to the layer's visual center in
+        /// superlayer coordinates, without mutating `anchorPoint` on layer-backed views.
+        static func centeredTransform(for layer: CALayer, scale: CGFloat, verticalOffset: CGFloat = 0) -> CATransform3D {
+            let size = layer.bounds.size
+            let tx = (1 - scale) * (0.5 - layer.anchorPoint.x) * size.width
+            let ty = (1 - scale) * (0.5 - layer.anchorPoint.y) * size.height + verticalOffset
+            return CATransform3DScale(CATransform3DMakeTranslation(tx, ty, 0), scale, scale, 1)
+        }
+        // Only sample the presentation layer while an animation for this key is active;
+        // otherwise presentation() lags behind same-turn model updates until CA commits.
         static func animate(_ layer: CALayer, _ path: String, to value: Any, using animation: CABasicAnimation?, from: Any? = nil) {
-            let start = from ?? layer.presentation()?.value(forKeyPath: path) ?? layer.value(forKeyPath: path)
+            let active = layer.animation(forKey: path) != nil
+            let start = from ?? (active ? layer.presentation()?.value(forKeyPath: path) : nil) ?? layer.value(forKeyPath: path)
             CATransaction.begin(); CATransaction.setDisableActions(true)
             layer.setValue(value, forKeyPath: path); layer.removeAnimation(forKey: path)
             if let animation {
@@ -108,15 +118,16 @@ enum Theme {
             if view.frame == rect, view.layer?.animation(forKey: "position") == nil,
                view.layer?.animation(forKey: "bounds") == nil { return }
             guard let layer = view.layer else { view.frame = rect; return }
-            let position = layer.presentation()?.position ?? layer.position
-            let bounds = layer.presentation()?.bounds ?? layer.bounds
+            let position = (layer.animation(forKey: "position") != nil ? layer.presentation()?.position : nil) ?? layer.position
+            let bounds = (layer.animation(forKey: "bounds") != nil ? layer.presentation()?.bounds : nil) ?? layer.bounds
             view.frame = rect
             animate(layer, "position", to: NSValue(point: layer.position), using: animation?.copy() as? CABasicAnimation, from: NSValue(point: position))
             animate(layer, "bounds", to: NSValue(rect: layer.bounds), using: animation?.copy() as? CABasicAnimation, from: NSValue(rect: bounds))
         }
         static func opacity(_ view: NSView, to value: Float, using animation: CABasicAnimation?) {
-            if Float(view.alphaValue) == value, view.layer?.animation(forKey: "opacity") == nil { return }
-            let start = view.layer?.presentation()?.opacity ?? Float(view.alphaValue)
+            let active = view.layer?.animation(forKey: "opacity") != nil
+            if Float(view.alphaValue) == value, !active { return }
+            let start = (active ? view.layer?.presentation()?.opacity : nil) ?? Float(view.alphaValue)
             view.alphaValue = CGFloat(value)
             if let layer = view.layer { animate(layer, "opacity", to: value, using: animation, from: start) }
         }
@@ -261,17 +272,26 @@ class PanelButton: NSButton {
     }
     override func mouseDown(with event: NSEvent) {
         guard isEnabled, !Theme.Motion.reduced, let layer else { super.mouseDown(with: event); return }
-        let shift = CATransform3DMakeTranslation(bounds.midX * 0.04, bounds.midY * 0.04, 0)
-        let pressed = CATransform3DScale(shift, 0.96, 0.96, 1)
+        let pressed = Theme.Motion.centeredTransform(for: layer, scale: 0.96)
+        let active = layer.animation(forKey: "buttonPress") != nil || layer.animation(forKey: "buttonPressRelease") != nil
         let down = Theme.Motion.basic(Theme.Motion.press, .easeOut)
-        down.keyPath = "transform"; down.fromValue = layer.presentation()?.transform ?? CATransform3DIdentity
+        down.keyPath = "transform"
+        down.fromValue = (active ? layer.presentation()?.transform : nil) ?? CATransform3DIdentity
         down.toValue = pressed; down.isRemovedOnCompletion = false; down.fillMode = .forwards
+        layer.removeAnimation(forKey: "buttonPressRelease")
         layer.add(down, forKey: "buttonPress")
         super.mouseDown(with: event)
+        releasePress()
+    }
+    func releasePress() {
+        guard let layer, layer.animation(forKey: "buttonPress") != nil else { return }
+        let from = layer.presentation()?.transform ?? Theme.Motion.centeredTransform(for: layer, scale: 0.96)
+        layer.removeAnimation(forKey: "buttonPress")
+        guard !Theme.Motion.reduced else { return }
         let release = Theme.Motion.chip
-        release.keyPath = "transform"; release.fromValue = layer.presentation()?.transform ?? pressed
+        release.keyPath = "transform"; release.fromValue = from
         release.toValue = CATransform3DIdentity
-        layer.add(release, forKey: "buttonPress")
+        layer.add(release, forKey: "buttonPressRelease")
     }
     override var focusRingMaskBounds: NSRect { bounds }
     override func drawFocusRingMask() {
