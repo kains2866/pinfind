@@ -133,6 +133,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var cachedCatalogs: [ObjectIdentifier] = []
     private var hiddenScrollOrigin: NSPoint?
     private var pendingNewSearch: Bool?
+    private var pendingInitialPresentationToken: Int?
     private(set) var searchInFlight = false
     private var refreshRequested = false
     private var refreshWork: DispatchWorkItem?
@@ -154,6 +155,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private(set) var semanticPending = false
     private(set) var semanticAttempted = false
     private var semanticPDF: NSWindowController?
+    private var semanticPDFCloseObserver: NSObjectProtocol?
     private let semanticQueue = DispatchQueue(label: "io.github.kains2866.pinfind.semantic.query", qos: .userInitiated)
     private let supplementQueue = DispatchQueue(label: "io.github.kains2866.pinfind.supplement", qos: .userInitiated)
     var additionalSources: (() -> [SearchSource])?
@@ -197,6 +199,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 results.clear(preservingViewport: true); setState(.empty)
                 footer.text = L10n.text("footer.results", Presentation.countText(0), Presentation.elapsedText(0))
             }
+        }
+        if hidden {
+            refreshRequested = true
+            refreshWork?.cancel(); refreshWork = nil
+            return
         }
         if contentDisabled { startSearch(preserveSelection: true) }
         else { refreshSearch() }
@@ -309,7 +316,12 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             self.results.menuTracking = self.menuTracking || !self.actionPalette.isHidden
         }
         auxiliaryWindows.onReturn = { [weak self] in self?.returnToSearch() }
-        quickLook.onDismiss = { [weak self] in self?.returnToSearch() }
+        quickLook.onDismiss = { [weak self] in
+            guard let self, self.view.window?.isVisible == true,
+                  (self.view.window as? SearchPanel)?.hiding != true else { return }
+            self.returnToSearch()
+        }
+        quickLook.onResignActive = { [weak self] in self?.hideIfInactive() }
         quickResults.onSelect = { [weak self] index in self?.selectQuickResult(index) }
         quickResults.onActivate = { [weak self] in self?.activateQuickResult() }
         results.applicationTitle = { [weak self] path in
@@ -356,7 +368,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         toolsBar.list.onPress = { [weak self] in self?.setGridMode(false) }
         toolsBar.grid.onPress = { [weak self] in self?.setGridMode(true) }
         setGridMode(preferences.bool(forKey: "search.grid"))
-        syntax.isHidden = true
+        syntax.isHidden = true; syntax.alphaValue = 0
         syntax.onExample = { [weak self] example in
             guard let self else { return }; self.setBrowsing(false); self.searchField.text = example; self.toggleSyntax(false); self.searchField.focus(); self.startSearch()
         }
@@ -439,9 +451,16 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         setState(.idle)
         if !snapshot {
             filters.options = SettingsPreferences.searchOptions()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.refreshProgress() }
         }
         localize()
+    }
+    var isProgressTimerActive: Bool { timer != nil }
+    private func startProgressTimer() {
+        guard !snapshot, timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.refreshProgress() }
+    }
+    private func stopProgressTimer() {
+        timer?.invalidate(); timer = nil
     }
     deinit {
         cachePressure?.cancel()
@@ -449,6 +468,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         timer?.invalidate()
         historyWork?.cancel()
         if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) }
+        if let semanticPDFCloseObserver { NotificationCenter.default.removeObserver(semanticPDFCloseObserver) }
     }
     private func localize() {
         footer.spacePreview = browsingResults && previewWithSpace
@@ -533,16 +553,18 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if filters.aiSelected { startSearch(preserveSelection: true); return }
         fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
         setBrowsing(false)
+        startProgressTimer()
         if !snapshot { applicationCatalog.refreshIfNeeded() }
         supplementaryProvider?.userActivity(visible: true, typing: false)
         let currentQuery = editingQuery(store: manager?.store)
         // Activating/reopening an accessory app can occur during every external UI
         // action. Keep an explicitly paused scan even when index versions changed;
         // Continue validates the original snapshot before doing more work.
-        if let result = results.result, (result.refinementPaused || (result.refinementRunning && searchInFlight)),
+        if !refreshRequested, !results.actionsSuspended,
+           let result = results.result, (result.refinementPaused || (result.refinementRunning && searchInFlight)),
            result.query.raw == currentQuery.raw, result.refinementFilter == effectiveRefinement,
            result.hasSameSources(as: resultSources) { return }
-        if !refreshRequested, let result = results.result, result.isCurrent(resultSources),
+        if !refreshRequested, !results.actionsSuspended, let result = results.result, result.isCurrent(resultSources),
            result.query.raw == currentQuery.raw, !currentQuery.isTimeDependent,
            Date().timeIntervalSince(result.createdAt) <= 600 { return }
         startSearch(preserveSelection: true)
@@ -552,13 +574,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         _ = previewGeneration.next()
     }
     func panelWillHide() {
+        stopProgressTimer()
         launchContext &+= 1
+        _ = conversationOpenGeneration.next(); openingConversation = nil
         liveSearchActive = false
         cancelPendingPreviews()
+        results.endInteraction()
         // Hidden windows need no in-flight model/content query. Preserve the last
         // presentation and revalidate it when the panel becomes visible again.
         if searchInFlight { refreshRequested = true }
         _ = generation.next(); _ = assetGeneration.next()
+        pendingInitialPresentationToken = nil
         searchInFlight = false; semanticPending = false
         refreshWork?.cancel(); refreshWork = nil
         aiTopics?.cancelSearch()
@@ -669,6 +695,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private func finishSearch(_ token: Int) {
         guard generation.current(token) else { return }
         searchInFlight = false; semanticPending = false; pendingNewSearch = nil
+        if pendingInitialPresentationToken == token { pendingInitialPresentationToken = nil }
         restoreViewport = nil
         if let result = results.result { configureEmpty(result); updateQuickFooter() }
         if refreshRequested { refreshSearch() }
@@ -699,6 +726,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         cachedCatalogs = sources.map { ObjectIdentifier($0.store) }
         searchInFlight = true
         let atomicRefresh = (refresh || preserveSelection) && previous?.query.raw == query.raw
+        pendingInitialPresentationToken = !atomicRefresh && !refresh ? token : nil
         let cancelled = { [generation] in !generation.current(token) }
         let filtersOnly = naturalPlan?.filtersOnly == true
         let contentOnly = (toolsBar.mode == .contents && !filtersOnly) || similarityPath != nil
@@ -785,8 +813,6 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 guard !cancelled() else { return }
                 found = SearchPresentation(result)
             }
-            let anchoredRow = anchor.flatMap { found.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) }
-            let row = anchoredRow ?? (anchor == nil ? 0 : -1)
             let base = contentOnly ? found.supplement([], options: options, only: true) : found
             let hasProviders = supplementary != nil || semantic != nil
             func combined(_ hits: [SupplementaryHit]) -> SearchPresentation? {
@@ -795,6 +821,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             }
             func publish(_ merged: SearchPresentation, final: Bool, update: Bool = false) {
                 let value = merged.excludingApplications(at: launcherPaths)
+                let anchoredRow = anchor.flatMap { value.index(sourceID: $0.sourceID, store: $0.store, id: $0.id, path: $0.path) }
+                let row = anchoredRow ?? (anchor == nil ? 0 : -1)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.generation.current(token) else { return }
                     // Source replacement/removal invalidates IDs. A version change in the same
@@ -911,7 +939,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private func selectQuickResult(_ index: Int?) {
         if index != nil { lostQuickSelection = false }
         quickResults.selectedIndex = index
-        if index != nil { results.deselect(); quickLook.close() }
+        if index != nil { results.deselect(); quickLook.close(returnToOwner: true) }
         updateQuickFooter()
         if guide?.hasResult == true { reportGuideResults() }
     }
@@ -952,7 +980,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 return true
             case 125, 121, 119:
                 setBrowsing(true)
-                if index + 1 < quickResults.items.count && event.keyCode == 125 { selectQuickResult(index + 1) }
+                if !command && index + 1 < quickResults.items.count && event.keyCode == 125 { selectQuickResult(index + 1) }
                 else if let result = results.result, result.count > 0 {
                     selectQuickResult(nil); results.select(event.keyCode == 119 || command ? result.count - 1 : 0)
                 }
@@ -1041,10 +1069,13 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         refreshGuide()
         quickResults.isHidden = visible || quickResults.items.isEmpty
         footer.actionable = !visible && stateView == nil && (results.result?.total ?? 0) > 0
+        let wasHidden = syntax.isHidden
         syntax.isHidden = false
         let animate = !snapshot && !Theme.Motion.reduced
         Theme.Motion.opacity(syntax, to: visible ? 1 : 0, using: animate ? Theme.Motion.chip : nil)
-        if let layer = syntax.layer { Theme.Motion.animate(layer, "transform.translation.y", to: visible || !animate ? 0 : 8, using: animate ? Theme.Motion.chip : nil) }
+        if let layer = syntax.layer {
+            Theme.Motion.animate(layer, "transform.translation.y", to: visible || !animate ? 0 : 8, using: animate ? Theme.Motion.chip : nil, from: visible && animate && wasHidden ? 8 : nil)
+        }
         if !visible {
             if !animate { syntax.isHidden = true }
             else { DispatchQueue.main.asyncAfter(deadline: .now() + Theme.Motion.chip.settlingDuration) { [weak self] in if self?.syntaxVisible == false { self?.syntax.isHidden = true } } }
@@ -1326,8 +1357,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func pauseForActionMenu() {
         menuTracking = true; results.menuTracking = true
+        let hadPendingWork = searchInFlight || refreshWork != nil
         _ = generation.next(); _ = assetGeneration.next(); results.cancelPendingRefresh()
-        refreshWork?.cancel(); refreshWork = nil; refreshRequested = true
+        refreshWork?.cancel(); refreshWork = nil
+        if hadPendingWork { refreshRequested = true }
         searchInFlight = false; semanticPending = false
     }
     private func trackMenu(_ active: Bool) {
@@ -1341,11 +1374,14 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     private func resumeAfterActionMenu() {
         menuTracking = false
+        let token = generation.currentValue
         // NSMenu delivers the chosen action after it closes. Resume on the next turn.
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.menuTracking else { return }
             self.results.menuTracking = !self.actionPalette.isHidden
-            if self.actionPalette.isHidden && self.view.window?.isVisible == true { self.refreshSearch() }
+            if self.actionPalette.isHidden && self.view.window?.isVisible == true && self.refreshRequested && !self.searchInFlight && self.generation.current(token) {
+                self.refreshSearch()
+            }
             self.hideIfInactive()
         }
     }
@@ -1573,8 +1609,13 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 }
                 self.library.record(self.currentSearch)
                 self.auxiliaryWindows.suspend()
-                self.textPreview?.close(); self.textPreview = ContentPreviewWindow(preview: preview, query: highlight)
-                self.presentAuxiliary(self.textPreview?.window)
+                self.textPreview?.close()
+                let controller = ContentPreviewWindow(preview: preview, query: highlight)
+                controller.onClose = { [weak self, weak controller] in
+                    if self?.textPreview === controller { self?.textPreview = nil }
+                }
+                self.textPreview = controller
+                self.presentAuxiliary(controller.window)
             }
         }
     }
@@ -1623,7 +1664,13 @@ extension SearchViewController {
         let assetToken = assetGeneration.next()
         if !filter.active && scores.isEmpty {
             pendingNewSearch = nil
-            if refresh { results.refresh(result) } else { present(result, selection: selection) }
+            let reset = !refresh || pendingInitialPresentationToken == token
+            if reset {
+                if pendingInitialPresentationToken == token { pendingInitialPresentationToken = nil }
+                present(result, selection: selection)
+            } else {
+                results.refresh(result)
+            }
             completion?()
             return
         }
@@ -1635,7 +1682,7 @@ extension SearchViewController {
             var first = true
             func submit(_ value: SearchPresentation, final: Bool = false) {
                 guard !cancelled() else { return }
-                let ranked = value.ranked(scores, options: options), reset = first && !refresh
+                let ranked = value.ranked(scores, options: options), isFirst = first
                 first = false
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !cancelled() else { return }
@@ -1644,7 +1691,13 @@ extension SearchViewController {
                         return
                     }
                     self.pendingNewSearch = nil
-                    if reset { self.present(ranked, selection: selection) } else { self.results.refresh(ranked) }
+                    let reset = isFirst && (!refresh || self.pendingInitialPresentationToken == token)
+                    if reset {
+                        if self.pendingInitialPresentationToken == token { self.pendingInitialPresentationToken = nil }
+                        self.present(ranked, selection: selection)
+                    } else {
+                        self.results.refresh(ranked)
+                    }
                     if final { completion?() }
                 }
             }
@@ -1954,8 +2007,10 @@ extension SearchViewController {
     @objc private func showActionsFromMenu() { showActions() }
     func showActions() {
         if syntaxVisible { toggleSyntax(false) }
+        let hadPendingWork = searchInFlight || refreshWork != nil
         _ = generation.next(); _ = assetGeneration.next(); results.cancelPendingRefresh()
-        refreshWork?.cancel(); refreshWork = nil; refreshRequested = true
+        refreshWork?.cancel(); refreshWork = nil
+        if hadPendingWork { refreshRequested = true }
         searchInFlight = false; semanticPending = false
         if selectedQuickResult != nil || results.selectedItem != nil { guide?.send(.useResult) }
         let appearing = actionPalette.isHidden
@@ -1963,9 +2018,11 @@ extension SearchViewController {
         view.needsLayout = true
         if appearing { Theme.Motion.reveal(actionPalette) }
     }
-    func dismissActions(outside pointInWindow: NSPoint) {
-        guard !actionPalette.isHidden, !actionPalette.bounds.contains(actionPalette.convert(pointInWindow, from: nil)) else { return }
+    @discardableResult
+    func dismissActions(outside pointInWindow: NSPoint) -> Bool {
+        guard !actionPalette.isHidden, !actionPalette.bounds.contains(actionPalette.convert(pointInWindow, from: nil)) else { return false }
         closeActions()
+        return true
     }
     func closeActions(refresh: Bool = true) {
         guard !actionPalette.isHidden else { return }
@@ -1974,7 +2031,7 @@ extension SearchViewController {
         let token = generation.currentValue
         DispatchQueue.main.async { [weak self] in
             guard let self, self.actionPalette.isHidden, self.view.window?.isVisible == true,
-                  !self.searchInFlight, self.generation.current(token) else { return }
+                  self.refreshRequested, !self.searchInFlight, self.generation.current(token) else { return }
             self.refreshSearch()
         }
     }
@@ -2108,8 +2165,20 @@ extension SearchViewController {
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 700), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
                 window.title = url.lastPathComponent + " · " + L10n.text("workspace.page", String(page)); window.contentView = view; window.isReleasedWhenClosed = false; window.center()
                 self.auxiliaryWindows.suspend()
-                self.semanticPDF?.close(); self.semanticPDF = NSWindowController(window: window)
+                if let observer = self.semanticPDFCloseObserver {
+                    NotificationCenter.default.removeObserver(observer); self.semanticPDFCloseObserver = nil
+                }
+                self.semanticPDF?.close()
+                let controller = NSWindowController(window: window)
+                self.semanticPDF = controller
                 self.semanticPreviewKeys = PreviewKeys(window: window) { [weak window] in window?.close() }
+                self.semanticPDFCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self, weak controller] _ in
+                    guard let self, self.semanticPDF === controller else { return }
+                    self.semanticPDF = nil; self.semanticPreviewKeys = nil
+                    if let observer = self.semanticPDFCloseObserver {
+                        NotificationCenter.default.removeObserver(observer); self.semanticPDFCloseObserver = nil
+                    }
+                }
                 self.presentAuxiliary(window)
                 ContentMatchIndex.reveal(target, in: view, needle: needle)
                 self.footer.text = window.title
@@ -2361,6 +2430,9 @@ extension SearchViewController {
                             self.conversationWindow?.showStatus(L10n.local("已复制继续会话命令，在终端粘贴运行即可继续。", "Resume command copied. Paste it into Terminal to continue."))
                         }
                     }
+                    window.onClose = { [weak self, weak window] in
+                        if self?.conversationWindow === window { self?.conversationWindow = nil }
+                    }
                     self.conversationWindow = window; self.presentAuxiliary(window.window)
                 }
             case .failure: self.conversationUnavailable()
@@ -2437,7 +2509,8 @@ extension SearchViewController {
         case 116: conversations.move(-6); setBrowsing(true); return true
         case 121: conversations.move(6); setBrowsing(true); return true
         case 36, 76: openConversation(); return true
-        case 49 where browsingResults && previewWithSpace && !command: previewConversation(); return true
+        case 49 where browsingResults && previewWithSpace && !event.isARepeat && event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty:
+            previewConversation(); return true
         case 51 where command: return true
         default: break
         }

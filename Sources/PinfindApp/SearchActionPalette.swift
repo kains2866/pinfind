@@ -168,9 +168,19 @@ final class SearchActionPalette: FlippedView, NSTableViewDataSource, NSTableView
             case 36, 76: activate()
             default: break
             }
-        } else if let action = actions.first(where: { !$0.keyEquivalent.isEmpty && $0.keyEquivalent.lowercased() == event.charactersIgnoringModifiers?.lowercased() && $0.modifiers.intersection([.command, .control, .option, .shift]) == flags }), action.enabled {
+        } else if let action = actions.first(where: { Self.matchesShortcut($0, event: event, flags: flags) }), action.enabled {
             onClose?(); action.run()
         }
+    }
+    private static func matchesShortcut(_ action: SearchAction, event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
+        guard !action.keyEquivalent.isEmpty,
+              action.modifiers.intersection([.command, .control, .option, .shift]) == flags else { return false }
+        let expected = action.keyEquivalent.lowercased()
+        let actual = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if expected == actual { return true }
+        if expected == "\u{8}" && (actual == "\u{7F}" || event.keyCode == 51) { return true }
+        if expected == "\r" && (actual == "\u{03}" || event.keyCode == 76) { return true }
+        return false
     }
     override func keyDown(with event: NSEvent) { handleKey(event) }
     func move(_ delta: Int) {

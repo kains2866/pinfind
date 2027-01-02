@@ -177,25 +177,40 @@ struct ContentExtractor {
             $0 == "xl/sharedStrings.xml" || $0.hasPrefix("xl/worksheets/sheet") && $0.hasSuffix(".xml") || $0 == "content.xml"
         }.sorted { $0.compare($1, options: .numeric) == .orderedAscending }
         guard !members.isEmpty else { throw ExtractionFailure.malformed }
-        var parts = [String](), total = 0, remaining = 64 * 1024 * 1024
+        var parts = [String](), total = 0, remaining = 64 * 1024 * 1024, limited = members.count > 512
+        func escapeGlob(_ member: String) -> String {
+            var escaped = ""
+            escaped.reserveCapacity(member.count)
+            for ch in member {
+                if ch == "\\" || ch == "[" || ch == "]" || ch == "*" || ch == "?" { escaped.append("\\") }
+                escaped.append(ch)
+            }
+            return escaped
+        }
         for member in members.prefix(512) {
             if cancelled() { throw ExtractionFailure.cancelled }
-            let text = try withoutActuallyEscaping(cancelled) { check in
-                try autoreleasepool { () throws -> String in
-                    let data = try Self.command("/usr/bin/unzip", ["-p", url.path, member], maxOutput: min(remaining, 32 * 1024 * 1024), cancelled: check)
-                    remaining -= data.count
-                    let delegate = OfficeXMLText(limit: Self.maxCharacters - total, cancelled: check), parser = XMLParser(data: data)
-                    parser.shouldProcessNamespaces = true; parser.shouldResolveExternalEntities = false; parser.delegate = delegate
-                    let success = parser.parse()
-                    if check() { throw ExtractionFailure.cancelled }
-                    guard success || delegate.length >= delegate.limit else { throw ExtractionFailure.malformed }
-                    return delegate.output
+            if remaining <= 0 { limited = true; break }
+            do {
+                let text = try withoutActuallyEscaping(cancelled) { check in
+                    try autoreleasepool { () throws -> String in
+                        let data = try Self.command("/usr/bin/unzip", ["-p", url.path, escapeGlob(member)], maxOutput: min(remaining, 32 * 1024 * 1024), cancelled: check)
+                        remaining -= data.count
+                        let delegate = OfficeXMLText(limit: Self.maxCharacters - total, cancelled: check), parser = XMLParser(data: data)
+                        parser.shouldProcessNamespaces = true; parser.shouldResolveExternalEntities = false; parser.delegate = delegate
+                        let success = parser.parse()
+                        if check() { throw ExtractionFailure.cancelled }
+                        guard success || delegate.length >= delegate.limit else { throw ExtractionFailure.malformed }
+                        return delegate.output
+                    }
                 }
+                parts.append(text); total += text.count
+                if total >= Self.maxCharacters { limited = true; break }
+            } catch ExtractionFailure.tooLarge {
+                guard !parts.isEmpty else { throw ExtractionFailure.tooLarge }
+                limited = true; break
             }
-            parts.append(text); total += text.count
-            if total >= Self.maxCharacters { break }
         }
-        return ExtractedContent(text: parts.joined(separator: "\n"), category: "document", note: total >= Self.maxCharacters || members.count > 512 ? "office-limit" : "")
+        return ExtractedContent(text: parts.joined(separator: "\n"), category: "document", note: limited ? "office-limit" : "")
     }
     static func command(_ executable: String, _ arguments: [String], maxOutput: Int, cancelled: () -> Bool) throws -> Data {
         if cancelled() { throw ExtractionFailure.cancelled }

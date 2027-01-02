@@ -35,8 +35,11 @@ final class SemanticDatabase {
     }
     func progress(_ file: SemanticFile) throws -> SemanticProgress? {
         let db = try SemanticSQL(url: url)
-        return try db.query("SELECT cursor,done,note FROM files WHERE source=? AND path=? AND stamp=? AND model=?", [file.source,file.path,file.stamp,Self.version]) { s in
-            SemanticProgress(cursor: Int(sqlite3_column_int(s,0)), done: sqlite3_column_int(s,1) != 0, note: db.string(s,2))
+        return try db.query("SELECT cursor,done,note,mtime,size FROM files WHERE source=? AND path=? AND stamp=? AND model=?", [file.source,file.path,file.stamp,Self.version]) { s in
+            let mtime = UInt32(max(0, sqlite3_column_int64(s, 3)))
+            let size = UInt64(max(0, sqlite3_column_int64(s, 4)))
+            let synced = mtime == file.mtime && size == file.size
+            return SemanticProgress(cursor: Int(sqlite3_column_int(s,0)), done: sqlite3_column_int(s,1) != 0 && synced, note: db.string(s,2))
         }.first
     }
     /// Resume a matching fingerprint, otherwise atomically discard stale segments.
@@ -45,6 +48,7 @@ final class SemanticDatabase {
         try writer.transaction {
             try writer.exec("DELETE FROM files WHERE source=? AND path=? AND (stamp<>? OR model<>?)", [f.source,f.path,f.stamp,Self.version])
             try writer.exec("INSERT OR IGNORE INTO files(source,path,stamp,mtime,size,model) VALUES(?,?,?,?,?,?)", [f.source,f.path,f.stamp,String(f.mtime),String(f.size),Self.version])
+            try writer.exec("UPDATE files SET mtime=?,size=? WHERE source=? AND path=? AND stamp=? AND model=?", [String(f.mtime),String(f.size),f.source,f.path,f.stamp,Self.version])
         }
     }
     func append(_ pieces: [SemanticPiece], to f: SemanticFile, cursor: Int, done: Bool, note: String = "") throws {
@@ -66,7 +70,7 @@ final class SemanticDatabase {
         lock.lock(); defer { lock.unlock() }
         let files = try writer.query("SELECT id,path,source FROM files") { (sqlite3_column_int64($0,0),writer.string($0,1),writer.string($0,2)) }
         try writer.transaction {
-            for (id,path,source) in files where !folders.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) || (sources != nil && !sources!.contains(source)) {
+            for (id,path,source) in files where !folders.contains(where: { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }) || (sources != nil && !sources!.contains(source)) {
                 try writer.exec("DELETE FROM files WHERE id=?", [String(id)])
             }
         }

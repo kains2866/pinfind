@@ -143,16 +143,16 @@ final class WorkBuddyTopicImporter {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         let inode = (attributes[.systemFileNumber] as? NSNumber)?.stringValue ?? "0"
         let stamp = String((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
-        var offset = 0
+        var offset = 0, matchedCursor = false
         if let cursor = try index.cursor(url.path) {
             let fields = cursor.identity.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
             if fields.count == 7, fields[0] == "workbuddy3", fields[1] == inode,
                let head = Int(fields[2]), let tail = Int(fields[4]), let end = Int(exactly: cursor.offset),
                head >= 0, tail >= 0, end >= tail, data.count >= end, data.count >= head,
                Self.hash(data.prefix(head)) == fields[3], Self.hash(data[(end - tail)..<end]) == fields[5],
-               data.count > end || fields[6] == stamp { offset = end }
+               data.count > end || fields[6] == stamp { offset = end; matchedCursor = true }
         }
-        guard offset != data.count || offset == 0 else { return }
+        guard !(matchedCursor && offset == data.count) else { return }
         let previous = try index.cursor(url.path)
         func records(from start: Int) throws -> (objects: [[String: Any]], end: Int) {
             var objects: [[String: Any]] = [], position = start
@@ -165,8 +165,7 @@ final class WorkBuddyTopicImporter {
                     }
                     let savedSession = object["sessionId"] as? String
                     if savedSession == nil || savedSession == topic.id || savedSession == sessionID {
-                        var node = object.filter { ["type", "id", "parentId", "logicalParentId", "role", "sessionId", "status", "providerData", "isMeta"].contains($0.key) }
-                        if object["type"] as? String == "message" { node["content"] = AITopicTranscript.text(object["content"]) }
+                        let node = object.filter { ["type", "id", "parentId", "logicalParentId", "role", "sessionId", "status", "providerData", "isMeta", "content", "contentText"].contains($0.key) }
                         objects.append(node)
                     }
                 }

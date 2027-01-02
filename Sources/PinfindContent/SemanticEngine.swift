@@ -77,19 +77,26 @@ final class SemanticEngine {
                 try db.purge(folders: folders)
                 var work = [(ContentCandidate,SemanticFile)]()
                 for source in sources where source.isOnline {
+                    let (version, root) = source.store.read { (source.store.version, source.store.rootPath) }
                     let candidates = ContentEngine.candidates(source,folders: folders,options: ExtractionOptions(images:true,labels:false,documents:options.documents),cancelled:cancelled)
                     if cancelled() { throw SemanticError.cancelled }
-                    try db.removeMissing(source: source.id, paths: Set(candidates.map(\.path)))
+                    if source.store.read({ source.store.version == version && source.store.rootPath == root }) {
+                        try db.removeMissing(source: source.id, paths: Set(candidates.map(\.path)))
+                    }
                     for item in candidates {
                         if cancelled() { throw SemanticError.cancelled }
                         let url = URL(fileURLWithPath:item.path)
-                        guard let stamp = try? ContentExtractor.stamp(url) else { continue }
-                        let f = SemanticFile(source:item.source,path:item.path,stamp:stamp,mtime:item.mtime,size:item.size)
+                        guard let stat = LocalFileAccess.metadata(url.path),
+                              let stamp = try? ContentExtractor.stamp(url) else { continue }
+                        let diskMtime = UInt32(max(0, stat.st_mtimespec.tv_sec))
+                        let diskSize = UInt64(max(0, stat.st_size))
+                        let f = SemanticFile(source:item.source,path:item.path,stamp:stamp,mtime:diskMtime,size:diskSize)
                         if try db.progress(f)?.done != true { work.append((item,f)) }
                     }
                 }
                 // Give every file an initial searchable batch before resuming long documents.
                 var lastPublish = Date.distantPast
+                var extractedCache: [String: (stamp: String, chunks: [String], note: String)] = [:]
                 while !work.isEmpty {
                     var unfinished = [(ContentCandidate,SemanticFile)]()
                     for (item,f) in work {
@@ -97,8 +104,10 @@ final class SemanticEngine {
                         DispatchQueue.main.async { self?.settings.semanticStatus = URL(fileURLWithPath:item.path).lastPathComponent }
                         do {
                             try db.prepare(f)
-                            let done = try autoreleasepool { try Self.indexBatch(file:f,database:db,worker:worker,cancelled:cancelled) }
-                            changed = true; if !done { unfinished.append((item,f)) }
+                            let done = try autoreleasepool { try Self.indexBatch(file:f,database:db,worker:worker,extractedCache:&extractedCache,cancelled:cancelled) }
+                            changed = true
+                            if done { extractedCache.removeValue(forKey: f.path) }
+                            else { unfinished.append((item,f)) }
                             if Date().timeIntervalSince(lastPublish) >= 3, let stats = try? db.stats() {
                                 lastPublish = Date()
                                 DispatchQueue.main.async { [weak self] in
@@ -111,6 +120,7 @@ final class SemanticEngine {
                         catch SemanticError.invalidResponse { throw SemanticError.invalidResponse }
                         catch SemanticError.unavailable(let reason) { throw SemanticError.unavailable(reason) }
                         catch {
+                            extractedCache.removeValue(forKey: f.path)
                             if cancelled() { throw SemanticError.cancelled }
                             let cursor = (try? db.progress(f)?.cursor) ?? 0
                             try db.append([],to:f,cursor:cursor,done:true,note:String(error.localizedDescription.prefix(300)))
@@ -124,6 +134,10 @@ final class SemanticEngine {
     }
     /// A page is a checkpoint. Already completed pages survive cancellation and process crashes.
     static func indexBatch(file: SemanticFile, database: SemanticDatabase, worker: SemanticWorkerClient, cancelled: @escaping () -> Bool) throws -> Bool {
+        var cache: [String: (stamp: String, chunks: [String], note: String)] = [:]
+        return try indexBatch(file: file, database: database, worker: worker, extractedCache: &cache, cancelled: cancelled)
+    }
+    static func indexBatch(file: SemanticFile, database: SemanticDatabase, worker: SemanticWorkerClient, extractedCache: inout [String: (stamp: String, chunks: [String], note: String)], cancelled: @escaping () -> Bool) throws -> Bool {
         let url = URL(fileURLWithPath:file.path), ext = url.pathExtension.lowercased()
         let cursor = try database.progress(file)?.cursor ?? 0
         func check() throws {
@@ -163,11 +177,18 @@ final class SemanticEngine {
             }
             return end == total
         }
-        let extracted = try ContentExtractor().extract(url,options:ExtractionOptions(images:false,labels:false,documents:true),cancelled:cancelled)
-        let chunks = Self.chunks(extracted.text), end = min(cursor + 24,chunks.count)
+        let chunks: [String], note: String
+        if let cached = extractedCache[file.path], cached.stamp == file.stamp {
+            chunks = cached.chunks; note = cached.note
+        } else {
+            let extracted = try ContentExtractor().extract(url,options:ExtractionOptions(images:false,labels:false,documents:true),cancelled:cancelled)
+            chunks = Self.chunks(extracted.text); note = extracted.note
+            if cursor + 24 < chunks.count { extractedCache[file.path] = (file.stamp, chunks, note) }
+        }
+        let end = min(cursor + 24,chunks.count)
         for i in cursor..<end {
             let vector = try worker.embed([Prompts.document(title:url.lastPathComponent,text:chunks[i])],cancelled:cancelled)[0]
-            try check(); try database.append([SemanticPiece(ordinal:i,page:0,text:chunks[i],image:false,vector:vector)],to:file,cursor:i+1,done:i+1 == chunks.count,note:extracted.note)
+            try check(); try database.append([SemanticPiece(ordinal:i,page:0,text:chunks[i],image:false,vector:vector)],to:file,cursor:i+1,done:i+1 == chunks.count,note:note)
         }
         if chunks.isEmpty { try database.append([],to:file,cursor:0,done:true,note:"No text") }
         return end == chunks.count

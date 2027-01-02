@@ -13,44 +13,57 @@ public enum SemanticError: Error, LocalizedError {
     }
 }
 
-/// Serial use only. All pipe reads are bounded and cancellable; no AppKit work belongs here.
+/// Serial use only. All pipe reads and writes are bounded and cancellable; no AppKit work belongs here.
 public final class SemanticWorkerClient {
+    private static let ignoreSIGPIPE: Void = { _ = signal(SIGPIPE, SIG_IGN) }()
     private var process: Process?
     private var workspace: URL?
     private var input: FileHandle?, output: FileHandle?
     private var buffered = Data(), sequence = 0
     private let executable: URL, models: URL, textOnly: Bool
     public init(executable: URL, models: URL, textOnly: Bool) {
+        _ = Self.ignoreSIGPIPE
         self.executable = executable; self.models = models; self.textOnly = textOnly
     }
     deinit { close() }
     public func close() {
-        if let p = process, p.isRunning { kill(p.processIdentifier, SIGKILL) }
         try? input?.close(); try? output?.close()
-        input = nil; output = nil; process = nil; buffered.removeAll(keepingCapacity: false)
-        if let workspace { try? FileManager.default.removeItem(at:workspace) }; workspace = nil
+        input = nil; output = nil; buffered.removeAll(keepingCapacity: false)
+        if let p = process {
+            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+            p.waitUntilExit()
+            process = nil
+        }
+        if let workspace { try? FileManager.default.removeItem(at: workspace) }; workspace = nil
     }
     public func embed(_ inputs: [String], image: Bool = false, cancelled: () -> Bool = { false }) throws -> [[Float]] {
+        let response: [String: Any]
         do {
             if cancelled() { throw SemanticError.cancelled }
             if process?.isRunning != true { try start(cancelled: cancelled) }
             sequence += 1
             let data = try JSONSerialization.data(withJSONObject: ["id": sequence, "op": image ? "image" : "text", "inputs": inputs])
-            guard data.count < 1_000_000, let input else { throw SemanticError.invalidResponse }
-            try input.write(contentsOf: data + Data([10]))
-            let response = try read(deadline: Date().addingTimeInterval(90), cancelled: cancelled)
-            guard response["id"] as? Int == sequence, response["ok"] as? Bool == true,
-                  response["dim"] as? Int == 768, response["count"] as? Int == inputs.count,
-                  let base64 = response["vectors"] as? String, let bytes = Data(base64Encoded: base64),
-                  bytes.count == inputs.count * 768 * 4 else { throw SemanticError.invalidResponse }
-            if let errors = response["errors"] as? [Any], let error = errors.compactMap({ $0 as? String }).first {
-                throw SemanticError.input(error)
-            }
-            var floats = [Float](repeating: 0, count: inputs.count * 768)
-            _ = floats.withUnsafeMutableBytes { bytes.copyBytes(to: $0) }
-            guard floats.allSatisfy(\.isFinite) else { throw SemanticError.invalidResponse }
-            return stride(from: 0, to: floats.count, by: 768).map { Array(floats[$0..<$0 + 768]) }
+            guard data.count < 1_000_000 else { throw SemanticError.invalidResponse }
+            let deadline = Date().addingTimeInterval(90)
+            try writeAll(data + Data([10]), deadline: deadline, cancelled: cancelled)
+            response = try read(deadline: deadline, cancelled: cancelled)
         } catch { close(); throw error }
+        guard response["id"] as? Int == sequence else { close(); throw SemanticError.invalidResponse }
+        if response["ok"] as? Bool == false {
+            let message = (response["error"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Local model rejected input"
+            throw SemanticError.input(message)
+        }
+        guard response["ok"] as? Bool == true,
+              response["dim"] as? Int == 768, response["count"] as? Int == inputs.count,
+              let base64 = response["vectors"] as? String, let bytes = Data(base64Encoded: base64),
+              bytes.count == inputs.count * 768 * 4 else { close(); throw SemanticError.invalidResponse }
+        if let errors = response["errors"] as? [Any], let error = errors.compactMap({ $0 as? String }).first {
+            throw SemanticError.input(error)
+        }
+        var floats = [Float](repeating: 0, count: inputs.count * 768)
+        _ = floats.withUnsafeMutableBytes { bytes.copyBytes(to: $0) }
+        guard floats.allSatisfy(\.isFinite) else { close(); throw SemanticError.invalidResponse }
+        return stride(from: 0, to: floats.count, by: 768).map { Array(floats[$0..<$0 + 768]) }
     }
     private func start(cancelled: () -> Bool) throws {
         close()
@@ -67,10 +80,38 @@ public final class SemanticWorkerClient {
         try p.run(); process = p; input = stdinPipe.fileHandleForWriting; output = stdoutPipe.fileHandleForReading
         // Close parent copies of the child ends so EOF is observable after a crash.
         try? stdinPipe.fileHandleForReading.close(); try? stdoutPipe.fileHandleForWriting.close()
+        if let fd = input?.fileDescriptor {
+            _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+            let flags = fcntl(fd, F_GETFL, 0)
+            if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
+        }
         let ready = try read(deadline: Date().addingTimeInterval(120), cancelled: cancelled)
         guard ready["ready"] as? Bool == true, ready["dim"] as? Int == 768,
               ready["revision"] as? String == ModelFiles.revision else {
             throw SemanticError.unavailable(ready["error"] as? String ?? "Model could not start")
+        }
+    }
+    private func writeAll(_ data: Data, deadline: Date, cancelled: () -> Bool) throws {
+        guard let input else { throw SemanticError.invalidResponse }
+        let fdNum = input.fileDescriptor
+        try data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            var written = 0
+            while written < data.count {
+                if cancelled() { throw SemanticError.cancelled }
+                if Date() >= deadline { throw SemanticError.timeout }
+                var fd = pollfd(fd: fdNum, events: Int16(POLLOUT), revents: 0)
+                let status = poll(&fd, 1, 50)
+                if status < 0 { if errno == EINTR { continue }; throw SemanticError.unavailable("Local model stopped unexpectedly") }
+                if status == 0 { continue }
+                if fd.revents & Int16(POLLERR | POLLHUP | POLLNVAL) != 0 {
+                    throw SemanticError.unavailable("Local model stopped unexpectedly")
+                }
+                let count = Darwin.write(fdNum, base.advanced(by: written), data.count - written)
+                if count > 0 { written += count; continue }
+                if count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) { continue }
+                throw SemanticError.unavailable("Local model stopped unexpectedly")
+            }
         }
     }
     private func read(deadline: Date, cancelled: () -> Bool) throws -> [String: Any] {

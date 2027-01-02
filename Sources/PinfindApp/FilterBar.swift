@@ -118,9 +118,13 @@ final class FilterBar: FlippedView, NSMenuDelegate {
             x += width + gap
         }
         moreButton.frame = NSRect(x: x, y: bounds.midY - 16, width: moreWidth, height: 32)
+        let wasHidden = capsule.isHidden
         capsule.isHidden = !candidates.indices.contains(selected)
         if !capsule.isHidden {
-            Theme.Motion.frame(capsule, to: candidates[selected].frame, using: animateSelection && !Theme.Motion.reduced ? Theme.Motion.chip : nil)
+            let target = candidates[selected].frame
+            if animateSelection || wasHidden || capsule.frame != target {
+                Theme.Motion.frame(capsule, to: target, using: animateSelection && !wasHidden && !Theme.Motion.reduced ? Theme.Motion.chip : nil)
+            }
         }
         animateSelection = false
     }

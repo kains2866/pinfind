@@ -221,16 +221,21 @@ final class GuideOverlay: FlippedView {
             if x >= screen.visibleFrame.minX + 12 {
                 if detached == nil {
                     let panel = GuidePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
                     panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true; panel.isReleasedWhenClosed = false
                     panel.delegate = parent.delegate; panel.appearanceSource = parent
                     panel.onDismiss = { [weak model] in model?.dismiss() }
                     hosting.removeFromSuperview(); hosting.rootView = GuideCard(model: model)
-                    panel.contentView = hosting; parent.addChildWindow(panel, ordered: .above); detached = panel
+                    panel.contentView = hosting; detached = panel
                 }
-                let y = parent.frame.minY
-                let target = NSRect(x: x, y: y, width: width, height: height)
-                if detached?.frame != target { detached?.setFrame(target, display: true) }
-                if detached?.isVisible == false { detached?.orderFront(nil) }; return
+                if let panel = detached {
+                    if panel.parent !== parent { parent.addChildWindow(panel, ordered: .above) }
+                    let y = parent.frame.minY
+                    let target = NSRect(x: x, y: y, width: width, height: height)
+                    if panel.frame != target { panel.setFrame(target, display: true) }
+                    if !panel.isVisible { panel.orderFrontRegardless() }
+                }
+                return
             }
         }
         if detached != nil { hosting.removeFromSuperview(); detachPanel(); hosting.rootView = GuideCard(model: model, compact: true); addSubview(hosting) }

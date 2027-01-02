@@ -207,7 +207,10 @@ public final class AITopicIndexer {
         try checkCancellation()
         lastCodexDiscoveryMetrics = AITopicCodexDiscoveryMetrics()
         stagedProviders.formUnion(providers)
-        completeProviders.formUnion(providers)
+        // Preserve partial-failure protection recorded by an in-progress multi-slice history scan.
+        for provider in providers where !activeHistoryProviders.contains(provider) {
+            completeProviders.insert(provider)
+        }
         if providers.contains(.codex) { hasCodexMetadata = false }
         metadataFailures = metadataFailures.filter { !providers.contains($0.key) }
         // Keep legacy topics already committed by a history plan that is being resumed. Current

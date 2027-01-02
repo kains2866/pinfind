@@ -403,13 +403,15 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         }
     }
     private var liveScrolling = false, wheelScrolling = false, momentumScrolling = false, dragging = false
-    private var scrollEnd: DispatchWorkItem?
+    private var scrollEnd: DispatchWorkItem?, momentumEnd: DispatchWorkItem?
     // Keep background work idle throughout a long gesture, without publishing on
     // every wheel frame. Monotonic time also survives wall-clock adjustments.
     var interactionClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     private var lastInteractionReport: TimeInterval?
     // Legacy wheels have no end phase; also bridge the gesture-to-momentum gap.
     private static let scrollQuietPeriod = 0.12
+    // Guard against lost momentum .ended/.cancelled when the pointer leaves the view.
+    private static let momentumQuietPeriod = 0.50
     var menuTracking = false {
         didSet {
             if menuTracking { hideHover(immediately: true) }
@@ -421,6 +423,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
     private var selectionIdentity: (sourceID: String, store: IndexStore, id: UInt32, path: String)?
     private var awaitingFirstMatch = false
     private var scrolling: Bool { liveScrolling || wheelScrolling || momentumScrolling }
+    var isScrolling: Bool { scrolling }
     let icons = IconProvider()
     var result: SearchPresentation? { didSet { actionsSuspended = false } }
     private(set) var actionsSuspended = false
@@ -541,7 +544,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
             if gridMode { grid.layoutSubtreeIfNeeded() }
             if selectedRow >= 0 { select(selectedRow) }
         }
-        updateSelection(animated: false); recomputeHover()
+        updateSelection(animated: false, preserveInFlight: true); recomputeHover()
     }
     func show(_ result: SearchResult, selection: Int = 0, resetScroll: Bool = true) { show(SearchPresentation(result), selection: selection, resetScroll: resetScroll) }
     func refresh(_ result: SearchResult) { refresh(SearchPresentation(result)) }
@@ -684,8 +687,21 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         reportInteraction(force: !scrolling)
         if !scrolling { grid.setScrolling(true); icons.setPaused(true) }
         wheelScrolling = true; hideHover(immediately: true)
-        if !event.momentumPhase.intersection([.began, .changed, .stationary]).isEmpty { momentumScrolling = true }
-        if !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty { momentumScrolling = false }
+        if !event.momentumPhase.intersection([.began, .changed, .stationary]).isEmpty {
+            momentumScrolling = true
+            momentumEnd?.cancel()
+            let stopMomentum = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.momentumEnd = nil
+                self.momentumScrolling = false; self.liveScrolling = false; self.finishInteraction()
+            }
+            momentumEnd = stopMomentum
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.momentumQuietPeriod, execute: stopMomentum)
+        }
+        if !event.momentumPhase.intersection([.ended, .cancelled]).isEmpty {
+            momentumEnd?.cancel(); momentumEnd = nil
+            momentumScrolling = false
+        }
         scrollEnd?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -693,6 +709,12 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
             self.wheelScrolling = false; self.finishInteraction()
         }
         scrollEnd = work; DispatchQueue.main.asyncAfter(deadline: .now() + Self.scrollQuietPeriod, execute: work)
+    }
+    func endInteraction() {
+        scrollEnd?.cancel(); scrollEnd = nil
+        momentumEnd?.cancel(); momentumEnd = nil
+        liveScrolling = false; wheelScrolling = false; momentumScrolling = false
+        finishInteraction()
     }
     private func finishInteraction() {
         guard !scrolling, !dragging, !menuTracking else { return }
@@ -718,7 +740,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if pendingLocalization { localize() }
         recomputeHover()
     }
-    deinit { scrollEnd?.cancel(); NotificationCenter.default.removeObserver(self) }
+    deinit { scrollEnd?.cancel(); momentumEnd?.cancel(); NotificationCenter.default.removeObserver(self) }
     func item(at row: Int) -> ResultItem? {
         guard let result, let hit = result.row(row) else { return nil }
         let source: SearchSource
@@ -803,7 +825,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let step = gridMode ? grid.pageSize : max(1, Int(scroll.contentSize.height / Theme.rowHeight))
         select(max(0, selectedRow) + delta * step, repeatKey: repeatKey)
     }
-    private func updateSelection(animated: Bool) {
+    private func updateSelection(animated: Bool, preserveInFlight: Bool = false) {
         if gridMode { grid.select(selectedRow, reveal: false); return }
         guard selectedRow >= 0, selectedRow < table.numberOfRows else { selectionPlate.isHidden = true; return }
         var rowRect = table.rect(ofRow: selectedRow)
@@ -813,6 +835,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let rect = rowRect.insetBy(dx: 10, dy: 1)
         let first = selectionPlate.isHidden
         selectionPlate.isHidden = false
+        if preserveInFlight, !animated, !first, selectionPlate.frame == rect { return }
         let animation: CABasicAnimation? = animated && !first && !Theme.Motion.reduced
             ? (repeating ? Theme.Motion.basic(Theme.Motion.selectionRepeat, .linear) : Theme.Motion.selection) : nil
         Theme.Motion.frame(selectionPlate, to: rect, using: animation)
@@ -830,19 +853,21 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         guard !gridMode, !Theme.Motion.reduced, let layer = selectionPlate.layer else { action(); return }
         pressGeneration += 1; let token = pressGeneration
         pendingPress = true
-        let frame = layer.frame; layer.anchorPoint = CGPoint(x: 0.5, y: 0.5); layer.frame = frame
-        Theme.Motion.animate(layer, "transform.scale", to: Theme.Motion.pressScale, using: Theme.Motion.basic(Theme.Motion.press))
+        let pressed = Theme.Motion.centeredTransform(for: layer, scale: Theme.Motion.pressScale)
+        Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: pressed), using: Theme.Motion.basic(Theme.Motion.press))
         DispatchQueue.main.asyncAfter(deadline: .now() + Theme.Motion.press) { [weak self] in
             guard let self, self.pressGeneration == token, self.pendingPress else { return }
             self.pendingPress = false
-            Theme.Motion.animate(layer, "transform.scale", to: 1, using: Theme.Motion.basic(Theme.Motion.press))
+            Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), using: Theme.Motion.basic(Theme.Motion.press))
             action()
         }
     }
     func cancelPress() {
         guard pendingPress else { return }
         pendingPress = false; pressGeneration += 1
-        if let layer = selectionPlate.layer { Theme.Motion.animate(layer, "transform.scale", to: 1, using: Theme.Motion.basic(Theme.Motion.press)) }
+        if let layer = selectionPlate.layer {
+            Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), using: Theme.Motion.basic(Theme.Motion.press))
+        }
     }
     func numberOfRows(in tableView: NSTableView) -> Int { result?.count ?? 0 }
     func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
@@ -872,6 +897,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
                   let current = self.item(at: row), current.path == displayed.path,
                   current.source.store === displayed.source.store else { return }
             self.onPointerSelection?(); self.select(row)
+            cell.actionsButton.releasePress()
             self.onContextMenu?(row)?.popUp(positioning: nil, at: NSPoint(x: 0, y: 30), in: cell.actionsButton)
         }
         if let item = item(at: row), let result {

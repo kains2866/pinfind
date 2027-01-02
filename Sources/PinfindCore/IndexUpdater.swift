@@ -12,7 +12,7 @@ public struct ApplySummary {
     public init() {}
 }
 private struct DiskChange {
-    var bytes: [UInt8], flags: UInt32, attrs: EntryAttrs?, nameStart: Int
+    var bytes: [UInt8], flags: UInt32, attrs: EntryAttrs?, nameStart: Int, previousBytes: [UInt8]? = nil
 }
 private struct ScanRequest { var change: Int, end: Int, reconcile: Bool }
 private final class Subtree {
@@ -171,6 +171,7 @@ public final class IndexUpdater {
                 attributes = attrs(Array(raw.utf8))
                 if attributes != nil { diskPath = raw }
             }
+            let originalBytes = bytes
             let nameStart = (bytes.lastIndex(of: 47) ?? -1) + 1
             if attributes != nil && path != config.rootPath {
                 let n = diskPath.withCString { pinfind_actual_name($0, &actualName, actualName.count) }
@@ -181,11 +182,12 @@ public final class IndexUpdater {
                     else { bytes.append(contentsOf: raw) }
                 }
             }
+            let previousBytes = bytes != originalBytes ? originalBytes : nil
             if attributes?.type == 1 && !bytes.withUnsafeBufferPointer({ allowed($0) }) {
                 bytes.withUnsafeBufferPointer { if let reason = config.exclusionReason(path: $0) { coverage.record(reason, path: $0) } }
-                return DiskChange(bytes: bytes, flags: paths[path]!, attrs: nil, nameStart: nameStart)
+                return DiskChange(bytes: bytes, flags: paths[path]!, attrs: nil, nameStart: nameStart, previousBytes: previousBytes)
             }
-            return DiskChange(bytes: bytes, flags: paths[path]!, attrs: attributes, nameStart: nameStart)
+            return DiskChange(bytes: bytes, flags: paths[path]!, attrs: attributes, nameStart: nameStart, previousBytes: previousBytes)
         }
         guard !isCancelled else { return ApplySummary() }
         var summary = ApplySummary(), requests: [ScanRequest] = [], mutationMs = 0.0
@@ -237,6 +239,11 @@ public final class IndexUpdater {
                     }
                     let name = UnsafeBufferPointer(start: path.baseAddress!.advanced(by: change.nameStart), count: path.count-change.nameStart)
                     if let i = store.lookup(parent: p, name: name) {
+                        if let old = change.previousBytes,
+                           let oldIndex = old.withUnsafeBufferPointer({ store.resolve(bytes: $0) }),
+                           oldIndex != 0, oldIndex != i {
+                            sweep = store.remove(oldIndex) || sweep; changed = true
+                        }
                         let n = update(i, name: name, attrs: attrs); changed = true
                         if n != i { summary.inserted += 1; sweep = true; if attrs.type == 1 { requests.append(ScanRequest(change: ordinal, end: path.count, reconcile: false)) } }
                         else {
@@ -248,6 +255,12 @@ public final class IndexUpdater {
                                 requests.append(ScanRequest(change: ordinal, end: path.count, reconcile: true))
                             }
                         }
+                    } else if let old = change.previousBytes,
+                              let oldIndex = old.withUnsafeBufferPointer({ store.resolve(bytes: $0) }), oldIndex != 0 {
+                        // Non-ASCII case-only renames hash to a different bucket; replace the old entry cleanly.
+                        sweep = store.remove(oldIndex) || sweep
+                        _ = store.insert(parent: p, name: name, attrs: attrs); summary.inserted += 1; changed = true
+                        if attrs.type == 1 { requests.append(ScanRequest(change: ordinal, end: path.count, reconcile: false)) }
                     } else {
                         _ = store.insert(parent: p, name: name, attrs: attrs); summary.inserted += 1; changed = true
                         if attrs.type == 1 { requests.append(ScanRequest(change: ordinal, end: path.count, reconcile: false)) }

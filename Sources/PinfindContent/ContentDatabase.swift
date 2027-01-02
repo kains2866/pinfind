@@ -95,6 +95,28 @@ final class ContentDatabase {
         }
         return result
     }
+    func metadata(source: String, cancelled: () -> Bool = { false }) throws -> [String: (fingerprint: String, mtime: UInt32, size: UInt64)] {
+        lock.lock(); defer { lock.unlock() }
+        let s = try statement("SELECT path,fingerprint,mtime,size FROM documents WHERE source=?", [source]); defer { sqlite3_finalize(s) }
+        var result: [String: (fingerprint: String, mtime: UInt32, size: UInt64)] = [:]
+        while !cancelled() {
+            let status = sqlite3_step(s)
+            if status == SQLITE_DONE { break }
+            guard status == SQLITE_ROW else { throw failure() }
+            result[string(s, 0)] = (
+                string(s, 1),
+                UInt32(max(0, sqlite3_column_int64(s, 2))),
+                UInt64(max(0, sqlite3_column_int64(s, 3)))
+            )
+        }
+        return result
+    }
+    func syncMetadata(source: String, path: String, mtime: UInt32, size: UInt64) throws {
+        lock.lock(); defer { lock.unlock() }
+        let s = try statement("UPDATE documents SET mtime=?,size=? WHERE source=? AND path=?", [String(mtime), String(size), source, path])
+        defer { sqlite3_finalize(s) }
+        guard sqlite3_step(s) == SQLITE_DONE else { throw failure() }
+    }
     func put(_ record: ContentRecord) throws {
         // Only one posting per distinct Han scalar per document. Confirm adjacency against the folded body.
         let folded = Self.folded(record.text)

@@ -21,6 +21,7 @@ private final class AssetTile: FlippedView {
         actions.toolTip = L10n.text("workspace.actions"); actions.setAccessibilityLabel(L10n.text("hint.actions"))
         actions.onPress = { [weak self] in
             guard let self else { return }
+            self.actions.releasePress()
             self.menuProvider?()?.popUp(positioning: nil, at: NSPoint(x: 0, y: 30), in: self.actions)
         }
         [image, name, detail, location, star, actions].forEach(addSubview)
