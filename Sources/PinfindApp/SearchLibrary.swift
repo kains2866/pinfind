@@ -36,10 +36,24 @@ struct SavedSearch: Codable, Equatable {
     }
 }
 
+struct RecentFile: Codable, Equatable {
+    var sourceID: String
+    var path: String
+    var openedAt: Date
+    var name: String { URL(fileURLWithPath: path).lastPathComponent }
+    var parentPath: String { URL(fileURLWithPath: path).deletingLastPathComponent().path }
+    init(sourceID: String, path: String, openedAt: Date = Date()) {
+        self.sourceID = sourceID
+        self.path = URL(fileURLWithPath: path).standardizedFileURL.path
+        self.openedAt = openedAt
+    }
+}
+
 final class SearchLibrary {
     private let defaults: UserDefaults
     private(set) var favorites: [SavedSearch]
     private(set) var history: [SavedSearch]
+    private(set) var recentFiles: [RecentFile]
     init(defaults: UserDefaults) {
         self.defaults = defaults
         func load(_ key: String) -> [SavedSearch] {
@@ -47,6 +61,16 @@ final class SearchLibrary {
             return rows.filter { $0.kind == nil || (1...8).contains(Int($0.kind!)) }
         }
         favorites = Array(load("search.favorites").prefix(50)); history = Array(load("search.history").prefix(20))
+        if let data = defaults.data(forKey: "search.recentFiles"),
+           let rows = try? JSONDecoder().decode([RecentFile].self, from: data) {
+            var seen = Set<String>()
+            recentFiles = Array(rows.filter { !$0.sourceID.isEmpty && $0.path.hasPrefix("/") }
+                .map { RecentFile(sourceID: $0.sourceID, path: $0.path, openedAt: $0.openedAt) }
+                .filter { seen.insert($0.sourceID + "|" + $0.path).inserted }
+                .prefix(12))
+        } else {
+            recentFiles = []
+        }
     }
     func toggleFavorite(_ value: SavedSearch) {
         if let i = favorites.firstIndex(of: value) { favorites.remove(at: i) }
@@ -58,10 +82,20 @@ final class SearchLibrary {
         history.removeAll { $0 == value }; history.insert(value, at: 0)
         history = Array(history.prefix(20)); persist()
     }
+    func recordOpened(sourceID: String, path: String, at date: Date = Date()) {
+        guard !sourceID.isEmpty, path.hasPrefix("/") else { return }
+        let entry = RecentFile(sourceID: sourceID, path: path, openedAt: date)
+        recentFiles.removeAll { $0.sourceID == entry.sourceID && $0.path == entry.path }
+        recentFiles.insert(entry, at: 0)
+        recentFiles = Array(recentFiles.prefix(12))
+        persist()
+    }
     func clearHistory() { history = []; persist() }
+    func clearRecentFiles() { recentFiles = []; persist() }
     private func persist() {
         if let data = try? JSONEncoder().encode(favorites) { defaults.set(data, forKey: "search.favorites") }
         if let data = try? JSONEncoder().encode(history) { defaults.set(data, forKey: "search.history") }
+        if let data = try? JSONEncoder().encode(recentFiles) { defaults.set(data, forKey: "search.recentFiles") }
     }
 }
 

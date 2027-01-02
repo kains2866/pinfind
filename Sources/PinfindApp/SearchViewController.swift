@@ -103,7 +103,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         return quickResults.items[index]
     }
     private let topLine = SeparatorView(), bottomLine = SeparatorView()
-    private let idle = StateView(.idle), empty = StateView(.empty), indexing = StateView(.indexing)
+    let idle = StateView(.idle)
+    private let empty = StateView(.empty), indexing = StateView(.indexing)
     let syntax = SyntaxReference(frame: .zero)
     private(set) var syntaxVisible = false
     private var diagnostics: [QueryDiagnostic] = []
@@ -111,7 +112,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var contentStatusSnapshot: SupplementarySearchStatus?
     private let snapshot: Bool
     private let preferences: UserDefaults
-    private let library: SearchLibrary
+    let library: SearchLibrary
     let fileFavorites: FileFavorites
     let projects: ProjectFolders
     private let assetQueue = DispatchQueue(label: "io.github.kains2866.pinfind.metadata", qos: .utility)
@@ -125,6 +126,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private var timer: Timer?
     private var stateView: NSView?
     private var languageObserver: NSObjectProtocol?
+    private var homeActivityObserver: NSObjectProtocol?
     private var menuTracking = false, dragging = false
     private var trackedMenus: Set<ObjectIdentifier> = []
     private var manualMenuTracking = false
@@ -137,8 +139,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private(set) var searchInFlight = false
     private var refreshRequested = false
     private var refreshWork: DispatchWorkItem?
+    private var selectAllTruncated = false
     private(set) var browsingResults = false
     var previewWithSpace: Bool { preferences.object(forKey: "previewWithSpace") as? Bool ?? true }
+    var showHomeActivity: Bool { preferences.object(forKey: "showHomeActivity") as? Bool ?? true }
     private func setBrowsing(_ browsing: Bool) {
         if browsing { restoreViewport = nil; lostQuickSelection = false }
         browsingResults = browsing
@@ -173,7 +177,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         return [SearchSource(id: "startup", displayName: "", isOnline: true, store: index.store)]
     }
     func sourcesChanged() {
-        fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
+        fileFavorites.reconcile { [weak self] changed in
+            if changed { self?.results.localize(); if self?.stateView === self?.idle { self?.refreshIdleHome() } }
+        }
+        if stateView === idle { refreshIdleHome() }
         let sources = searchSources
         supplementaryProvider?.sourcesDidChange(sources)
         guard !browsingApplications else { return }
@@ -294,6 +301,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         idle.onFolder = { [weak self] path in self?.enterFolder(path) }
         idle.onApplications = { [weak self] in self?.enterApplications() }
+        idle.onRestoreSearch = { [weak self] saved in self?.restoreSavedSearch(saved) }
+        idle.onClearHistory = { [weak self] in self?.clearSearchHistory() }
+        idle.onOpenFile = { [weak self] item, reveal in self?.openIdleFile(item, reveal: reveal) }
         contextBar.back.onPress = { [weak self] in self?.navigateBack() }
         contextBar.forward.onPress = { [weak self] in self?.navigateForward() }
         contextBar.up.onPress = { [weak self] in self?.navigateUp() }
@@ -379,6 +389,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             self.setBrowsing(false); self.startSearch()
         }
         searchField.onKey = { [weak self] event in self?.handleKey(event) ?? false }
+        searchField.onPin = { [weak self] in
+            guard let self else { return }
+            (self.view.window as? SearchPanel)?.togglePinned()
+            self.searchField.focus()
+        }
         filters.onKindChange = { [weak self] in
             guard let self else { return }
             if self.filters.aiSelected {
@@ -412,12 +427,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         results.onOpen = { [weak self] in self?.openSelected() }
         results.onSelection = { [weak self] in
             self?.quickLook.refresh()
-            if let self, let item = self.results.selectedItem {
+            guard let self else { return }
+            self.selectAllTruncated = false
+            if let item = self.results.selectedItem {
                 if self.selectionAnchor?.path != item.path { _ = self.previewGeneration.next() }
                 self.selectionAnchor = (item.source.id, item.source.store, item.id, item.path)
                 if self.guide?.hasResult == true { self.reportGuideResults() }
-            } else if let self, self.results.result != nil, self.results.selectedRow < 0 {
+            } else if self.results.result != nil, self.results.selectedRow < 0 {
                 self.selectionAnchor = nil
+            }
+            if let result = self.results.result, self.selectedQuickResult == nil, !self.filters.aiSelected {
+                self.updateFooter(result)
             }
         }
         results.onContextMenu = { [weak self] _ in self?.contextMenu() }
@@ -448,7 +468,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             else { self.onSettings?(.content) }
         }
         languageObserver = NotificationCenter.default.addObserver(forName: L10n.changed, object: nil, queue: .main) { [weak self] _ in self?.localize() }
+        homeActivityObserver = NotificationCenter.default.addObserver(forName: SettingsPreferences.homeActivityChanged, object: preferences, queue: .main) { [weak self] _ in
+            self?.refreshIdleHome()
+        }
         setState(.idle)
+        refreshIdleHome()
         if !snapshot {
             filters.options = SettingsPreferences.searchOptions()
         }
@@ -468,6 +492,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         timer?.invalidate()
         historyWork?.cancel()
         if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) }
+        if let homeActivityObserver { NotificationCenter.default.removeObserver(homeActivityObserver) }
         if let semanticPDFCloseObserver { NotificationCenter.default.removeObserver(semanticPDFCloseObserver) }
     }
     private func localize() {
@@ -551,7 +576,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         auxiliaryWindows.suspend()
         aiTopics?.visibilityChanged(true)
         if filters.aiSelected { startSearch(preserveSelection: true); return }
-        fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
+        fileFavorites.reconcile { [weak self] changed in
+            if changed { self?.results.localize(); if self?.stateView === self?.idle { self?.refreshIdleHome() } }
+        }
+        if stateView === idle { refreshIdleHome() }
         setBrowsing(false)
         startProgressTimer()
         if !snapshot { applicationCatalog.refreshIfNeeded() }
@@ -591,7 +619,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         releaseRetiredCatalogs(resultSources, hidden: true)
     }
     func indexChanged() {
-        fileFavorites.reconcile { [weak self] changed in if changed { self?.results.localize() } }
+        fileFavorites.reconcile { [weak self] changed in
+            if changed { self?.results.localize(); if self?.stateView === self?.idle { self?.refreshIdleHome() } }
+        }
+        if stateView === idle { refreshIdleHome() }
         let sources = searchSources, visible = view.window?.isVisible == true
         supplementaryProvider?.sourcesDidChange(sources)
         guard !browsingApplications else { return }
@@ -1010,6 +1041,55 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         return false
     }
+    func refreshIdleHome() {
+        guard showHomeActivity else {
+            idle.configureIdle(nil)
+            return
+        }
+        let searches = Array(library.history.prefix(5))
+        let onlineSources = Set(searchSources.filter(\.isOnline).map(\.id))
+        var files = [IdleFileItem]()
+        var seen = Set<String>()
+        for favorite in fileFavorites.files {
+            guard files.count < 5, seen.insert(favorite.path).inserted else { continue }
+            let online = snapshot || (onlineSources.contains(favorite.sourceID) && FileManager.default.fileExists(atPath: favorite.path))
+            let parent = URL(fileURLWithPath: favorite.path).deletingLastPathComponent().path
+            files.append(IdleFileItem(sourceID: favorite.sourceID, path: favorite.path, name: favorite.name, parentPath: parent, isFavorite: true, isOnline: online))
+        }
+        for recent in library.recentFiles {
+            guard files.count < 5, seen.insert(recent.path).inserted else { continue }
+            let online = snapshot || (onlineSources.contains(recent.sourceID) && FileManager.default.fileExists(atPath: recent.path))
+            guard online || snapshot else { continue }
+            files.append(IdleFileItem(sourceID: recent.sourceID, path: recent.path, name: recent.name, parentPath: recent.parentPath, isFavorite: false, isOnline: online))
+        }
+        idle.configureIdle(IdleHomeData(recentSearches: searches, files: files))
+    }
+    private func openIdleFile(_ item: IdleFileItem, reveal: Bool) {
+        let onlineSources = Set(searchSources.filter(\.isOnline).map(\.id))
+        let online = snapshot || onlineSources.contains(item.sourceID)
+        let url: URL?
+        if item.isFavorite, let favorite = fileFavorites.files.first(where: { $0.sourceID == item.sourceID && $0.path == item.path }), favorite.identity != nil {
+            url = online ? fileFavorites.validatedURL(for: favorite) : nil
+        } else {
+            url = online && FileManager.default.fileExists(atPath: item.path) ? URL(fileURLWithPath: item.path) : nil
+        }
+        guard let url else {
+            footer.warning = true
+            footer.text = L10n.text("file.unavailable")
+            NSSound.beep()
+            return
+        }
+        if reveal {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+        } else if openResource(url) {
+            library.recordOpened(sourceID: item.sourceID, path: item.path)
+            if stateView === idle { refreshIdleHome() }
+            if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+        } else {
+            NSSound.beep()
+        }
+    }
     private func showIdle() {
         semanticPending = false; semanticAttempted = false
         restoreViewport = nil
@@ -1018,6 +1098,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         _ = assetGeneration.next(); historyWork?.cancel(); pendingNewSearch = nil
         selectionAnchor = nil; diagnostics = []; setBrowsing(false)
         results.clear(); quickLook.close(); textPreview?.close()
+        refreshIdleHome()
         refreshDiagnostics(); setState(.idle); footer.warning = false; footer.text = L10n.text("idle.footer")
     }
     func present(_ result: SearchResult, selection: Int = 0, resetScroll: Bool = true) { present(SearchPresentation(result), selection: selection, resetScroll: resetScroll) }
@@ -1111,6 +1192,15 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if result.refinementPaused { footer.text += L10n.text("asset.partialFooter") }
             return
         }
+        if results.selectedRows.count > 1 {
+            footer.warning = false
+            let selectedCount = results.selectedRows.count
+            let totalText = Presentation.countText(result.total)
+            footer.text = selectAllTruncated
+                ? L10n.local("已选前 \(selectedCount) 项（共 \(totalText) 项）", "Selected first \(selectedCount) of \(totalText)")
+                : L10n.local("已选 \(selectedCount) 项 · 共 \(totalText) 项", "\(selectedCount) selected · \(totalText) results")
+            return
+        }
         defer {
             if semanticPending && diagnostics.isEmpty { footer.text += L10n.text("semantic.pendingFooter") }
             else if !browsingApplications, toolsBar.mode != .names, diagnostics.isEmpty, let status = supplementaryProvider?.contentStatus(in: effectiveFolder), !status.summary.isEmpty {
@@ -1175,6 +1265,14 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             footer.text = L10n.text("footer.results", Presentation.countText(0), Presentation.elapsedText(found.elapsedMs))
         }
     }
+    private var canSelectAllResults: Bool {
+        browsingResults && stateView == nil && !filters.aiSelected && selectedQuickResult == nil && (results.result?.count ?? 0) > 0
+    }
+    private func selectAllResults() {
+        let outcome = results.selectAll(limit: 500)
+        selectAllTruncated = outcome.truncated
+        if let result = results.result { updateFooter(result) }
+    }
     private var selectedURL: URL? {
         guard stateView == nil else { return nil }
         return results.selectedItem.map { URL(fileURLWithPath: $0.path) }
@@ -1183,6 +1281,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if (view.window as? SearchPanel)?.hiding == true { return true }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let command = flags.contains(.command), option = flags.contains(.option)
+        if flags.intersection([.command, .control, .option, .shift]) == [.command, .shift],
+           event.charactersIgnoringModifiers?.lowercased() == "p", !searchField.editor.hasMarkedText() {
+            (view.window as? SearchPanel)?.togglePinned(); return true
+        }
         if flags.intersection([.command, .control, .option, .shift]) == [.command, .shift],
            event.charactersIgnoringModifiers?.lowercased() == "b", !searchField.editor.hasMarkedText() {
             showCollection(); return true
@@ -1201,7 +1303,9 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         if flags.intersection([.command, .control, .option, .shift]) == .command,
            let editor = activeEditor {
             switch key {
-            case "a": editor.selectAll(nil); return true
+            case "a":
+                if canSelectAllResults { selectAllResults(); return true }
+                editor.selectAll(nil); return true
             case "c" where editor.selectedRange.length > 0: editor.copy(nil); return true
             case "x": editor.cut(nil); return true
             case "v": editor.paste(nil); return true
@@ -1235,13 +1339,24 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             if !event.isARepeat { previewSelected() }; return true
         }
         if results.gridMode && browsingResults && selectedQuickResult == nil && [123, 124].contains(event.keyCode) && !command {
-            results.select(results.selectedRow + (event.keyCode == 123 ? -1 : 1)); return true
+            let delta = event.keyCode == 123 ? -1 : 1
+            if flags.contains(.shift) { results.extendSelection(by: delta, linear: true, repeatKey: event.isARepeat) }
+            else { results.select(results.selectedRow + delta) }
+            return true
         }
         switch event.keyCode {
         case 115: results.select(0, repeatKey: event.isARepeat); return true
         case 119: results.select((results.result?.count ?? 1) - 1, repeatKey: event.isARepeat); return true
-        case 126: if command { results.select(0, repeatKey: event.isARepeat) } else { results.move(-1, repeatKey: event.isARepeat) }; return true
-        case 125: if command { results.select((results.result?.count ?? 1) - 1, repeatKey: event.isARepeat) } else { results.move(1, repeatKey: event.isARepeat) }; return true
+        case 126:
+            if command { results.select(0, repeatKey: event.isARepeat) }
+            else if flags.contains(.shift) { results.extendSelection(by: -1, repeatKey: event.isARepeat) }
+            else { results.move(-1, repeatKey: event.isARepeat) }
+            return true
+        case 125:
+            if command { results.select((results.result?.count ?? 1) - 1, repeatKey: event.isARepeat) }
+            else if flags.contains(.shift) { results.extendSelection(by: 1, repeatKey: event.isARepeat) }
+            else { results.move(1, repeatKey: event.isARepeat) }
+            return true
         case 116: results.page(-1, repeatKey: event.isARepeat); return true
         case 121: results.page(1, repeatKey: event.isARepeat); return true
         case 36, 76: if command { revealSelected() } else { openSelected() }; return true
@@ -1252,6 +1367,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
         guard command else { return false }
         switch key {
+        case "a" where canSelectAllResults: selectAllResults(); return true
         case "y": if flags.contains(.shift) { previewText() } else { previewSelected() }; return true
         case "d": if flags.contains(.shift) { toggleSavedSearch() } else { toggleSelectedFileFavorite() }; return true
         case "e" where flags.contains(.shift): exportResults(); return true
@@ -1261,13 +1377,48 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             copyPath(); return true
         case "w": hidePanel?(); return true
         case ",": onSettings?(.general); return true
+        case "0": (view.window as? SearchPanel)?.recenter(); return true
         case "1"..."9": filters.select((Int(key) ?? 1) - 1); return true
         default: return false
         }
     }
+    private func isOnlineItem(_ item: ResultItem) -> Bool {
+        let current = resultSources.first { $0.id == item.source.id }
+        return item.source.isOnline && (snapshot || (current?.isOnline == true && current?.store === item.source.store))
+    }
     private func openSelected() {
         if filters.aiSelected { openConversation(); return }
         if selectedQuickResult != nil { activateQuickResult(); return }
+        let selected = results.selectedItems
+        if selected.count > 1 {
+            guard stateView == nil, (view.window as? SearchPanel)?.hiding != true else { return }
+            let online = selected.filter { isOnlineItem($0) && FileManager.default.fileExists(atPath: $0.path) }
+            guard !online.isEmpty else {
+                if let offline = selected.first(where: { !isOnlineItem($0) }) {
+                    footer.warning = true; footer.text = L10n.text("source.unavailable", offline.source.displayName)
+                } else { NSSound.beep() }
+                return
+            }
+            guard online.count <= 10 else {
+                footer.warning = true
+                footer.text = L10n.local("单次最多同时打开 10 项，请缩小选择或加入收集篮。", "Open up to 10 items at once. Narrow your selection or add them to the collection.")
+                NSSound.beep(); return
+            }
+            library.record(currentSearch)
+            var opened = 0
+            for item in online {
+                if openResource(URL(fileURLWithPath: item.path)) {
+                    opened += 1
+                    usage.record(query: searchField.text, target: "file:" + item.source.id + "|" + item.path)
+                    library.recordOpened(sourceID: item.source.id, path: item.path)
+                }
+            }
+            if opened > 0 {
+                guide?.send(.useResult)
+                if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+            } else { NSSound.beep() }
+            return
+        }
         guard stateView == nil, (view.window as? SearchPanel)?.hiding != true, let url = selectedURL else { return }
         guard allowOnlineAction() else { return }
         guard FileManager.default.fileExists(atPath: url.path) else { NSSound.beep(); return }
@@ -1275,12 +1426,31 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         results.pressOpen { [weak self] in
             guard self?.selectedURL == url, self?.allowOnlineAction() == true else { return }
             guard let self, self.openResource(url) else { NSSound.beep(); return }
-            if let item = self.results.selectedItem { self.usage.record(query: self.searchField.text, target: "file:" + item.source.id + "|" + item.path) }
+            if let item = self.results.selectedItem {
+                self.usage.record(query: self.searchField.text, target: "file:" + item.source.id + "|" + item.path)
+                self.library.recordOpened(sourceID: item.source.id, path: item.path)
+            }
             self.guide?.send(.useResult)
-            self.hidePanel?()
+            if (self.view.window as? SearchPanel)?.pinned != true { self.hidePanel?() }
         }
     }
-    private func revealSelected() { guard stateView == nil, let url = selectedURL, allowOnlineAction() else { return }; NSWorkspace.shared.activateFileViewerSelecting([url]); hidePanel?() }
+    private func revealSelected() {
+        let selected = results.selectedItems
+        if selected.count > 1 {
+            guard stateView == nil else { return }
+            let urls = selected.filter(isOnlineItem).map { URL(fileURLWithPath: $0.path) }
+            guard !urls.isEmpty else {
+                if let offline = selected.first { footer.warning = true; footer.text = L10n.text("source.unavailable", offline.source.displayName) }
+                return
+            }
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+            if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+            return
+        }
+        guard stateView == nil, let url = selectedURL, allowOnlineAction() else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        if (view.window as? SearchPanel)?.pinned != true { hidePanel?() }
+    }
     @discardableResult
     private func allowOnlineAction() -> Bool {
         guard let item = results.selectedItem else { return false }
@@ -1303,6 +1473,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private func copyPath() {
+        let selected = results.selectedItems
+        if selected.count > 1 {
+            guard stateView == nil else { return }
+            let onlineURLs = selected.filter(isOnlineItem).map { URL(fileURLWithPath: $0.path) as NSURL }
+            let joined = selected.map(\.path).joined(separator: "\n")
+            resultPasteboard.clearContents()
+            if !onlineURLs.isEmpty { resultPasteboard.writeObjects(onlineURLs) }
+            resultPasteboard.setString(joined, forType: .string)
+            footer.showToast(.copiedPath, value: L10n.local("\(selected.count) 项", "\(selected.count) items"))
+            return
+        }
         guard stateView == nil, let url = selectedURL else { return }
         // Preserve the established keyboard copy formats; the action palette
         // also offers explicit text-only path and file-object actions.
@@ -1311,11 +1492,37 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         footer.showToast(.copiedPath, value: url.path)
     }
     private func copyName() {
+        let selected = results.selectedItems
+        if selected.count > 1 {
+            guard stateView == nil else { return }
+            let joined = selected.map(\.name).joined(separator: "\n")
+            resultPasteboard.clearContents(); resultPasteboard.setString(joined, forType: .string)
+            footer.showToast(.copiedName, value: L10n.local("\(selected.count) 项", "\(selected.count) items"))
+            return
+        }
         guard stateView == nil, let item = results.selectedItem else { return }
         resultPasteboard.clearContents(); resultPasteboard.setString(item.name, forType: .string)
         footer.showToast(.copiedName, value: item.name)
     }
     private func trashSelected() {
+        let selected = results.selectedItems
+        if selected.count > 1 {
+            guard stateView == nil else { return }
+            let urls = selected.compactMap { item -> URL? in
+                guard !FileActionCapabilities(item).isRoot, isOnlineItem(item), FileManager.default.fileExists(atPath: item.path) else { return nil }
+                let url = URL(fileURLWithPath: item.path)
+                return trashing.insert(url).inserted ? url : nil
+            }
+            guard !urls.isEmpty else { return }
+            NSWorkspace.shared.recycle(urls) { [weak self] _, error in
+                DispatchQueue.main.async {
+                    urls.forEach { self?.trashing.remove($0) }
+                    if error != nil { NSSound.beep() }
+                    else { self?.footer.showToast(.trashed, value: L10n.local("\(urls.count) 项", "\(urls.count) items")) }
+                }
+            }
+            return
+        }
         guard stateView == nil, let url = selectedURL, let item = results.selectedItem else { return }
         guard !FileActionCapabilities(item).isRoot else { return }
         guard allowOnlineAction(), FileManager.default.fileExists(atPath: url.path), trashing.insert(url).inserted else { return }
@@ -1386,6 +1593,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         }
     }
     private func hideIfInactive() {
+        guard (view.window as? SearchPanel)?.pinned != true else { return }
         guard auxiliaryWindows.active?.isVisible != true else { return }
         if view.window?.isKeyWindow == false && view.window?.attachedSheet == nil && !quickLook.isVisible && guideOverlay?.isDetachedKey != true && !menuTracking && !dragging { hidePanel?() }
     }
@@ -1440,8 +1648,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             file.identity = FileFavorites.identity(of: URL(fileURLWithPath: file.path))
         }
         fileFavorites.toggle(file)
-        if item.source.isOnline { fileFavorites.reconcile(force: true) { [weak self] changed in if changed { self?.results.localize() } } }
-        results.localize(); searchField.focus()
+        if item.source.isOnline { fileFavorites.reconcile(force: true) { [weak self] changed in if changed { self?.results.localize(); if self?.stateView === self?.idle { self?.refreshIdleHome() } } } }
+        results.localize(); if stateView === idle { refreshIdleHome() }; searchField.focus()
     }
     @objc private func toggleSavedSearch() {
         library.toggleFavorite(currentSearch)
@@ -1499,18 +1707,23 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     }
     @objc private func fileFavoriteAction(_ sender: NSMenuItem) {
         guard let file = sender.representedObject as? FileFavorite else { return }
-        if sender.tag == 2 { fileFavorites.remove(file); results.localize(); return }
+        if sender.tag == 2 { fileFavorites.remove(file); results.localize(); if stateView === idle { refreshIdleHome() }; return }
         guard searchSources.contains(where: { $0.id == file.sourceID && $0.isOnline }), let url = fileFavorites.validatedURL(for: file) else {
             let alert = NSAlert(); alert.messageText = L10n.text("file.unavailable")
             alert.informativeText = L10n.text("file.unavailable.help") + "\n\n" + file.path
             if let window = view.window { alert.beginSheetModal(for: window) }
             return
         }
-        if sender.tag == 1 { NSWorkspace.shared.activateFileViewerSelecting([url]); hidePanel?() }
-        else if openResource(url) { hidePanel?() }
+        if sender.tag == 1 { NSWorkspace.shared.activateFileViewerSelecting([url]); if (view.window as? SearchPanel)?.pinned != true { hidePanel?() } }
+        else if openResource(url) { library.recordOpened(sourceID: file.sourceID, path: file.path); if (view.window as? SearchPanel)?.pinned != true { hidePanel?() } }
     }
     @objc private func restoreSearch(_ sender: NSMenuItem) {
-        guard var value = sender.representedObject as? SavedSearch, canRestore(value) else { return }
+        guard let value = sender.representedObject as? SavedSearch else { return }
+        restoreSavedSearch(value)
+    }
+    private func restoreSavedSearch(_ original: SavedSearch) {
+        var value = original
+        guard canRestore(value) else { return }
         // Legacy saved scopes used an empty query to browse files. Make that intent explicit.
         if value.conversations != true && value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { value.query = "*" }
         setBrowsing(false); applySearch(value); startSearch(); searchField.focus()
@@ -1528,7 +1741,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         recursiveFolder = browsingFolder && value.includeSubfolders == true
         toolsBar.refinement = AssetRefinement(media: value.assetFilter ?? .all, tag: value.finderTag ?? "", minWidth: value.minWidth, minHeight: value.minHeight, captured: value.captured, captureMonth: value.captureMonth)
     }
-    @objc private func clearSearchHistory() { historyWork?.cancel(); library.clearHistory() }
+    @objc private func clearSearchHistory() { historyWork?.cancel(); library.clearHistory(); refreshIdleHome() }
     func makeScopeMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self
         let location = effectiveFolder
@@ -1781,6 +1994,20 @@ extension SearchViewController {
         library.image = Theme.symbol("bookmark", size: 13, weight: .regular)
         library.submenu = makeSearchLibraryMenu(); library.submenu?.delegate = nil; menu.addItem(library)
         menu.addItem(.separator())
+        let panel = view.window as? SearchPanel
+        let pinned = panel?.pinned == true
+        menu.addItem(SearchAction(id: "pinWindow", title: L10n.local("钉住窗口", "Pin Window"),
+                                  symbol: pinned ? "pin.fill" : "pin", group: .search,
+                                  shortcut: "⌘⇧P", keyEquivalent: "p", modifiers: [.command, .shift], checked: pinned) { [weak self] in
+            (self?.view.window as? SearchPanel)?.togglePinned()
+        }.menuItem())
+        menu.addItem(SearchAction(id: "centerWindow", title: L10n.local("居中显示窗口", "Center Window"),
+                                  symbol: "rectangle.center.inset.filled", group: .search,
+                                  enabled: panel?.isCentered == false,
+                                  shortcut: "⌘0", keyEquivalent: "0", modifiers: [.command]) { [weak self] in
+            (self?.view.window as? SearchPanel)?.recenter()
+        }.menuItem())
+        menu.addItem(.separator())
         for action in searchActions() { menu.addItem(action.menuItem()) }
         return menu
     }
@@ -2014,7 +2241,17 @@ extension SearchViewController {
         searchInFlight = false; semanticPending = false
         if selectedQuickResult != nil || results.selectedItem != nil { guide?.send(.useResult) }
         let appearing = actionPalette.isHidden
-        actionPalette.show(makeActions(), title: (filters.aiSelected ? conversations.selected?.title : nil) ?? selectedQuickResult?.title ?? results.selectedItem?.displayName ?? L10n.text("workspace.actionsTitle"))
+        let paletteTitle: String
+        if filters.aiSelected {
+            paletteTitle = conversations.selected?.title ?? L10n.text("workspace.actionsTitle")
+        } else if let quick = selectedQuickResult {
+            paletteTitle = quick.title
+        } else if results.selectedRows.count > 1 {
+            paletteTitle = L10n.local("已选 \(results.selectedRows.count) 项", "\(results.selectedRows.count) selected")
+        } else {
+            paletteTitle = results.selectedItem?.displayName ?? L10n.text("workspace.actionsTitle")
+        }
+        actionPalette.show(makeActions(), title: paletteTitle)
         view.needsLayout = true
         if appearing { Theme.Motion.reveal(actionPalette) }
     }
@@ -2086,7 +2323,68 @@ extension SearchViewController {
         add("clearLearning", "workspace.clearLearning", "arrow.counterclockwise") { [weak self] in self?.usage.clear(); self?.footer.text = L10n.text("workspace.learningCleared") }
         return values
     }
+    private func collectSelectedFiles(_ items: [ResultItem]) {
+        var added = 0, full = false
+        for item in items {
+            if workCollection.add(WorkFile(path: item.path, sourceID: item.source.id, sourceName: item.source.displayName)) {
+                added += 1
+            } else {
+                full = true
+            }
+        }
+        footer.warning = full && added == 0
+        if full {
+            footer.text = added > 0
+                ? L10n.local("已将 \(added) 项加入收集篮，收集篮已满（上限 100 项）。", "Added \(added) items to collection; limit of 100 reached.")
+                : L10n.local("收集篮已满，最多 100 项。", "Collection is full. Limit: 100 items.")
+        } else {
+            footer.text = L10n.local("已将 \(added) 项加入收集篮，可继续搜索其他文件。", "Added \(added) items to collection. Continue searching for other files.")
+        }
+    }
+    private func makeBatchFileActions(_ items: [ResultItem]) -> [SearchAction] {
+        let onlineItems = items.filter(isOnlineItem)
+        let onlineURLs = onlineItems.map { URL(fileURLWithPath: $0.path) }
+        let trashable = onlineItems.filter { !FileActionCapabilities($0).isRoot }
+        let hasOnline = !onlineItems.isEmpty
+        let offlineDetail = L10n.text("source.offline")
+        let canOpenAll = hasOnline && onlineItems.count <= 10
+        let openDetail = !hasOnline ? offlineDetail : (onlineItems.count > 10 ? L10n.local("单次最多同时打开 10 项", "Open up to 10 items at once") : "")
+        return [
+            SearchAction(id: "open", title: L10n.local("打开所选 \(items.count) 项", "Open \(items.count) Items"),
+                         detail: canOpenAll ? "" : openDetail, symbol: "arrow.up.forward.app", group: .view,
+                         enabled: canOpenAll, shortcut: "↵", keyEquivalent: "\r", modifiers: []) { [weak self] in self?.openSelected() },
+            SearchAction(id: "reveal", title: L10n.local("在 Finder 中显示全部", "Reveal All in Finder"),
+                         detail: hasOnline ? "" : offlineDetail, symbol: "folder", group: .view,
+                         enabled: hasOnline, shortcut: "⌘↵", keyEquivalent: "\r", modifiers: .command) { [weak self] in self?.revealSelected() },
+            SearchAction(id: "copyFile", title: L10n.local("拷贝所选文件", "Copy Files"),
+                         detail: hasOnline ? "" : offlineDetail, symbol: "doc.on.doc", group: .use, enabled: hasOnline) { [weak self] in
+                guard let self, !onlineURLs.isEmpty else { return }
+                self.resultPasteboard.clearContents()
+                self.resultPasteboard.writeObjects(onlineURLs.map { $0 as NSURL })
+                self.footer.showToast(.copiedPath, value: L10n.local("\(onlineURLs.count) 项", "\(onlineURLs.count) items"))
+            },
+            SearchAction(id: "collectFile", title: L10n.local("全部加入收集篮", "Add All to Collection"),
+                         symbol: "tray.and.arrow.down", group: .use, shortcut: "⌘⇧C", keyEquivalent: "c", modifiers: [.command, .shift]) { [weak self] in
+                guard let self else { return }
+                self.collectSelectedFiles(self.results.selectedItems)
+            },
+            SearchAction(id: "copyPath", title: L10n.local("拷贝全部路径", "Copy All Paths"),
+                         symbol: "link", group: .use, shortcut: "⌘C", keyEquivalent: "c", modifiers: .command) { [weak self] in self?.copyPath() },
+            SearchAction(id: "copyName", title: L10n.local("拷贝全部文件名", "Copy All Names"),
+                         symbol: "textformat", group: .use, shortcut: "⌘⌥C", keyEquivalent: "c", modifiers: [.command, .option]) { [weak self] in self?.copyName() },
+            SearchAction(id: "share", title: L10n.local("共享所选文件…", "Share Selected…"),
+                         detail: hasOnline ? "" : offlineDetail, symbol: "square.and.arrow.up", group: .use, enabled: hasOnline) { [weak self] in
+                guard let self, !onlineURLs.isEmpty else { return }
+                NSSharingServicePicker(items: onlineURLs).show(relativeTo: self.toolsBar.more.bounds, of: self.toolsBar.more, preferredEdge: .minY)
+            },
+            SearchAction(id: "trash", title: L10n.local("全部移到废纸篓", "Move All to Trash"),
+                         detail: trashable.isEmpty ? offlineDetail : "", symbol: "trash", group: .destructive,
+                         enabled: !trashable.isEmpty, shortcut: "⌘⌫", keyEquivalent: "\u{8}", modifiers: .command) { [weak self] in self?.trashSelected() }
+        ]
+    }
     func makeFileActions() -> [SearchAction] {
+        let selected = results.selectedItems
+        if selected.count > 1 { return makeBatchFileActions(selected) }
         guard let file = results.selectedItem else { return [] }
         let url = URL(fileURLWithPath: file.path)
         let capabilities = FileActionCapabilities(file)

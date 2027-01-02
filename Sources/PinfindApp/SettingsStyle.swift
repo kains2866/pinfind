@@ -57,8 +57,8 @@ public struct SettingsOptionLabel: View {
 }
 
 extension View {
-    func settingsRow(first: Bool = false) -> some View {
-        padding(.vertical, Theme.Space.small).frame(minHeight: 48)
+    func settingsRow(first: Bool = false, minHeight: CGFloat = 48, verticalPadding: CGFloat = Theme.Space.small) -> some View {
+        padding(.vertical, verticalPadding).frame(minHeight: minHeight)
             .overlay(alignment: .top) {
                 if !first { Divider().padding(.leading, SettingsOptionLabel.iconWidth + SettingsOptionLabel.gap) }
             }

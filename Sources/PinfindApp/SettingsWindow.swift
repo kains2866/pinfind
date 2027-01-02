@@ -38,6 +38,7 @@ final class SettingsModel: ObservableObject {
     private let preferences: UserDefaults
     @Published var loginError: String?
     @Published var previewWithSpace: Bool
+    @Published var showHomeActivity: Bool
     @Published var excludedExtensionsText: String
     @Published var pinyinEnabled: Bool
     @Published var excludedPaths: [String]
@@ -89,6 +90,7 @@ final class SettingsModel: ObservableObject {
         indexUserLibrary = snapshot || defaults.bool(forKey: "indexUserLibrary")
         indexSystemDirs = snapshot || defaults.bool(forKey: "indexSystemDirs")
         previewWithSpace = snapshot ? true : (preferences.object(forKey: "previewWithSpace") as? Bool ?? true)
+        showHomeActivity = snapshot ? true : (preferences.object(forKey: "showHomeActivity") as? Bool ?? true)
         excludedExtensionsText = snapshot ? "" : (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
         pinyinEnabled = snapshot ? true : defaults.bool(forKey: "pinyinEnabled")
         excludedPaths = snapshot ? [] : ExcludedFolders.adding(defaults.stringArray(forKey: "userExcludedPaths") ?? [], to: [])
@@ -179,6 +181,11 @@ final class SettingsModel: ObservableObject {
     func setPreviewWithSpace(_ enabled: Bool) {
         previewWithSpace = enabled
         preferences.set(enabled, forKey: "previewWithSpace")
+    }
+    func setShowHomeActivity(_ enabled: Bool) {
+        showHomeActivity = enabled
+        preferences.set(enabled, forKey: "showHomeActivity")
+        NotificationCenter.default.post(name: SettingsPreferences.homeActivityChanged, object: preferences)
     }
     var hasPendingExcludedExtensions: Bool {
         excludedExtensionsText != (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
@@ -369,7 +376,7 @@ private struct SettingsForm: View {
     var body: some View {
         ScrollView {
             if model.page == .content { guideHeader }
-            VStack(alignment: .leading, spacing: Theme.Space.group) {
+            VStack(alignment: .leading, spacing: model.page == .general ? Theme.Space.control : Theme.Space.group) {
                 switch model.page {
                 case .general: general
                 case .index: index
@@ -387,7 +394,8 @@ private struct SettingsForm: View {
                 }
                 }
             }
-            .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.small).padding(.bottom, Theme.Space.page)
+            .padding(.horizontal, Theme.Space.page).padding(.top, Theme.Space.small)
+            .padding(.bottom, model.page == .general ? Theme.Space.group : Theme.Space.page)
             .background(SettingsScrollStyling())
         }
         // Entering the guide on an already scrolled Content page must reveal its first step.
@@ -401,31 +409,38 @@ private struct SettingsForm: View {
                 HStack {
                     SettingsOptionLabel(L10n.text("settings.language"), symbol: "globe"); Spacer()
                     LanguagePicker(model: model).modifier(SettingsValueControl(symbol: "chevron.up.chevron.down"))
-                }.settingsRow(first: true)
+                }.settingsRow(first: true, minHeight: 42, verticalPadding: 6)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         SettingsOptionLabel(L10n.text("settings.shortcut"), symbol: "keyboard"); Spacer()
                         ShortcutRecorder(model: model).modifier(SettingsValueControl(symbol: "pencil", recording: model.recording))
                     }
                     if let error = model.shortcutError { hint(error).foregroundStyle(.red) }
-                }.settingsRow()
+                }.settingsRow(minHeight: 42, verticalPadding: 6)
                 SpotlightShortcutRow(shortcut: model.spotlightShortcut,
                                      duplicate: SpotlightShortcut.matches(model.keyCode, model.modifiers))
-                    .id(model.language).disabled(model.recording).settingsRow()
+                    .id(model.language).disabled(model.recording).settingsRow(minHeight: 42, verticalPadding: 6)
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin)) {
                         SettingsOptionLabel(L10n.text("settings.login"), symbol: "power")
                     }
                     if let error = model.loginError { hint(error).foregroundStyle(.red) }
-                }.settingsRow()
+                }.settingsRow(minHeight: 42, verticalPadding: 6)
             }
             SettingsGroup(rows: true) {
                 Toggle(isOn: Binding(get: { model.pinyinEnabled }, set: model.setPinyin)) {
                     SettingsOptionLabel(L10n.text("settings.pinyin"), symbol: "character.phonetic", note: L10n.text("settings.pinyinHint"))
-                }.settingsRow(first: true)
+                }.settingsRow(first: true, minHeight: 42, verticalPadding: 6)
                 Toggle(isOn: Binding(get: { model.previewWithSpace }, set: model.setPreviewWithSpace)) {
                     SettingsOptionLabel(L10n.text("settings.previewSpace"), symbol: "eye", note: L10n.text("settings.previewSpaceHint"))
-                }.settingsRow()
+                }.settingsRow(minHeight: 42, verticalPadding: 6)
+                Toggle(isOn: Binding(get: { model.showHomeActivity }, set: model.setShowHomeActivity)) {
+                    SettingsOptionLabel(L10n.local("空搜索页显示最近记录与收藏", "Show recent activity and favorites on home"),
+                                        symbol: "clock.arrow.circlepath")
+                }
+                .help(L10n.local("搜索框为空时展示最近搜索、收藏与最近打开的文件", "Show recent searches, favorites, and recently opened files when the search box is empty"))
+                .accessibilityIdentifier("settings.showHomeActivity")
+                .settingsRow(minHeight: 42, verticalPadding: 6)
             }
             if let onReplayGuide {
                 Button(action: onReplayGuide) { Label(L10n.text("guide.menu"), systemImage: "questionmark.circle") }

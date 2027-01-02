@@ -114,8 +114,12 @@ final class SearchPanel: NSPanel {
     let searchController: SearchViewController
     private let activating: Bool
     private(set) var hiding = false
+    private(set) var pinned = false
+    private var customOffset: NSPoint?
+    private var customScreenFrame: NSRect?
     private var animationGeneration = 0
     private var fade: WindowFade?
+    var isCentered: Bool { customOffset == nil }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { activating }
     init(snapshot: Bool = false, preferences: UserDefaults = .standard, activating: Bool = false) {
@@ -123,7 +127,8 @@ final class SearchPanel: NSPanel {
         searchController = SearchViewController(snapshot: snapshot, preferences: preferences)
         super.init(contentRect: NSRect(origin: .zero, size: Theme.panelSize), styleMask: activating ? [.borderless] : [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = .floating; collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        isMovable = false; hidesOnDeactivate = false; isOpaque = false; backgroundColor = .clear; hasShadow = true
+        isMovable = true; isMovableByWindowBackground = false; hidesOnDeactivate = false
+        isOpaque = false; backgroundColor = .clear; hasShadow = true
         isReleasedWhenClosed = false
         contentViewController = searchController; delegate = searchController
         searchController.hidePanel = { [weak self] in self?.hide(source: .interaction) }
@@ -131,6 +136,53 @@ final class SearchPanel: NSPanel {
     }
     static func centeredTransform(for layer: CALayer, scale: CGFloat, verticalOffset: CGFloat = 0) -> CATransform3D {
         Theme.Motion.centeredTransform(for: layer, scale: scale, verticalOffset: verticalOffset)
+    }
+    /// Snap dragged origins magnetically to the screen's horizontal and vertical center lines
+    /// and keep the panel inside the visible workspace.
+    static func snappedOrigin(_ proposed: NSPoint, size: NSSize, in screenFrame: NSRect, visibleFrame: NSRect, threshold: CGFloat = 12) -> (origin: NSPoint, snappedX: Bool, snappedY: Bool) {
+        let centerX = (screenFrame.midX - size.width / 2).rounded()
+        let centerY = (screenFrame.midY - size.height / 2).rounded()
+        let snappedX = abs(proposed.x - centerX) <= threshold
+        let snappedY = abs(proposed.y - centerY) <= threshold
+        var x = snappedX ? centerX : proposed.x.rounded()
+        var y = snappedY ? centerY : proposed.y.rounded()
+        let minX = visibleFrame.minX + 12
+        let maxX = max(minX, visibleFrame.maxX - size.width - 12)
+        let minY = visibleFrame.minY + 12
+        let maxY = max(minY, visibleFrame.maxY - size.height - 12)
+        x = min(max(x, minX), maxX)
+        y = min(max(y, minY), maxY)
+        return (NSPoint(x: x, y: y), snappedX && abs(x - centerX) <= 1, snappedY && abs(y - centerY) <= 1)
+    }
+    func setPinned(_ value: Bool) {
+        guard pinned != value else { return }
+        pinned = value
+        searchController.searchField.pinned = value
+    }
+    func togglePinned() { setPinned(!pinned) }
+    func recenter(animated: Bool = true) {
+        customOffset = nil; customScreenFrame = nil
+        guard let screen = screen ?? NSScreen.main else { return }
+        let target = centeredFrame(on: screen)
+        guard frame != target else { return }
+        setFrame(target, display: true, animate: animated && !Theme.Motion.reduced)
+        searchController.guideOverlay?.needsLayout = true
+    }
+    func recordCustomPosition(_ origin: NSPoint, on screen: NSScreen) {
+        let centered = centeredFrame(on: screen).origin
+        if abs(origin.x - centered.x) <= 1 && abs(origin.y - centered.y) <= 1 {
+            customOffset = nil; customScreenFrame = nil
+        } else {
+            customOffset = NSPoint(x: origin.x - centered.x, y: origin.y - centered.y)
+            customScreenFrame = screen.frame
+        }
+    }
+    private func centeredFrame(on screen: NSScreen) -> NSRect {
+        let size = NSSize(width: max(320, min(Theme.panelSize.width, screen.visibleFrame.width - 48)),
+                          height: max(240, min(Theme.panelSize.height, screen.visibleFrame.height - 80)))
+        return NSRect(x: (screen.frame.midX - size.width / 2).rounded(),
+                      y: (screen.frame.midY - size.height / 2).rounded(),
+                      width: size.width, height: size.height)
     }
     func toggle(source: PanelSource = .hotkey) {
         guard attachedSheet == nil else { return }
@@ -142,10 +194,14 @@ final class SearchPanel: NSPanel {
         if cold || hiding || !isKeyWindow {
             let mouse = NSEvent.mouseLocation
             guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
-            let size = NSSize(width: max(320, min(Theme.panelSize.width, screen.visibleFrame.width - 48)),
-                              height: max(240, min(Theme.panelSize.height, screen.visibleFrame.height - 80)))
-            let frame = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (screen.frame.midY - size.height / 2).rounded(), width: size.width, height: size.height)
-            setFrame(frame, display: false)
+            var target = centeredFrame(on: screen)
+            if let offset = customOffset, customScreenFrame == screen.frame {
+                let proposed = NSPoint(x: target.origin.x + offset.x, y: target.origin.y + offset.y)
+                target.origin = Self.snappedOrigin(proposed, size: target.size, in: screen.frame, visibleFrame: screen.visibleFrame, threshold: 0).origin
+            } else if customOffset != nil {
+                customOffset = nil; customScreenFrame = nil
+            }
+            setFrame(target, display: false)
         }
         if searchController.guide?.active == true, let screen,
            screen.visibleFrame.width >= frame.width + 306 + 18 + 48,
@@ -200,20 +256,72 @@ final class SearchPanel: NSPanel {
             Theme.Motion.animate(layer, "transform", to: NSValue(caTransform3D: CATransform3DIdentity), using: nil)
         }
         if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }), let screen = NSScreen.main {
-            let size = NSSize(width: max(320, min(Theme.panelSize.width, screen.visibleFrame.width - 48)),
-                              height: max(240, min(Theme.panelSize.height, screen.visibleFrame.height - 80)))
-            let target = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (screen.frame.midY - size.height / 2).rounded(), width: size.width, height: size.height)
-            setFrame(target, display: false)
+            customOffset = nil; customScreenFrame = nil
+            setFrame(centeredFrame(on: screen), display: false)
         }
         orderFrontRegardless(); makeKey()
         searchController.guideOverlay?.needsLayout = true
         searchController.panelWillShow()
         searchController.searchField.focus(selectAll: false)
     }
+    private func isWindowDragLocation(_ pointInWindow: NSPoint) -> Bool {
+        guard attachedSheet == nil, let contentView else { return false }
+        let inHeader = pointInWindow.y >= frame.height - Theme.searchHeight
+        let inFooter = pointInWindow.y <= Theme.footerHeight
+        guard inHeader || inFooter else { return false }
+        let hit = contentView.hitTest(contentView.convert(pointInWindow, from: nil))
+        var current = hit
+        while let view = current {
+            if let field = view as? NSTextField {
+                if field.isEditable || field.isSelectable { return false }
+            } else if view is NSButton || view is NSSegmentedControl || view is NSSlider || view is NSSwitch || view is NSPopUpButton || view is NSTextView || view is NSTableView || view is NSCollectionView || view is NSScroller {
+                return false
+            }
+            current = view.superview
+        }
+        return true
+    }
+    private func trackWindowDrag(startingAt startEvent: NSEvent) -> Bool {
+        let startMouse = NSEvent.mouseLocation
+        let startOrigin = frame.origin
+        var dragged = false
+        var wasSnappedX = false, wasSnappedY = false
+        while let next = nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp { break }
+            let current = NSEvent.mouseLocation
+            let dx = current.x - startMouse.x, dy = current.y - startMouse.y
+            if !dragged, hypot(dx, dy) < 3 { continue }
+            dragged = true
+            let screen = NSScreen.screens.first(where: { NSMouseInRect(current, $0.frame, false) }) ?? self.screen ?? NSScreen.main
+            let proposed = NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy)
+            if let screen {
+                let snapped = Self.snappedOrigin(proposed, size: frame.size, in: screen.frame, visibleFrame: screen.visibleFrame)
+                if (snapped.snappedX && !wasSnappedX) || (snapped.snappedY && !wasSnappedY) {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+                }
+                wasSnappedX = snapped.snappedX; wasSnappedY = snapped.snappedY
+                setFrameOrigin(snapped.origin)
+            } else {
+                setFrameOrigin(proposed)
+            }
+        }
+        if dragged, let screen = self.screen ?? NSScreen.main {
+            recordCustomPosition(frame.origin, on: screen)
+            searchController.guideOverlay?.needsLayout = true
+        }
+        return dragged
+    }
     override func sendEvent(_ event: NSEvent) {
         if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type),
            searchController.dismissActions(outside: event.locationInWindow) {
             return
+        }
+        if event.type == .leftMouseDown, isWindowDragLocation(event.locationInWindow) {
+            if event.clickCount == 2 {
+                recenter(animated: true)
+                return
+            }
+            if trackWindowDrag(startingAt: event) { return }
         }
         super.sendEvent(event)
     }
