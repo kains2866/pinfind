@@ -118,7 +118,7 @@ final class GlassButton: PanelButton {
     override func draw(_ dirtyRect: NSRect) {}
 }
 
-/// The guide and update windows use SwiftUI buttons with the same states as GlassButton.
+/// The guide uses SwiftUI buttons with the same states as GlassButton.
 struct GlassActionStyle: ButtonStyle {
     var emphasis: GlassButton.Emphasis = .secondary
     var height: CGFloat = Theme.Control.height

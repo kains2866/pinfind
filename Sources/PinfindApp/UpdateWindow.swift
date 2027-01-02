@@ -1,9 +1,39 @@
 import AppKit
-import SwiftUI
+import Combine
 
-struct UpdateView: View {
-    @ObservedObject var model: UpdateManager
-    @Environment(\.openURL) private var openURL
+private final class UpdateView: FlippedView {
+    private let model: UpdateManager
+    private let icon = NSImageView()
+    private let heading = NSTextField()
+    private let dismiss = SearchIconButton(symbol: "xmark.circle.fill", size: 18)
+    private let topLine = SeparatorView(), bottomLine = SeparatorView()
+    private let notes = UpdateNotes(frame: .zero)
+    private let detail = NSTextField(wrappingLabelWithString: "")
+    private let spinner = NSProgressIndicator(), progress = NSProgressIndicator()
+    private let amount = Theme.label(14, .medium, .labelColor)
+    private let percentage = Theme.label(11.5, .regular, Theme.Ink.glassDetail)
+    private let footer = UpdateFooter(frame: .zero)
+
+    init(model: UpdateManager) {
+        self.model = model
+        super.init(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
+        let surface = PanelSurface(snapshot: model.snapshot)
+        surface.frame = bounds; surface.autoresizingMask = [.width, .height]
+        icon.contentTintColor = .secondaryLabelColor; icon.setAccessibilityElement(false)
+        heading.cell = CenteredSearchCell(textCell: "")
+        heading.font = .systemFont(ofSize: 21); heading.textColor = .labelColor
+        heading.isEditable = false; heading.isSelectable = false; heading.isBordered = false; heading.drawsBackground = false
+        heading.setAccessibilityRole(.staticText)
+        dismiss.onPress = model.dismiss; dismiss.setAccessibilityIdentifier("update.dismiss")
+        detail.font = .systemFont(ofSize: 14, weight: .medium); detail.textColor = .secondaryLabelColor
+        spinner.style = .spinning; spinner.controlSize = .regular; spinner.isDisplayedWhenStopped = false
+        progress.isHidden = true; progress.isIndeterminate = false; progress.maxValue = 1; progress.controlSize = .small
+        progress.setAccessibilityIdentifier("update.progress")
+        percentage.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular); percentage.alignment = .right
+        [surface, heading, icon, dismiss, topLine, notes, spinner, detail, amount, percentage, progress, bottomLine, footer].forEach(addSubview)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     private var title: String {
         switch model.state {
         case .latest: return L10n.text("update.latest.title")
@@ -32,6 +62,7 @@ struct UpdateView: View {
         case .transfer(.blocked(let reason)): return explanation(reason)
         case .transfer(.retryQuit): return model.blocker().map(explanation) ?? L10n.local("已安排安装。退出 Pinfind 即可完成更新。", "Installation is scheduled. Quit Pinfind to finish updating.")
         case .transfer(.ready): return L10n.local("确认后，Pinfind 将退出并安装更新，随后自动重新打开。", "Pinfind will quit, install the update, then reopen automatically.")
+        case .transfer(.downloading): return L10n.local("安装前会再次请你确认。", "You’ll be asked to confirm before installation.")
         case .transfer(.cancelling): return L10n.local("等待当前步骤安全结束。", "Waiting for the current step to finish safely.")
         case .transfer(.installing): return L10n.local("安装后将重新打开 Pinfind。", "Pinfind will reopen after installation.")
         case .transfer(.checking): return L10n.local("正在核对版本和更新包信息。", "Checking the version and update package details.")
@@ -46,129 +77,72 @@ struct UpdateView: View {
         case .indexing: return L10n.local("请等待索引或模型下载完成，然后再试。", "Wait for indexing or model downloads to finish and try again.")
         }
     }
-    var body: some View {
-        let offer = model.state == .available ? model.release : nil
-        let expanded = offer.map { !$0.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
-        VStack(alignment: .leading, spacing: Theme.Space.group) {
-            header
-            if let release = offer {
-                UpdateNotes(release: release, chinese: L10n.chinese)
-            } else {
-                SettingsGroup {
-                    if case .transfer(.downloading(let progress)) = model.state {
-                        downloadProgress(progress)
-                    } else {
-                        HStack(spacing: Theme.Space.control) {
-                            statusIcon.accessibilityHidden(true)
-                            Text(message).font(.body).lineSpacing(2).foregroundStyle(Color(nsColor: Theme.Ink.body))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }.frame(minHeight: 44)
-                    }
-                }.frame(maxHeight: .infinity)
-            }
-            HStack(spacing: Theme.Space.small) { controls }
-                .buttonStyle(SettingsButtonStyle(minHeight: Theme.Control.footerHeight))
-        }.padding(Theme.Space.page).frame(width: 440, height: expanded ? 406 : 270)
-            .background(PanelBackground(snapshot: model.snapshot).allowsHitTesting(false))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Surface.windowRadius, style: .continuous))
-    }
-
-    private var header: some View {
-        HStack(spacing: Theme.Space.control) {
-            if let icon = FunctionalIcons.art("pinfind") {
-                Image(nsImage: icon).resizable().scaledToFit().frame(width: 56, height: 56).accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                HStack(spacing: Theme.Space.small) {
-                    Text(verbatim: "Pinfind \(model.runningVersion)")
-                    if let release = model.release {
-                        Image(systemName: "arrow.right").font(.caption).accessibilityLabel(L10n.local("更新至", "to"))
-                        Text(verbatim: release.version).fontWeight(.semibold)
-                    }
-                }.font(.body).monospacedDigit().foregroundStyle(Color(nsColor: Theme.Ink.secondary))
-                    .accessibilityElement(children: .combine)
-            }
-            Spacer(minLength: 0)
-            if model.state == .available || model.state == .failed {
-                Button(L10n.local("关闭", "Close"), systemImage: "xmark", action: model.dismiss)
-                    .labelStyle(.iconOnly).buttonStyle(GlassActionStyle(height: 28, circular: true))
-                    .help(L10n.local("关闭", "Close")).accessibilityIdentifier("update.dismiss")
-            }
-        }
-    }
-
-    @ViewBuilder private var statusIcon: some View {
+    func refresh(localizing: Bool = false) {
+        let downloading: Bool
+        if case .transfer(.downloading(let fraction)) = model.state {
+            progress.doubleValue = fraction
+            percentage.stringValue = fraction.formatted(.percent.precision(.fractionLength(0)))
+            if let total = model.release?.installation?.length {
+                let received = UInt64((Double(total) * fraction).rounded())
+                amount.stringValue = "\(received.formatted(.byteCount(style: .file))) / \(total.formatted(.byteCount(style: .file)))"
+            } else { amount.stringValue = "" }
+            // Keep the current button, hover and keyboard focus while bytes arrive.
+            if !progress.isHidden && !localizing { return }
+            downloading = true
+        } else { downloading = false }
+        [progress, amount, percentage].forEach { $0.isHidden = !downloading }
+        heading.stringValue = title; progress.setAccessibilityLabel(heading.stringValue)
+        dismiss.isHidden = model.state != .available && model.state != .failed
+        dismiss.toolTip = L10n.local("关闭", "Close"); dismiss.setAccessibilityLabel(dismiss.toolTip)
+        let symbol: String
         switch model.state {
-        case .latest, .transfer(.ready):
-            Image(systemName: model.state == .latest ? "checkmark.circle" : "checkmark.shield").font(.title2)
-        case .failed, .transfer(.blocked):
-            Image(systemName: "exclamationmark.triangle").font(.title2)
-        case .unpublished, .transfer(.retryQuit):
-            Image(systemName: "info.circle").font(.title2)
-        default: ProgressView().controlSize(.small)
+        case .latest, .transfer(.ready): symbol = "checkmark.circle"
+        case .failed, .transfer(.blocked): symbol = "exclamationmark.triangle"
+        case .unpublished, .transfer(.retryQuit): symbol = "info.circle"
+        case .available, .transfer(.downloading): symbol = "arrow.down.circle"
+        default: symbol = "arrow.triangle.2.circlepath"
         }
-    }
-
-    private func downloadProgress(_ progress: Double) -> some View {
-        let percent = progress.formatted(.percent.precision(.fractionLength(0)))
-        return VStack(spacing: Theme.Space.control) {
-            HStack {
-                if let total = model.release?.installation?.length {
-                    let received = UInt64((Double(total) * progress).rounded())
-                    Text(verbatim: "\(received.formatted(.byteCount(style: .file))) / \(total.formatted(.byteCount(style: .file)))")
-                        .foregroundStyle(Color(nsColor: Theme.Ink.body))
-                }
-                Spacer()
-                Text(percent).fontWeight(.semibold).accessibilityHidden(true)
-            }.monospacedDigit()
-            ProgressView(value: progress).tint(Color(nsColor: Theme.accent))
-                .accessibilityLabel(title).accessibilityValue(percent).accessibilityIdentifier("update.progress")
-        }
-    }
-
-    private let primary = GlassActionStyle(emphasis: .primary, height: Theme.Control.footerHeight)
-
-    @ViewBuilder private var controls: some View {
+        icon.image = Theme.symbol(symbol, size: 19, weight: .medium)
         switch model.state {
-        case .available:
-            Button(L10n.text("update.skip"), action: model.skip).accessibilityIdentifier("update.skip")
-            Spacer()
-            Button(model.canInstall ? L10n.text("update.install") : L10n.local("下载 DMG", "Download DMG"),
-                   systemImage: "arrow.down.circle", action: model.install)
-                .buttonStyle(primary).accessibilityIdentifier("update.install")
-        case .failed:
-            Button(model.release == nil ? L10n.text("about.releases") : L10n.local("下载 DMG", "Download DMG"), systemImage: "arrow.up.right") {
-                openURL(model.release?.download ?? PinfindRelease.releases)
-            }
-            Spacer()
-            Button(L10n.text("action.retry"), systemImage: "arrow.clockwise") { model.check() }
-                .buttonStyle(primary).accessibilityIdentifier("update.retry")
-        case .transfer(.installing), .transfer(.cancelling):
-            EmptyView()
-        case .transfer(.ready), .transfer(.blocked), .transfer(.retryQuit):
-            if model.state != .transfer(.retryQuit) { cancelButton }
-            Spacer()
-            Button(confirmTitle, systemImage: "arrow.clockwise", action: model.confirm)
-                .buttonStyle(primary).accessibilityIdentifier("update.confirm")
-        case .transfer, .checking:
-            if case .transfer(.downloading) = model.state {
-                Text(L10n.local("安装前会再次请你确认。", "You’ll be asked to confirm before installation."))
-                    .font(.callout).foregroundStyle(Color(nsColor: Theme.Ink.secondary))
-            }
-            Spacer(); cancelButton
-        default:
-            Spacer()
-            Button(L10n.local("关闭", "Close"), action: model.dismiss)
-                .buttonStyle(primary).accessibilityIdentifier("update.close")
+        case .checking, .transfer(.checking), .transfer(.verifying), .transfer(.cancelling), .transfer(.installing):
+            spinner.isHidden = false; spinner.startAnimation(nil)
+        default: spinner.stopAnimation(nil); spinner.isHidden = true
         }
+        notes.isHidden = model.state != .available
+        detail.isHidden = !notes.isHidden; detail.stringValue = message
+        footer.show(model)
+        var height: CGFloat = 270
+        if !notes.isHidden, let release = model.release {
+            notes.show(release)
+            let ideal = Theme.searchHeight + notes.preferredHeight(width: bounds.width) + Theme.footerHeight
+            height = min(406, max(height, ideal))
+        }
+        if bounds.height != height { window?.setContentSize(NSSize(width: bounds.width, height: height)) }
+        needsLayout = true
     }
-    private var cancelButton: some View {
-        Button(L10n.text("action.cancel"), action: model.cancel).accessibilityIdentifier("update.cancel")
-    }
-    private var confirmTitle: String {
-        if case .transfer(.blocked) = model.state { return L10n.local("重新检查", "Check Again") }
-        return L10n.local("退出并更新", "Quit and Update")
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width, y = Theme.searchHeight / 2, bottom = bounds.height - Theme.footerHeight
+        icon.frame = NSRect(x: 21, y: y - 11, width: 22, height: 22)
+        dismiss.frame = NSRect(x: w - 48, y: y - 16, width: 32, height: 32)
+        heading.frame = NSRect(x: 53, y: y - 21, width: dismiss.frame.minX - 61, height: 42)
+        topLine.frame = NSRect(x: 0, y: Theme.searchHeight, width: w, height: Theme.pixel(self))
+        bottomLine.frame = NSRect(x: 0, y: bottom, width: w, height: Theme.pixel(self))
+        footer.frame = NSRect(x: 0, y: bottom, width: w, height: Theme.footerHeight)
+        let body = NSRect(x: 0, y: Theme.searchHeight, width: w, height: bottom - Theme.searchHeight)
+        if !notes.isHidden { notes.frame = body; return }
+        let inset = Theme.Space.page, gap: CGFloat = spinner.isHidden ? 0 : 40
+        let width = w - 2 * inset - gap
+        let height = ceil(detail.sizeThatFits(NSSize(width: width, height: body.height)).height)
+        spinner.frame = NSRect(x: inset, y: body.midY - 13, width: 26, height: 26)
+        detail.frame = NSRect(x: inset + gap, y: body.midY - height / 2, width: width, height: height)
+        if !progress.isHidden {
+            amount.frame = NSRect(x: inset, y: body.midY - 34, width: width - 64, height: 20)
+            percentage.frame = NSRect(x: w - inset - 64, y: amount.frame.minY, width: 64, height: 20)
+            progress.frame = NSRect(x: inset, y: body.midY - 6, width: width, height: 12)
+            detail.frame.origin.y = body.midY + 14
+        }
     }
 }
 
@@ -186,21 +160,25 @@ private final class UpdatePanel: NSPanel {
 }
 
 final class UpdateWindowController: NSWindowController, NSWindowDelegate {
-    private let model: UpdateManager
+    private let view: UpdateView
+    private var observation: AnyCancellable?
     private var languageObserver: NSObjectProtocol?
     init(model: UpdateManager) {
-        self.model = model
-        let panel = UpdatePanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 270), styleMask: [.borderless], backing: .buffered, defer: false)
+        view = UpdateView(model: model)
+        let panel = UpdatePanel(contentRect: view.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
         panel.title = L10n.text("update.check"); panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.onDismiss = { [weak model] in model?.dismiss() }
         super.init(window: panel)
-        panel.contentViewController = NSHostingController(rootView: UpdateView(model: model)); panel.delegate = self
+        panel.contentView = view; panel.delegate = self
+        view.refresh()
+        // Deliver after @Published has stored the new state and its release metadata.
+        observation = model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.view.refresh() }
         languageObserver = NotificationCenter.default.addObserver(forName: L10n.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.window?.title = L10n.text("update.check")
-                self?.model.objectWillChange.send()
+                self?.view.refresh(localizing: true)
             }
         }
     }
@@ -209,6 +187,6 @@ final class UpdateWindowController: NSWindowController, NSWindowDelegate {
         if window?.isVisible == false { window?.center() }
         if activate { window?.makeKeyAndOrderFront(nil) } else { window?.orderFront(nil) }
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { model.dismiss(); return false }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { (sender as? UpdatePanel)?.onDismiss?(); return false }
     deinit { if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) } }
 }

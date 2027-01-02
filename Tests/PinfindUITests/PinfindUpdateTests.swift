@@ -24,13 +24,17 @@ final class PinfindUpdateTests: XCTestCase {
         defer { panel.close() }
         window.makeKeyAndOrderFront(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-        func scrollView(in view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView { return scroll }
-            return view.subviews.lazy.compactMap(scrollView).first
-        }
-        let scroll = try XCTUnwrap(scrollView(in: XCTUnwrap(window.contentView)))
+        let views = descendants(of: try XCTUnwrap(window.contentView))
+        let scroll = try XCTUnwrap(views.compactMap { $0 as? ResultScrollView }.first)
         XCTAssertTrue(scroll.verticalScroller is TransientResultScroller)
-        XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).bounds.height, scroll.contentView.bounds.height)
+        XCTAssertEqual(scroll.edgeFadeHeight, 12)
+        XCTAssertTrue(scroll.fadesBottom)
+        let last = try XCTUnwrap(scroll.documentView).bounds.height - scroll.contentView.bounds.height
+        XCTAssertGreaterThan(last, 0)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: last))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        XCTAssertTrue(scroll.fadesTop); XCTAssertFalse(scroll.fadesBottom)
+        XCTAssertTrue(scroll.scrollIndicatorVisible)
         let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
@@ -44,14 +48,110 @@ final class PinfindUpdateTests: XCTestCase {
         }
     }
 
-    @MainActor private func clickFooter(in window: NSWindow, x: CGFloat) throws {
-        // Deliver events only to this panel, never to another application.
-        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let click = try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: NSPoint(x: x, y: 43),
+    @MainActor private func descendants(of view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { descendants(of: $0) }
+    }
+
+    @MainActor func testOpenOfferMatchesSearchControlsAcrossLanguageAndAppearanceChanges() throws {
+        _ = NSApplication.shared
+        let savedLanguage = L10n.snapshotChinese
+        defer { L10n.snapshotChinese = savedLanguage }
+        let body = try response { entry, _ in
+            entry["body"] = "### 中文\n- 加快搜索\n### English\n- " + String(repeating: "Faster search. ", count: 90)
+        }
+        let model = UpdateManager(snapshot: true)
+        model.prepareSnapshot(.available, manifest: try PinfindRelease.parse(body, current: "1.0.9"))
+        let panel = UpdateWindowController(model: model)
+        defer { panel.close() }
+        let window = try XCTUnwrap(panel.window), view = try XCTUnwrap(window.contentView)
+        let field = SearchField(frame: NSRect(x: 0, y: 0, width: view.bounds.width, height: Theme.searchHeight))
+        let footer = FooterBar(frame: NSRect(x: 0, y: 0, width: view.bounds.width, height: Theme.footerHeight))
+        field.layoutSubtreeIfNeeded(); footer.layoutSubtreeIfNeeded()
+        let views = descendants(of: view)
+        let heading = try XCTUnwrap(views.compactMap { $0 as? NSTextField }.first { $0.cell is CenteredSearchCell })
+        let action = try XCTUnwrap(views.compactMap { $0 as? ToolbarButton }.first { $0.accessibilityIdentifier() == "update.install" })
+        let dismiss = try XCTUnwrap(views.compactMap { $0 as? SearchIconButton }.first)
+        window.makeKeyAndOrderFront(nil)
+        for chinese in [true, false, true] {
+            window.appearance = NSAppearance(named: chinese ? .aqua : .darkAqua)
+            L10n.snapshotChinese = chinese
+            NotificationCenter.default.post(name: L10n.changed, object: nil)
+            view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(Theme.dark(action), !chinese)
+            XCTAssertEqual(heading.stringValue, L10n.text("update.available.title"))
+            XCTAssertEqual(heading.font, field.input.font)
+            XCTAssertEqual(heading.frame.minX, field.input.frame.minX)
+            XCTAssertEqual(dismiss.frame.size, field.clear.frame.size)
+            XCTAssertEqual(action.font, footer.settings.font)
+            XCTAssertEqual(action.frame.height, footer.settings.frame.height)
+            XCTAssertEqual(action.frame.maxX, footer.settings.frame.maxX)
+            XCTAssertEqual(view.bounds.height, chinese ? 270 : 406)
+            let point = action.convert(NSPoint(x: action.bounds.midX, y: action.bounds.midY), to: nil)
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+            let frame = action.frame
+            action.mouseEntered(with: event); XCTAssertTrue(action.hovered)
+            action.highlight(true); XCTAssertEqual(action.frame, frame)
+            action.highlight(false); action.mouseExited(with: event); XCTAssertFalse(action.hovered)
+        }
+        XCTAssertTrue(window.makeFirstResponder(dismiss))
+        window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)))
+        XCTAssertEqual(model.state, .idle)
+    }
+
+    @MainActor func testActionsAndDividersUseSearchPanelChromeAcrossPhases() throws {
+        _ = NSApplication.shared
+        let model = UpdateManager(snapshot: true)
+        let release = try XCTUnwrap(PinfindRelease.parse(response(), current: "1.0.9"))
+        let panel = UpdateWindowController(model: model)
+        defer { panel.close() }
+        let content = try XCTUnwrap(panel.window?.contentView)
+        for (state, actions) in [(UpdateState.available, ["skip", "install"]), (.failed, ["download", "retry"]),
+                                 (.transfer(.downloading(0.42)), ["cancel"]), (.transfer(.ready), ["cancel", "confirm"]),
+                                 (.transfer(.retryQuit), ["confirm"]), (.transfer(.installing), []), (.latest, ["close"])] {
+            model.prepareSnapshot(state, manifest: state == .latest ? nil : release)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            content.layoutSubtreeIfNeeded()
+            let views = descendants(of: content).filter { !$0.isHiddenOrHasHiddenAncestor }
+            XCTAssertEqual(views.filter { $0 is PanelSurface }.count, 1)
+            let lines = views.compactMap { $0 as? SeparatorView }.map { $0.frame.minY }.sorted()
+            XCTAssertEqual(lines, [Theme.searchHeight, content.bounds.height - Theme.footerHeight])
+            let buttons = views.compactMap { $0 as? NSButton }
+            XCTAssertTrue(buttons.allSatisfy { $0 is ChromeButton || $0 is SearchIconButton })
+            let footer = buttons.filter { $0.convert($0.bounds, to: nil).midY < Theme.footerHeight }
+            XCTAssertEqual(Set(footer.compactMap { $0.accessibilityIdentifier() }), Set(actions.map { "update." + $0 }))
+            for button in footer {
+                XCTAssertEqual(button.convert(button.bounds, to: nil).midY, Theme.footerHeight / 2)
+                XCTAssertEqual(button.font?.pointSize, 11.5)
+            }
+            if state == .available {
+                XCTAssertTrue(buttons.contains { $0 is SearchIconButton })
+                XCTAssertTrue(buttons.contains { $0 is ToolbarButton && $0.accessibilityIdentifier() == "update.notes" })
+            }
+            if case .transfer(.downloading) = state {
+                let bar = try XCTUnwrap(views.compactMap { $0 as? NSProgressIndicator }.first { !$0.isIndeterminate })
+                XCTAssertEqual(bar.doubleValue / bar.maxValue, 0.42, accuracy: 0.001)
+            }
+        }
+    }
+
+    @MainActor private func clickFooter(in window: NSWindow, action: String) throws {
+        let content = try XCTUnwrap(window.contentView)
+        let button = try XCTUnwrap(descendants(of: content).compactMap { $0 as? ChromeButton }.first {
+            !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityIdentifier() == "update." + action
+        })
+        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        XCTAssertEqual(point.y, Theme.footerHeight / 2)
+        func mouse(_ kind: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point,
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            window.sendEvent(click)
         }
+        // NSButton tracks mouse-up synchronously inside mouseDown.
+        NSApp.postEvent(try mouse(.leftMouseUp), atStart: true)
+        window.sendEvent(try mouse(.leftMouseDown))
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
     }
 
@@ -73,10 +173,10 @@ final class PinfindUpdateTests: XCTestCase {
         model.check()
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
         XCTAssertEqual(model.state, .failed)
-        try clickFooter(in: window, x: 390)
+        try clickFooter(in: window, action: "retry")
         XCTAssertEqual(attempts, 2)
         XCTAssertEqual(model.state, .latest)
-        try clickFooter(in: window, x: 390)
+        try clickFooter(in: window, action: "close")
         XCTAssertEqual(model.state, .idle)
     }
 
@@ -91,20 +191,21 @@ final class PinfindUpdateTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         content.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        try clickFooter(in: window, x: 67)
+        try clickFooter(in: window, action: "skip")
         XCTAssertEqual(model.state, .idle)
         XCTAssertNil(model.release)
     }
     @MainActor func testUpdateWindowFitsOfferAndConfirmationInSameSession() throws {
         _ = NSApplication.shared
-        let release = try PinfindRelease.parse(response(), current: "1.0.9")
+        let release = try PinfindRelease.parse(response { entry, _ in entry["body"] = String(repeating: "- Change\n", count: 20) }, current: "1.0.9")
+        let short = try PinfindRelease.parse(response(), current: "1.0.9")
         let empty = try PinfindRelease.parse(response { entry, _ in entry["body"] = " \n" }, current: "1.0.9")
         let model = UpdateManager(snapshot: true)
         model.prepareSnapshot(.checking, manifest: nil)
         let panel = UpdateWindowController(model: model)
         let window = try XCTUnwrap(panel.window)
         defer { window.close() }
-        for (phase, offer, height) in [(UpdateState.available, empty, 270.0), (.available, release, 406.0),
+        for (phase, offer, height) in [(UpdateState.available, empty, 270.0), (.available, short, 270.0), (.available, release, 406.0),
                                        (.transfer(.downloading(0.42)), release, 270.0), (.transfer(.ready), release, 270.0)] {
             model.prepareSnapshot(phase, manifest: offer)
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
