@@ -144,7 +144,15 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     var previewWithSpace: Bool { preferences.object(forKey: "previewWithSpace") as? Bool ?? true }
     var showHomeActivity: Bool { preferences.object(forKey: "showHomeActivity") as? Bool ?? true }
     private func setBrowsing(_ browsing: Bool) {
-        if browsing { restoreViewport = nil; lostQuickSelection = false }
+        if browsing {
+            restoreViewport = nil; lostQuickSelection = false
+            // The field editor stays first responder while navigating results.
+            // Retire its previous text selection before handing shortcuts to files.
+            if let editor = searchField.input.currentEditor() as? NSTextView,
+               !editor.hasMarkedText(), editor.selectedRange().length > 0 {
+                editor.setSelectedRange(NSRange(location: NSMaxRange(editor.selectedRange()), length: 0))
+            }
+        }
         browsingResults = browsing
         footer.spacePreview = browsing && previewWithSpace
     }
@@ -382,7 +390,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         syntax.onExample = { [weak self] example in
             guard let self else { return }; self.setBrowsing(false); self.searchField.text = example; self.toggleSyntax(false); self.searchField.focus(); self.startSearch()
         }
-        searchField.onSelectionChange = { [weak self] in self?.refreshDiagnostics() }
+        searchField.onSelectionChange = { [weak self] in
+            guard let self else { return }
+            if self.searchField.input.currentEditor() != nil { self.setBrowsing(false) }
+            self.refreshDiagnostics()
+        }
         searchField.onChange = { [weak self] in
             guard let self else { return }
             self.clearSimilarityMode(); self.adoptedConditions = []; self.adoptedNaturalWarning = nil
@@ -1307,7 +1319,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
            let editor = activeEditor {
             switch key {
             case "a":
-                if canSelectAllResults { selectAllResults(); return true }
+                if canSelectAllResults && editor.selectedRange.length == 0 { selectAllResults(); return true }
                 editor.selectAll(nil); return true
             case "c" where editor.selectedRange.length > 0: editor.copy(nil); return true
             case "x": editor.cut(nil); return true
