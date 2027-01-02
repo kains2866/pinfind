@@ -245,6 +245,52 @@ final class UXUpgradeTests: XCTestCase {
 
     // MARK: - 3. Idle Home Screen & Settings Toggle
 
+    func testHomeFavoriteRequiresTheDisplayedFileIdentity() throws {
+        _ = NSApplication.shared
+        let (root, _) = try makeStore(count: 2)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "PinfindHomeIdentity-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let c = SearchViewController(snapshot: true, preferences: defaults)
+        _ = c.view
+        var opened = [String]()
+        c.openResource = { opened.append($0.path); return true }
+        let file = root.appendingPathComponent("report-00.txt")
+        let untracked = FileFavorite(sourceID: "startup", path: file.path)
+        c.fileFavorites.toggle(untracked)
+        c.refreshIdleHome()
+        let pending = try XCTUnwrap(c.idle.idleData?.files.first)
+        XCTAssertFalse(pending.isOnline)
+        c.idle.onOpenFile?(pending, false)
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertEqual(c.footer.text, L10n.text("file.unavailable"))
+
+        c.fileFavorites.remove(untracked)
+        let tracked = FileFavorites.tracked(untracked)
+        XCTAssertNotNil(tracked.identity)
+        c.fileFavorites.toggle(tracked)
+        c.refreshIdleHome()
+        let displayed = try XCTUnwrap(c.idle.idleData?.files.first)
+        XCTAssertTrue(displayed.isOnline)
+        c.idle.onOpenFile?(displayed, false)
+        XCTAssertEqual(opened, [file.path])
+        c.fileFavorites.remove(tracked)
+        c.idle.onOpenFile?(displayed, false)
+        try FileManager.default.moveItem(at: file, to: root.appendingPathComponent("moved.txt"))
+        try Data().write(to: file)
+        c.fileFavorites.toggle(FileFavorites.tracked(untracked))
+        c.idle.onOpenFile?(displayed, false)
+        XCTAssertEqual(opened, [file.path])
+
+        let recent = root.appendingPathComponent("report-01.txt")
+        c.library.recordOpened(sourceID: "startup", path: recent.path)
+        c.refreshIdleHome()
+        let row = try XCTUnwrap(c.idle.idleData?.files.first { !$0.isFavorite })
+        c.idle.onOpenFile?(row, false)
+        XCTAssertEqual(opened, [file.path, recent.path])
+    }
+
     func testIdleHomeActivityAndSettingsToggle() throws {
         _ = NSApplication.shared
         let (root, store) = try makeStore(count: 4)
@@ -270,7 +316,7 @@ final class UXUpgradeTests: XCTestCase {
         controller.library.record(SavedSearch(query: "ext:pdf invoice"))
         let favPath = root.appendingPathComponent("report-00.txt").path
         let recentPath = root.appendingPathComponent("report-01.txt").path
-        controller.fileFavorites.toggle(FileFavorite(sourceID: "startup", path: favPath))
+        controller.fileFavorites.toggle(FileFavorites.tracked(FileFavorite(sourceID: "startup", path: favPath)))
         controller.library.recordOpened(sourceID: "startup", path: favPath)
         controller.library.recordOpened(sourceID: "startup", path: recentPath)
         controller.refreshIdleHome()

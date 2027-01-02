@@ -6,7 +6,8 @@ struct IdleFileItem: Equatable {
     let path: String
     let name: String
     let parentPath: String
-    let isFavorite: Bool
+    let favorite: FileFavorite?
+    var isFavorite: Bool { favorite != nil }
     let isOnline: Bool
 }
 
@@ -281,15 +282,16 @@ final class StateView: FlippedView {
 
         let home = NSHomeDirectory()
         let fileRows = data.files.prefix(5).map { item -> IdleRowButton in
+            let unavailable = L10n.text(item.isFavorite ? "file.unavailable" : "source.offline")
             let icon: NSImage? = item.isOnline
                 ? NSWorkspace.shared.icon(forFile: item.path)
                 : Theme.symbol("doc", size: 14, weight: .regular)
             let detail = item.isOnline
                 ? Presentation.abbreviate(path: item.parentPath, home: home)
-                : L10n.text("source.offline")
+                : unavailable
             let hint = item.isOnline
                 ? item.path + "\n" + L10n.local("点击打开 · ⌘ 点击在 Finder 中显示", "Click to open · ⌘-click to reveal in Finder")
-                : item.path + " · " + L10n.text("source.offline")
+                : item.path + " · " + unavailable
             let row = IdleRowButton(title: item.name, detail: detail, icon: icon,
                                     iconTint: item.isOnline ? nil : Theme.Ink.muted,
                                     star: item.isFavorite, dimmed: !item.isOnline, tooltip: hint)

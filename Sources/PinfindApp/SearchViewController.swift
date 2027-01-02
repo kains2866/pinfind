@@ -1067,15 +1067,17 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         var seen = Set<String>()
         for favorite in fileFavorites.files {
             guard files.count < 5, seen.insert(favorite.path).inserted else { continue }
-            let online = snapshot || (onlineSources.contains(favorite.sourceID) && FileManager.default.fileExists(atPath: favorite.path))
+            let online = (snapshot || onlineSources.contains(favorite.sourceID)) && favorite.identity != nil
+                && fileFavorites.contains(sourceID: favorite.sourceID, path: favorite.path)
+                && FileManager.default.fileExists(atPath: favorite.path)
             let parent = URL(fileURLWithPath: favorite.path).deletingLastPathComponent().path
-            files.append(IdleFileItem(sourceID: favorite.sourceID, path: favorite.path, name: favorite.name, parentPath: parent, isFavorite: true, isOnline: online))
+            files.append(IdleFileItem(sourceID: favorite.sourceID, path: favorite.path, name: favorite.name, parentPath: parent, favorite: favorite, isOnline: online))
         }
         for recent in library.recentFiles {
             guard files.count < 5, seen.insert(recent.path).inserted else { continue }
             let online = snapshot || (onlineSources.contains(recent.sourceID) && FileManager.default.fileExists(atPath: recent.path))
             guard online || snapshot else { continue }
-            files.append(IdleFileItem(sourceID: recent.sourceID, path: recent.path, name: recent.name, parentPath: recent.parentPath, isFavorite: false, isOnline: online))
+            files.append(IdleFileItem(sourceID: recent.sourceID, path: recent.path, name: recent.name, parentPath: recent.parentPath, favorite: nil, isOnline: online))
         }
         idle.configureIdle(IdleHomeData(recentSearches: searches, files: files))
     }
@@ -1083,7 +1085,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let onlineSources = Set(searchSources.filter(\.isOnline).map(\.id))
         let online = snapshot || onlineSources.contains(item.sourceID)
         let url: URL?
-        if item.isFavorite, let favorite = fileFavorites.files.first(where: { $0.sourceID == item.sourceID && $0.path == item.path }), favorite.identity != nil {
+        if let favorite = item.favorite {
             url = online ? fileFavorites.validatedURL(for: favorite) : nil
         } else {
             url = online && FileManager.default.fileExists(atPath: item.path) ? URL(fileURLWithPath: item.path) : nil
