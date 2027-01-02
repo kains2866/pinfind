@@ -2341,21 +2341,24 @@ extension SearchViewController {
         return values
     }
     private func collectSelectedFiles(_ items: [ResultItem]) {
-        var added = 0, full = false
+        let before = workCollection.value.files.count
+        var full = false
         for item in items {
-            if workCollection.add(WorkFile(path: item.path, sourceID: item.source.id, sourceName: item.source.displayName)) {
-                added += 1
-            } else {
-                full = true
-            }
+            let file = WorkFile(path: item.path, sourceID: item.source.id, sourceName: item.source.displayName)
+            if !workCollection.add(file) { full = true }
         }
+        // WorkCollection treats an already present path as a successful no-op.
+        let added = workCollection.value.files.count - before
+        let count = added == 1 ? "1 item" : "\(added) items"
         footer.warning = full && added == 0
         if full {
             footer.text = added > 0
-                ? L10n.local("已将 \(added) 项加入收集篮，收集篮已满（上限 100 项）。", "Added \(added) items to collection; limit of 100 reached.")
+                ? L10n.local("已将 \(added) 项加入收集篮，收集篮已满（上限 100 项）。", "Added \(count). The collection is full.")
                 : L10n.local("收集篮已满，最多 100 项。", "Collection is full. Limit: 100 items.")
+        } else if added == 0 {
+            footer.text = L10n.local("所选文件已在收集篮中。", "Already in collection.")
         } else {
-            footer.text = L10n.local("已将 \(added) 项加入收集篮，可继续搜索其他文件。", "Added \(added) items to collection. Continue searching for other files.")
+            footer.text = L10n.local("已将 \(added) 项加入收集篮，可继续搜索其他文件。", "Added \(count) to collection. Continue searching for other files.")
         }
     }
     private func makeBatchFileActions(_ items: [ResultItem]) -> [SearchAction] {
@@ -2441,8 +2444,7 @@ extension SearchViewController {
         add("collectFile", L10n.local("加入收集篮", "Add to collection"), "tray.and.arrow.down", group: .use,
             shortcut: "⌘⇧C", key: "c", modifiers: [.command, .shift],
             checked: workCollection.value.files.contains(where: { $0.path == file.path })) {
-            let added = $0.workCollection.add(WorkFile(path: file.path, sourceID: file.source.id, sourceName: file.source.displayName))
-            $0.footer.text = added ? L10n.local("已加入收集篮，可继续搜索其他文件。", "Added to collection. Continue searching for other files.") : L10n.local("收集篮已满，最多 100 项。", "Collection is full. Limit: 100 items.")
+            $0.collectSelectedFiles([file])
         }
         if capabilities.supportsSimilarity {
             add("originalCandidates", L10n.local("比较原文件候选…", "Compare original candidates…"), "square.on.square", group: .use, enabled: online) { $0.showOriginalCandidates(file) }

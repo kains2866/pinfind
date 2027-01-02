@@ -162,6 +162,32 @@ final class UXUpgradeTests: XCTestCase {
 
     // MARK: - 2. Multi-Selection & Batch Actions (List + Grid)
 
+    func testCollectionFeedbackCountsOnlyNewPaths() throws {
+        _ = NSApplication.shared
+        let (root, store) = try makeStore(count: 4)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let suite = "PinfindCollection-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let c = SearchViewController(snapshot: true, preferences: defaults)
+        try c.prepareSnapshot(state: "results", query: "report", options: .init(), store: store, selection: 0)
+        func collect(_ rows: IndexSet) throws {
+            c.results.select(rows: rows)
+            try XCTUnwrap(c.makeFileActions().first { $0.id == "collectFile" }).run()
+        }
+        try collect(IndexSet([0, 1, 2]))
+        XCTAssertEqual(c.workCollection.value.count, 3)
+        try collect(IndexSet([0, 1, 2]))
+        XCTAssertEqual(c.workCollection.value.count, 3)
+        XCTAssertEqual(c.footer.text, L10n.local("所选文件已在收集篮中。", "Already in collection."))
+        XCTAssertFalse(c.footer.warning)
+        try collect(IndexSet([1, 2, 3]))
+        XCTAssertEqual(c.workCollection.value.count, 4)
+        XCTAssertTrue(c.footer.text.contains("1"))
+        try collect(IndexSet(integer: 3))
+        XCTAssertEqual(c.footer.text, L10n.local("所选文件已在收集篮中。", "Already in collection."))
+    }
+
     func testMultiSelectionShiftRangeSelectAllAndBatchActions() throws {
         _ = NSApplication.shared
         let (root, store) = try makeStore(count: 15)
