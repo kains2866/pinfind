@@ -523,7 +523,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         grid.onSelectionChange = { [weak self] rows, primary in
             guard let self else { return }
             if !rows.isEmpty { self.onPointerSelection?() }
-            self.setSelection(rows, primary: primary, reveal: false)
+            self.setSelection(rows, primary: self.pointerPrimary(in: rows) ?? primary, reveal: false)
         }
         grid.onFavorite = { [weak self] in self?.onToggleFavorite?($0) }
         grid.onOpen = { [weak self] in self?.onOpen?() }
@@ -619,21 +619,30 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if action == .deferRefresh { pendingRefresh = result; return }
         pendingRefresh = nil; pendingClear = false
         let origin = scroll.contentView.bounds.origin
-        var row = selectedRow
         refreshing = true; self.result = result
-        if action == .reloadPreservingViewport {
+        func restoreSelection() {
+            if let previous, selectedRows.count > 1, previous.query.raw == result.query.raw {
+                let mapped = result.remappedRows(selectedRows, from: previous)
+                let rows = IndexSet(mapped.values)
+                selectionPivot = selectionPivot.flatMap { mapped[$0] } ?? rows.first
+                setSelection(rows, primary: mapped[selectedRow], reveal: false)
+                awaitingFirstMatch = false
+                return
+            }
             // Only the first match of a new search gets a default selection. A
             // removed target stays unselected, even across an interim empty list.
+            var row = selectedRow
             if let identity = selectionIdentity {
                 row = result.index(sourceID: identity.sourceID, store: identity.store, id: identity.id, path: identity.path) ?? -1
             } else if previous?.query.raw != result.query.raw || awaitingFirstMatch {
                 row = canSelectFirstMatch ? 0 : -1
             }
             awaitingFirstMatch = row >= 0 && result.count == 0
+            setSelection(row, reveal: false)
         }
         if gridMode {
             if action != .replaceResult { tableNeedsReload = true }
-            if action == .reloadPreservingViewport { setSelection(row, reveal: false) }
+            if action == .reloadPreservingViewport { restoreSelection() }
         } else { switch action {
         case .replaceResult: break
         case .reloadVisibleRows:
@@ -652,7 +661,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
             }
         case .reloadPreservingViewport:
             hideHover(immediately: true); table.reloadData()
-            setSelection(row, reveal: false)
+            restoreSelection()
             restoreScroll(origin)
             updateSelection(animated: false)
         case .deferRefresh: break
@@ -836,7 +845,7 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         let previous = selectedRows
         selectedRows = valid
         if valid.count == 1 { selectionPivot = resolvedPrimary }
-        else if selectionPivot == nil { selectionPivot = valid.first }
+        else if selectionPivot.map(valid.contains) != true { selectionPivot = valid.first }
         selectedRow = resolvedPrimary
         if (previous.count > 1) != (valid.count > 1) {
             table.enumerateAvailableRowViews { _, row in updateAccessories(at: row) }
@@ -996,21 +1005,29 @@ final class ResultsView: FlippedView, NSTableViewDataSource, NSTableViewDelegate
         if let item = selectedItem { selectionIdentity = (item.source.id, item.source.store, item.id, item.path) }
         else if selectedRow < 0 || result?.count == 0 { selectionIdentity = nil }
     }
+    private func pointerPrimary(in rows: IndexSet) -> Int? {
+        // AppKit reports the whole added range. The active end is the one
+        // away from the anchor, including when the user extends upwards.
+        let added = rows.subtracting(selectedRows)
+        if let pivot = selectionPivot, let last = added.last, last < pivot { return added.first }
+        if let last = added.last { return last }
+        if rows.contains(selectedRow) { return selectedRow }
+        if let pivot = selectionPivot, selectedRow < pivot { return rows.first }
+        return rows.last
+    }
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !refreshing, !gridMode else { return }
         let rows = table.selectedRowIndexes
-        let added = rows.subtracting(selectedRows)
+        let primary = pointerPrimary(in: rows)
         let wasMulti = selectedRows.count > 1
         selectedRows = rows
         if rows.isEmpty {
             selectedRow = -1; selectionPivot = nil
         } else if rows.count == 1, let only = rows.first {
             selectedRow = only; selectionPivot = only
-        } else if let newlyAdded = added.last ?? added.first {
-            selectedRow = newlyAdded
-            if selectionPivot == nil { selectionPivot = rows.first }
-        } else if !rows.contains(selectedRow) {
-            selectedRow = rows.last ?? -1
+        } else if let primary {
+            selectedRow = primary
+            if selectionPivot.map(rows.contains) != true { selectionPivot = rows.first }
         }
         if wasMulti != (rows.count > 1) {
             table.enumerateAvailableRowViews { _, row in updateAccessories(at: row) }
