@@ -61,11 +61,24 @@ final class ContentPreviewWindow: NSWindowController, NSSearchFieldDelegate, NSW
     private var pending: DispatchWorkItem?
     private var rendered: NSRange?
     private var previewKeys: PreviewKeys?, pdfKeys: PreviewKeys?
+    var onClose: (() -> Void)?
+    private final class PreviewWindow: NSWindow {
+        var onOrderOut: (() -> Void)?
+        override func orderOut(_ sender: Any?) {
+            super.orderOut(sender)
+            onOrderOut?()
+        }
+    }
     init(preview: ExtractedTextPreview, query: String, snapshot: Bool = false) {
         self.preview = preview; index = ContentMatchIndex(preview: preview)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 620), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = PreviewWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 620), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: window)
         window.delegate = self
+        window.onOrderOut = { [weak self] in
+            guard let self else { return }
+            self.request += 1; self.pending?.cancel(); self.pending = nil
+            self.pdfKeys = nil; self.pdfWindow?.close(); self.pdfWindow = nil
+        }
         previewKeys = PreviewKeys(window: window) { [weak self] in self?.close() }
         window.title = URL(fileURLWithPath: preview.path).lastPathComponent + " · " + L10n.text("workspace.textPreview")
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 600, height: 350)
@@ -116,8 +129,16 @@ final class ContentPreviewWindow: NSWindowController, NSSearchFieldDelegate, NSW
         window.center(); updateMatches()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func close() { request += 1; pending?.cancel(); pdfWindow?.close(); super.close() }
-    func windowWillClose(_ notification: Notification) { request += 1; pending?.cancel(); pdfWindow?.close() }
+    override func close() {
+        request += 1; pending?.cancel(); pending = nil
+        previewKeys = nil; pdfKeys = nil; pdfWindow?.close(); pdfWindow = nil
+        super.close()
+    }
+    func windowWillClose(_ notification: Notification) {
+        request += 1; pending?.cancel(); pending = nil
+        previewKeys = nil; pdfKeys = nil; pdfWindow?.close(); pdfWindow = nil
+        onClose?()
+    }
     func controlTextDidChange(_ obj: Notification) { updateMatches() }
     private var longDocument: Bool { preview.text.utf8.count > 200_000 }
     private func updateMatches() {
@@ -190,7 +211,7 @@ final class ContentPreviewWindow: NSWindowController, NSSearchFieldDelegate, NSW
             let document = stamp != nil && stamp == preview.sourceStamp ? PDFDocument(url: url) : nil
             let current = stamp == ContentMatchIndex.currentStamp(url)
             DispatchQueue.main.async {
-                guard let self, self.request == token else { return }
+                guard let self, self.request == token, self.window?.isVisible == true else { return }
                 guard current, let document, let target = document.page(at: page - 1) else { self.status.stringValue = L10n.text("workspace.stalePreview"); return }
                 let view = PDFView(); view.document = document; view.autoScales = true
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 700), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)

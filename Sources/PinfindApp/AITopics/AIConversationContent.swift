@@ -16,8 +16,8 @@ struct AIConversationContent {
         return parts.joined(separator: "\n\n")
     }
     /// Native attributed text, with message bodies treated as literal source material.
-    var displayText: NSAttributedString { displayParts.text }
-    private var displayParts: (text: NSAttributedString, bodies: [NSRange]) {
+    var displayText: NSAttributedString { renderedDisplayParts().text }
+    func renderedDisplayParts() -> (text: NSAttributedString, bodies: [NSRange]) {
         let result = NSMutableAttributedString()
         var bodies = [NSRange]()
         func append(_ value: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = Theme.Ink.primary, spacing: CGFloat = 14) {
@@ -36,11 +36,18 @@ struct AIConversationContent {
         if truncated { append(L10n.local("对话较长，此处仅显示部分内容。完整记录请在原应用查看。", "This is part of a long conversation. View the full record in the original app."), size: 12, color: Theme.Ink.secondary) }
         return (result, bodies)
     }
-    func selectedExcerpts(_ selection: NSRange, now: Date = Date()) -> [WorkExcerpt] {
-        let parts = displayParts
-        guard selection.location != NSNotFound, selection.location <= parts.text.length,
-              selection.length > 0, selection.length <= parts.text.length - selection.location else { return [] }
-        return parts.bodies.enumerated().compactMap { index, body in
+    func selectedExcerpts(_ selection: NSRange, bodies: [NSRange]? = nil, textLength: Int? = nil, now: Date = Date()) -> [WorkExcerpt] {
+        let resolvedBodies: [NSRange]
+        let resolvedLength: Int
+        if let bodies, let textLength {
+            resolvedBodies = bodies; resolvedLength = textLength
+        } else {
+            let parts = renderedDisplayParts()
+            resolvedBodies = parts.bodies; resolvedLength = parts.text.length
+        }
+        guard selection.location != NSNotFound, selection.location <= resolvedLength,
+              selection.length > 0, selection.length <= resolvedLength - selection.location else { return [] }
+        return resolvedBodies.enumerated().compactMap { index, body in
             let intersection = NSIntersectionRange(selection, body)
             guard intersection.length > 0 else { return nil }
             let offset = intersection.location - body.location
@@ -52,8 +59,8 @@ struct AIConversationContent {
 }
 
 /// Plain text only: messages are untrusted content, never rendered as executable HTML.
-final class AIConversationWindow: NSWindowController {
-    var onOpen: (() -> Void)?, onCopy: (() -> Void)?, onResume: (() -> Void)?
+final class AIConversationWindow: NSWindowController, NSWindowDelegate {
+    var onOpen: (() -> Void)?, onCopy: (() -> Void)?, onResume: (() -> Void)?, onClose: (() -> Void)?
     var onCollect: (([WorkExcerpt]) -> Bool)?
     private let status = Theme.label(11, .regular, Theme.Ink.glassDetail)
     let textView = NSTextView()
@@ -63,10 +70,16 @@ final class AIConversationWindow: NSWindowController {
     let collectButton = GlassButton(L10n.local("收集选中文字", "Collect selection"), symbol: "plus")
     private var initialMatch: NSRange?
     private var previewKeys: PreviewKeys?
+    private let renderedBodies: [NSRange]
+    private let renderedLength: Int
     init(content: AIConversationContent, query: String, snapshot: Bool = false) {
         WorkflowTextKeys.installEditingMenu()
+        let parts = content.renderedDisplayParts()
+        renderedBodies = parts.bodies
+        renderedLength = parts.text.length
         let window = ConversationPreviewPanel(contentRect: NSRect(x: 0, y: 0, width: 820, height: 640), styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init(window: window)
+        window.delegate = self
         previewKeys = PreviewKeys(window: window) { [weak self] in self?.close() }
         window.title = content.topic.title + " · " + content.topic.provider.name
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 640, height: 420)
@@ -89,7 +102,7 @@ final class AIConversationWindow: NSWindowController {
         copyButton.onPress = { [weak self] in self?.onCopy?() }
         collectButton.onPress = { [weak self] in
             guard let self else { return }
-            let excerpts = content.selectedExcerpts(self.textView.selectedRange())
+            let excerpts = content.selectedExcerpts(self.textView.selectedRange(), bodies: self.renderedBodies, textLength: self.renderedLength)
             guard !excerpts.isEmpty else { self.showStatus(L10n.local("先选中要保留的对话文字。", "Select the conversation text you want to keep.")); return }
             self.showStatus(self.onCollect?(excerpts) == true ? L10n.local("已加入收集篮，可与文件一起整理为继续资料。", "Added to the collection. Combine with files in a context pack.") : L10n.local("未加入：来源已关闭，或超过 100 项 / 128 KB 摘录上限。", "Not added: source disabled or 100-item / 128 KB excerpt limit reached."))
         }
@@ -101,7 +114,7 @@ final class AIConversationWindow: NSWindowController {
         text.textContainerInset = NSSize(width: 22, height: 16); text.isVerticallyResizable = true
         text.isHorizontallyResizable = false; text.autoresizingMask = .width; text.textContainer?.widthTracksTextView = true
         text.layoutManager?.allowsNonContiguousLayout = true
-        text.textStorage?.setAttributedString(content.displayText); scroll.documentView = text
+        text.textStorage?.setAttributedString(parts.text); scroll.documentView = text
         let card = GlassSection()
         card.translatesAutoresizingMaskIntoConstraints = false; surface.addSubview(card)
         [heading, scroll, status, copyButton, openButton, collectButton].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; surface.addSubview($0) }
@@ -128,6 +141,10 @@ final class AIConversationWindow: NSWindowController {
         if let range = initialMatch {
             textView.setSelectedRange(range); textView.scrollRangeToVisible(range); initialMatch = nil
         }
+    }
+    func windowWillClose(_ notification: Notification) {
+        previewKeys = nil
+        onClose?()
     }
     func showStatus(_ message: String) { status.stringValue = message; status.toolTip = message }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

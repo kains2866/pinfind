@@ -19,8 +19,11 @@ final class SpotlightShortcut: NSObject, ObservableObject {
     private var tap: SpotlightTap?
     private var wakeRetryWork: DispatchWorkItem?
     private var generation = 0
-    private var running = false, sleeping = false, away = false
+    private var running = false, sleeping = false, away = false, screenLocked = false
     private var lastTimeout: TimeInterval?
+    private var unavailableSince: TimeInterval?
+    static let screenLockedNotification = Notification.Name("com.apple.screenIsLocked")
+    static let screenUnlockedNotification = Notification.Name("com.apple.screenIsUnlocked")
 
     init(defaults: UserDefaults = .standard, trusted: @escaping () -> Bool = AXIsProcessTrusted,
          requestAccess: @escaping () -> Void = Permissions.requestShortcutAccess,
@@ -50,6 +53,10 @@ final class SpotlightShortcut: NSObject, ObservableObject {
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             center.addObserver(self, selector: #selector(sessionChanged), name: name, object: nil)
         }
+        let distributed = DistributedNotificationCenter.default()
+        for name in [Self.screenLockedNotification, Self.screenUnlockedNotification] {
+            distributed.addObserver(self, selector: #selector(sessionChanged), name: name, object: nil)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(becameActive), name: NSApplication.didBecomeActiveNotification, object: nil)
         if defaults.bool(forKey: Self.key) { apply(true) }
     }
@@ -57,10 +64,11 @@ final class SpotlightShortcut: NSObject, ObservableObject {
     func stop() {
         running = false
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        DistributedNotificationCenter.default().removeObserver(self)
         NotificationCenter.default.removeObserver(self)
         disconnect()
         state = .off
-        sleeping = false; away = false
+        sleeping = false; away = false; screenLocked = false; unavailableSince = nil
     }
 
     func setEnabled(_ value: Bool) {
@@ -80,18 +88,20 @@ final class SpotlightShortcut: NSObject, ObservableObject {
 
     func retry() {
         guard running, defaults.bool(forKey: Self.key) else { return }
-        lastTimeout = nil
+        lastTimeout = nil; unavailableSince = nil
         install()
     }
 
     @objc private func becameActive(_ note: Notification) { refresh() }
 
     func refresh() {
-        guard running, enabled, !sleeping, !away else { return }
+        guard running, enabled, !sleeping, !away, !screenLocked else { return }
         if !trusted() {
-            if state != .needsAccess { disconnect(); state = .needsAccess }
+            if state != .needsAccess { disconnect(); unavailableSince = nil; state = .needsAccess }
         } else if state == .needsAccess || (state == .active && tap?.active != true) {
             install()
+        } else if state == .unavailable, let since = unavailableSince, now() - since >= timeoutWindow {
+            retry()
         }
     }
 
@@ -101,19 +111,22 @@ final class SpotlightShortcut: NSObject, ObservableObject {
         case NSWorkspace.didWakeNotification: sleeping = false
         case NSWorkspace.sessionDidResignActiveNotification: away = true
         case NSWorkspace.sessionDidBecomeActiveNotification: away = false
+        case Self.screenLockedNotification: screenLocked = true
+        case Self.screenUnlockedNotification: screenLocked = false
         default: return
         }
         guard enabled else { return }
-        if sleeping || away {
+        if sleeping || away || screenLocked {
             disconnect()
+            unavailableSince = nil
             state = .suspended
-        } else if state == .suspended {
+        } else if state == .suspended || state == .unavailable {
             retry()
             if state == .unavailable, wakeRetryDelay > 0 {
                 let token = generation
                 let work = DispatchWorkItem { [weak self] in
                     guard let self, self.running, self.generation == token,
-                          !self.sleeping, !self.away, self.state == .unavailable else { return }
+                          !self.sleeping, !self.away, !self.screenLocked, self.state == .unavailable else { return }
                     self.wakeRetryWork = nil
                     self.install()
                 }
@@ -131,14 +144,14 @@ final class SpotlightShortcut: NSObject, ObservableObject {
 
     private func install() {
         disconnect()
-        guard !sleeping, !away else { state = .suspended; return }
-        guard trusted() else { state = .needsAccess; return }
+        guard !sleeping, !away, !screenLocked else { state = .suspended; return }
+        guard trusted() else { unavailableSince = nil; state = .needsAccess; return }
         tap = connect { [weak self, generation] event in
             guard let self, self.generation == generation, self.running else { return }
             self.receive(event)
         }
-        if tap?.active == true { state = .active }
-        else { disconnect(); state = .unavailable }
+        if tap?.active == true { unavailableSince = nil; state = .active }
+        else { disconnect(); unavailableSince = now(); state = .unavailable }
     }
 
     private func receive(_ event: SpotlightTapEvent) {
@@ -151,14 +164,16 @@ final class SpotlightShortcut: NSObject, ObservableObject {
             let timestamp = now()
             if let previous = lastTimeout, timestamp - previous < timeoutWindow {
                 disconnect()
-                state = trusted() ? .unavailable : .needsAccess
+                if trusted() { unavailableSince = timestamp; state = .unavailable }
+                else { unavailableSince = nil; state = .needsAccess }
             } else {
                 lastTimeout = timestamp
                 install()
             }
         case .disabled, .permissionLost:
             disconnect()
-            state = trusted() ? .unavailable : .needsAccess
+            if trusted() { unavailableSince = now(); state = .unavailable }
+            else { unavailableSince = nil; state = .needsAccess }
         }
     }
 }

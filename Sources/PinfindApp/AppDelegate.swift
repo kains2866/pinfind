@@ -223,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.registerHotKey = { [weak self] code, mask in self?.registerHotKey(keyCode: code, modifiers: mask) ?? false }
             model.onConfigChange = { [weak self] in
                 guard let self else { return }
+                self.refreshFullDiskAccess(reconfigure: false)
                 self.manager?.updateConfig(SettingsPreferences.indexConfig(limited: self.limited))
                 self.externalDrives.scopeChanged()
             }
@@ -265,8 +266,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         else { panel.searchController.toolsBar.mode = .names; panel.searchController.startSearch() }
         panel.show(source: .settings)
     }
+    private func refreshFullDiskAccess(reconfigure: Bool = true) {
+        guard limited, Permissions.hasFullDiskAccess() else { return }
+        limited = false
+        if reconfigure {
+            manager?.updateConfig(SettingsPreferences.indexConfig(limited: false))
+        }
+    }
     func menuWillOpen(_ menu: NSMenu) {
         defer { MenuIcons.decorate(menu) }
+        refreshFullDiskAccess()
         spotlightShortcut.refresh()
         refreshSpotlightMenuItem()
         refreshExtensionMenu()
@@ -331,7 +340,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reopenRequested(Notification(name: Self.showRequest)); return true
     }
     @objc private func openPermissions() { Permissions.openSettings() }
-    @objc private func rescan() { manager?.rescan() }
+    @objc private func rescan() {
+        refreshFullDiskAccess()
+        manager?.rescan()
+    }
     @MainActor @objc private func checkUpdates() { UpdateManager.shared.check() }
     @MainActor private var updateBlocker: UpdateBlocker? {
         if NSApp.modalWindow != nil || NSApp.windows.contains(where: { $0.attachedSheet != nil }) ||

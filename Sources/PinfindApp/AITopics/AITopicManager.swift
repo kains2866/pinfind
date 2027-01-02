@@ -28,7 +28,10 @@ final class AITopicManager: ObservableObject {
     private var selectedProviders = Set(AITopicProvider.allCases)
     private var searchEnabled = false
     private var lifecycle = 0, queryGeneration = 0
-    private var active = false, suspended = false
+    private var active = false, suspended = false, clearingCache = false
+    private var watchedRoots = Set<String>()
+    private var canonicalCodex = "", canonicalClaude = "", canonicalWorkbuddy = ""
+    private var canonicalDesktops: [String] = []
     private var writer: AITopicIndex?, reader: AITopicIndex?
     private var importer: AITopicIndexer?
     private var importerLifecycle: Int?
@@ -106,6 +109,7 @@ final class AITopicManager: ObservableObject {
     /// Drop only this app's derived cache, after both owner queues have closed their connections.
     func clearCache() {
         guard !clearing else { return }
+        locked { clearingCache = true }
         setEnabled(false); stop(); clearing = true
         writerQueue.async { [weak self] in
             guard let self else { return }
@@ -120,8 +124,10 @@ final class AITopicManager: ObservableObject {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                self.locked { self.clearingCache = false }
                 self.clearing = false; self.count = 0; self.diskBytes = 0; self.indexing = false
-                self.failed = failed; self.start(); self.onChange?()
+                self.start()
+                self.failed = failed; self.onChange?()
             }
         }
     }
@@ -150,25 +156,11 @@ final class AITopicManager: ObservableObject {
         databaseWatcher?.stop(); databaseWatcher = nil
         codexDatabaseWatcher?.stop(); codexDatabaseWatcher = nil
         syncQueue = AITopicSyncQueue(); failedProviders.removeAll()
+        watchedRoots.removeAll()
+        readerQueue.async { [weak self] in self?.reader = nil }
         onAvailabilityChange?()
         guard usable else { indexing = false; failed = false; onChange?(); return }
-        // Enabled installations may create their data directory after Pinfind starts.
-        var roots: [String] = []
-        if providers.contains(.codex) { roots.append(locations.codex.path) }
-        if providers.contains(.claude) { roots.append(contentsOf: [locations.claude.path] + locations.claudeDesktopRoots.map(\.path)) }
-        if providers.contains(.workbuddy) { roots.append(locations.workbuddy.path) }
-        roots = roots.map { path in
-            var url = URL(fileURLWithPath: path)
-            while !FileManager.default.fileExists(atPath: url.path) && url.path != "/" { url.deleteLastPathComponent() }
-            return url.path
-        }
-        watcher = FSWatcher(paths: Array(Set(roots)), sinceWhen: FSWatcher.currentEventId(), latency: 0.15, queue: eventQueue) { [weak self] changes, rescan in
-            guard let self else { return }
-            let changed = rescan ? providers : Set(providers.filter { provider in changes.contains { self.affectsTopics($0.path, provider: provider) } })
-            guard !changed.isEmpty else { return }
-            DispatchQueue.main.async { [weak self] in self?.databaseWatcher?.rescan(); self?.requestRefresh(providers: changed) }
-        }
-        _ = watcher?.start()
+        installWatcher(for: providers)
         if providers.contains(.codex) {
             codexDatabaseWatcher = AITopicFileWatcher(paths: codexDatabasePaths(), queue: eventQueue) { [weak self] in
                 DispatchQueue.main.async { [weak self] in self?.requestRefresh(providers: [.codex]) }
@@ -180,12 +172,47 @@ final class AITopicManager: ObservableObject {
                 DispatchQueue.main.async { [weak self] in self?.requestRefresh(providers: [.workbuddy]) }
             }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.requestRefresh() }
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.refreshWatchedRootsIfNeeded()
+            self.requestRefresh()
+        }
         requestRefresh(immediate: true)
+    }
+    private func providerRoots(for providers: Set<AITopicProvider>) -> [String] {
+        var roots: [String] = []
+        if providers.contains(.codex) { roots.append(locations.codex.path) }
+        if providers.contains(.claude) { roots.append(contentsOf: [locations.claude.path] + locations.claudeDesktopRoots.map(\.path)) }
+        if providers.contains(.workbuddy) { roots.append(locations.workbuddy.path) }
+        // Only watch existing provider directories; never walk up to ~/Library/Application Support or $HOME.
+        return Array(Set(roots.filter { FileManager.default.fileExists(atPath: $0) })).sorted()
+    }
+    private func installWatcher(for providers: Set<AITopicProvider>) {
+        watcher?.stop(); watcher = nil
+        canonicalCodex = Self.canonicalPath(locations.codex.path)
+        canonicalClaude = Self.canonicalPath(locations.claude.path)
+        canonicalDesktops = locations.claudeDesktopRoots.map { Self.canonicalPath($0.path) }
+        canonicalWorkbuddy = Self.canonicalPath(locations.workbuddy.path)
+        let existing = providerRoots(for: providers)
+        watchedRoots = Set(existing)
+        guard !existing.isEmpty else { return }
+        watcher = FSWatcher(paths: existing, sinceWhen: FSWatcher.currentEventId(), latency: 0.15, queue: eventQueue) { [weak self] changes, rescan in
+            guard let self else { return }
+            let changed = rescan ? providers : Set(providers.filter { provider in changes.contains { self.affectsTopics($0.path, provider: provider) } })
+            guard !changed.isEmpty else { return }
+            DispatchQueue.main.async { [weak self] in self?.databaseWatcher?.rescan(); self?.requestRefresh(providers: changed) }
+        }
+        _ = watcher?.start()
+    }
+    private func refreshWatchedRootsIfNeeded() {
+        let providers = activeProviders
+        guard started && isEnabled && !providers.isEmpty else { return }
+        let existing = Set(providerRoots(for: providers))
+        if existing != watchedRoots { installWatcher(for: providers) }
     }
     func visibilityChanged(_ value: Bool) {
         visible = value
-        if value { refreshProviderAvailability() }
+        if value { refreshProviderAvailability(); refreshWatchedRootsIfNeeded() }
         if value { userActivity() }
         if value { requestRefresh(immediate: true) }
         else { locked { queryGeneration += 1 } }
@@ -196,9 +223,8 @@ final class AITopicManager: ObservableObject {
     }
     private func affectsTopics(_ path: String, provider: AITopicProvider) -> Bool {
         let path = Self.canonicalPath(path)
-        let codex = Self.canonicalPath(locations.codex.path), claude = Self.canonicalPath(locations.claude.path)
-        let desktops = locations.claudeDesktopRoots.map { Self.canonicalPath($0.path) }
-        let workbuddy = Self.canonicalPath(locations.workbuddy.path)
+        let codex = canonicalCodex, claude = canonicalClaude
+        let desktops = canonicalDesktops, workbuddy = canonicalWorkbuddy
         if provider == .workbuddy { return path == workbuddy || path == workbuddy + "/projects" || path.hasPrefix(workbuddy + "/projects/") ||
             path == workbuddy + "/storage" || path == workbuddy + "/storage/skeleton" || path == workbuddy + "/storage/skeleton/account-snapshot.json" ||
             ["workbuddy.db", "workbuddy.db-wal"].contains(URL(fileURLWithPath: path).lastPathComponent) && URL(fileURLWithPath: path).deletingLastPathComponent().path == workbuddy }
@@ -381,8 +407,9 @@ final class AITopicManager: ObservableObject {
         let (token, providers) = locked { (lifecycle, selectedProviders) }
         readerQueue.async { [weak self] in
             guard let self else { return }
+            let allowed = self.locked { !self.clearingCache && self.searchEnabled && self.lifecycle == token }
             var total = 0
-            if !providers.isEmpty, FileManager.default.fileExists(atPath: self.url.path) {
+            if allowed, !providers.isEmpty, FileManager.default.fileExists(atPath: self.url.path) {
                 do {
                     if self.reader == nil { self.reader = try AITopicIndex(url: self.url, readOnly: true) }
                     total = try self.reader!.count(providers: self.searchableProviders(providers, index: self.reader!))
@@ -398,6 +425,11 @@ final class AITopicManager: ObservableObject {
         let token = locked { lifecycle }
         readerQueue.async { [weak self] in
             guard let self else { return }
+            let allowed = self.locked { !self.clearingCache && self.searchEnabled && self.lifecycle == token }
+            guard allowed else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
             if self.reader == nil { self.reader = try? AITopicIndex(url: self.url, readOnly: true) }
             let topic = try? self.reader?.topic(key)
             let providers = self.reader.map { self.searchableProviders(self.activeProviders, index: $0) } ?? []

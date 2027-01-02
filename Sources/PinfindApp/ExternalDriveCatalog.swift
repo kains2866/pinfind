@@ -168,6 +168,7 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     }
     deinit {
         progressTimer?.invalidate(); monitor.stop()
+        approvalRecoveryWork.forEach { $0.cancel() }; approvalRecoveryWork.removeAll()
         sessions.values.forEach { $0.index.stop() }
     }
     private func configurationChanged() {
@@ -215,8 +216,8 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     func remove(_ uuid: String) {
         guard usable, preferences.drives.contains(where: { $0.id == uuid }) else { return }
         discardIndex(uuid); preferences.drives.removeAll { $0.id == uuid }
-        // Keep the mounted volume suppressed until its next mount notification.
-        removedUntilDisconnect.insert(uuid)
+        // Keep a currently mounted volume suppressed until its next disconnect/mount cycle.
+        if volumes[uuid] != nil { removedUntilDisconnect.insert(uuid) }
         volumes.removeValue(forKey: uuid)
         persist(); publish()
     }
@@ -298,7 +299,7 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
             let suppressed = withSessions { unmountingVolumes.contains(record.id) || (volume.map { ejectingDevices.contains($0.device) } ?? false) }
             let online = volume != nil && !suppressed
             let old = withSessions { sessions[record.id] }
-            if !usable || !record.enabled || !online || old?.path != record.path {
+            if !usable || !record.enabled || !online || old?.online == false || old?.path != record.path {
                 if let old {
                     if old.online { old.index.stop() }
                     _ = withSessions { sessions.removeValue(forKey: record.id) }
@@ -319,9 +320,11 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
         }
         publish()
     }
+    var approvalRecoveryDelay: TimeInterval = 5.0
+    private var approvalRecoveryWork: [DispatchWorkItem] = []
     /// Called synchronously from Disk Arbitration before its approval is returned.
     func prepareToEject(device: String) {
-        prepareApproval {
+        prepareApproval(devices: [device], uuids: []) {
             let affected = sessions.filter { $0.value.online && $0.value.device == device }
             if !affected.isEmpty { ejectingDevices.insert(device) }
             for uuid in affected.keys { sessions[uuid]?.online = false; approvalsInProgress.insert(uuid) }
@@ -330,12 +333,12 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     }
     func prepareToUnmount(uuid: String) {
         let uuid = uuid.uppercased()
-        prepareApproval {
+        prepareApproval(devices: [], uuids: [uuid]) {
             let affected = sessions.filter { $0.key == uuid && $0.value.online }
             if !affected.isEmpty { unmountingVolumes.insert(uuid); sessions[uuid]?.online = false; approvalsInProgress.insert(uuid) }; return affected
         }
     }
-    private func prepareApproval(_ affectedSessions: () -> [String: Session]) {
+    private func prepareApproval(devices: [String], uuids: [String], _ affectedSessions: () -> [String: Session]) {
         let affected = withSessions(affectedSessions)
         guard !affected.isEmpty else { return }
         for session in affected.values { session.index.stop() }
@@ -344,6 +347,19 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.stopped else { return }
             self.publish()
+            guard self.approvalRecoveryDelay > 0 else { return }
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.stopped, self.usable else { return }
+                let stillSuppressed = self.withSessions {
+                    var cleared = false
+                    for device in devices where self.ejectingDevices.remove(device) != nil { cleared = true }
+                    for uuid in uuids where self.unmountingVolumes.remove(uuid) != nil { cleared = true }
+                    return cleared
+                }
+                if stillSuppressed { self.discoverVolumes() }
+            }
+            self.approvalRecoveryWork.append(work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + self.approvalRecoveryDelay, execute: work)
         }
     }
     func searchSources() -> [SearchSource] {

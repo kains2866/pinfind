@@ -8,12 +8,25 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
     var selectedRevision: (() -> Revision?)?
     var onKey: ((NSEvent) -> Bool)?
     var onDismiss: (() -> Void)?
+    var onResignActive: (() -> Void)?
     private(set) var displayedURL: URL?
     private(set) var reloadCount = 0
     private var keys: PreviewKeys?
+    private var resignObserver: NSObjectProtocol?
     private var pending: DispatchWorkItem?
     private var displayedRevision: Revision?
     var isVisible: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
+    private func observeResignActive() {
+        guard resignObserver == nil else { return }
+        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.displayedURL != nil || self.isVisible else { return }
+            self.close(returnToOwner: false)
+            self.onResignActive?()
+        }
+    }
+    private func stopObservingResignActive() {
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver); self.resignObserver = nil }
+    }
     func toggle() {
         if isVisible { close(returnToOwner: true) }
         else if let url = selectedURL?(), LocalFileAccess.metadata(url.path, allowDirectory: true) != nil {
@@ -23,13 +36,15 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
             // Quick Look can still think the inactive panel is open after an explicit order-out.
             if !panel.isVisible { panel.order(.above, relativeTo: 0) }
             keys = PreviewKeys(window: panel) { [weak self] in self?.close(returnToOwner: true) }
+            observeResignActive()
             panel.reloadData(); reloadCount += 1
         }
     }
-    deinit { pending?.cancel() }
+    deinit { pending?.cancel(); stopObservingResignActive() }
     func close(returnToOwner: Bool = false) {
         let wasVisible = isVisible
         pending?.cancel(); pending = nil
+        stopObservingResignActive()
         keys = nil; displayedURL = nil; displayedRevision = nil
         if wasVisible, let panel = QLPreviewPanel.shared() {
             let wasKey = panel.isKeyWindow
@@ -42,6 +57,7 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
     }
     func windowWillClose(_ notification: Notification) {
         let hadPreview = displayedURL != nil
+        stopObservingResignActive()
         keys = nil; pending?.cancel(); pending = nil; displayedURL = nil; displayedRevision = nil
         if hadPreview { DispatchQueue.main.async { [weak self] in self?.onDismiss?() } }
     }
@@ -50,14 +66,16 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
         displayedRevision = selectedRevision?()
         panel.dataSource = self; panel.delegate = self
         keys = PreviewKeys(window: panel) { [weak self] in self?.close(returnToOwner: true) }
+        observeResignActive()
     }
     func end(_ panel: QLPreviewPanel) {
+        stopObservingResignActive()
         keys = nil; pending?.cancel(); pending = nil; panel.dataSource = nil; panel.delegate = nil
     }
     func refresh() {
         guard isVisible else { return }
         pending?.cancel(); pending = nil
-        guard let url = selectedURL?() else { close(); return }
+        guard let url = selectedURL?() else { close(returnToOwner: true); return }
         let revision = selectedRevision?()
         guard url != displayedURL || revision != displayedRevision else { return }
         // Index refreshes often reselect the same row. Do not restart the preview
