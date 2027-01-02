@@ -161,7 +161,7 @@ final class ContentEngine {
                 for (source, version, root) in work {
                     if token.cancelled { break }
                     worker.completed[source.id] = nil
-                    var fingerprints = try db.fingerprints(source: source.id, cancelled: { token.cancelled })
+                    var cached = try db.metadata(source: source.id, cancelled: { token.cancelled })
                     var stable = true
                     try Self.visitCandidates(source, folders: folders, options: options, cancelled: { token.cancelled }) { batch in
                         let count = batch.count
@@ -169,10 +169,15 @@ final class ContentEngine {
                         var reported = 0
                         for (i, item) in batch.enumerated() {
                             if token.cancelled { break }
-                            let previous = fingerprints.removeValue(forKey: item.relative)
-                            let record = autoreleasepool { worker.read(item, previous: previous, options: options, token: token, stable: &stable) }
+                            let previous = cached.removeValue(forKey: item.relative)
+                            let outcome = autoreleasepool { worker.read(item, previous: previous, options: options, token: token, stable: &stable) }
                             if token.cancelled { break }
-                            if let record {
+                            switch outcome {
+                            case .unchanged: break
+                            case .syncMetadata(let mtime, let size):
+                                try db.syncMetadata(source: item.source, path: item.relative, mtime: mtime, size: size)
+                                changed = true
+                            case .record(let record):
                                 try db.put(record); changed = true
                                 if !publishedFirstContent && !record.text.isEmpty {
                                     publishedFirstContent = true
@@ -196,8 +201,8 @@ final class ContentEngine {
                     }
                     // A cancelled or changing listing cannot establish that a cached file was deleted.
                     guard !token.cancelled, stable, source.store.read({ source.store.version == version && source.store.rootPath == root }) else { continue }
-                    if !fingerprints.isEmpty {
-                        try db.remove(source: source.id, paths: Array(fingerprints.keys)); changed = true
+                    if !cached.isEmpty {
+                        try db.remove(source: source.id, paths: Array(cached.keys)); changed = true
                     }
                     worker.completed[source.id] = Pass(store: source.store, version: version, root: root,
                         folders: folders, options: options, finished: worker.clock())
@@ -208,23 +213,36 @@ final class ContentEngine {
             } catch { DispatchQueue.main.async { self?.settings.error = error.localizedDescription } }
         }
     }
-    private func read(_ item: ContentCandidate, previous: String?, options: ExtractionOptions,
-                             token: ContentCancellation, stable: inout Bool) -> ContentRecord? {
+    private enum ReadOutcome {
+        case unchanged
+        case syncMetadata(mtime: UInt32, size: UInt64)
+        case record(ContentRecord)
+    }
+    private func read(_ item: ContentCandidate, previous: (fingerprint: String, mtime: UInt32, size: UInt64)?, options: ExtractionOptions,
+                             token: ContentCancellation, stable: inout Bool) -> ReadOutcome {
         let url = URL(fileURLWithPath: item.path)
         let suffix = (url.pathExtension.lowercased() == "pdf" ? "#positions-v2" : "") + "#" + options.fingerprint
+        let stat = LocalFileAccess.metadata(url.path)
         let stamp = try? ContentExtractor.stamp(url)
+        let diskMtime = stat.map { UInt32(max(0, $0.st_mtimespec.tv_sec)) } ?? item.mtime
+        let diskSize = stat.map { UInt64(max(0, $0.st_size)) } ?? item.size
         let fingerprint = (stamp ?? "unavailable") + suffix
-        guard fingerprint != previous else { return nil }
+        if let previous, fingerprint == previous.fingerprint {
+            if previous.mtime != diskMtime || previous.size != diskSize {
+                return .syncMetadata(mtime: diskMtime, size: diskSize)
+            }
+            return .unchanged
+        }
         let output: ExtractedContent
         do {
             output = try ContentExtractor(progress: pdfProgress).extract(url, options: options, cancelled: { token.cancelled })
         } catch {
             output = ExtractedContent(text: "", category: "skipped", note: String(describing: error))
         }
-        guard !token.cancelled, (try? ContentExtractor.stamp(url)) == stamp else { stable = false; return nil }
-        return ContentRecord(source: item.source, path: item.relative, fingerprint: fingerprint,
+        guard !token.cancelled, (try? ContentExtractor.stamp(url)) == stamp else { stable = false; return .unchanged }
+        return .record(ContentRecord(source: item.source, path: item.relative, fingerprint: fingerprint,
                              text: output.text, category: output.category, note: output.note,
-                             mtime: item.mtime, size: item.size, segments: output.segments)
+                             mtime: diskMtime, size: diskSize, segments: output.segments))
     }
     static func candidates(_ source: SearchSource, folders: [String], options: ExtractionOptions, cancelled: () -> Bool) -> [ContentCandidate] {
         var result = [ContentCandidate]()

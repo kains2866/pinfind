@@ -71,22 +71,60 @@ public final class GitHubUpdateClient {
     }
     public func download(_ manifest: UpdateManifest, progress: @escaping (Double) -> Void) async throws -> URL {
         guard PinfindUpdateTrust.allowsArchive(manifest.url) else { throw UpdateFailure.integrity }
-        return try await withCheckedThrowingContinuation { continuation in
-            let delegate = GitHubArchiveDownload(size: manifest.size, progress: progress) { continuation.resume(with: $0) }
-            let session = URLSession(configuration: configuration(), delegate: delegate, delegateQueue: nil)
-            session.downloadTask(with: manifest.url).resume()
+        let handle = GitHubDownloadHandle()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let delegate = GitHubArchiveDownload(size: manifest.size, progress: progress) { continuation.resume(with: $0) }
+                let session = URLSession(configuration: configuration(), delegate: delegate, delegateQueue: nil)
+                let task = session.downloadTask(with: manifest.url)
+                if handle.attach(session: session, task: task) {
+                    task.resume()
+                } else {
+                    delegate.cancel(session)
+                }
+            }
+        } onCancel: {
+            handle.cancel()
         }
+    }
+}
+
+private final class GitHubDownloadHandle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: URLSession?
+    private var task: URLSessionDownloadTask?
+    private var cancelled = false
+    func attach(session: URLSession, task: URLSessionDownloadTask) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if cancelled { return false }
+        self.session = session; self.task = task
+        return true
+    }
+    func cancel() {
+        let pair: (URLSession?, URLSessionDownloadTask?) = {
+            lock.lock(); defer { lock.unlock() }
+            cancelled = true
+            let result = (session, task)
+            session = nil; task = nil
+            return result
+        }()
+        pair.1?.cancel()
+        pair.0?.invalidateAndCancel()
     }
 }
 
 private final class GitHubArchiveDownload: GitHubRedirects, URLSessionDownloadDelegate {
     let size: Int64
     let progress: (Double) -> Void
+    private let lock = NSLock()
     var completion: ((Result<URL, Error>) -> Void)?
     var lastPercent = -1
     var oversized = false
     init(size: Int64, progress: @escaping (Double) -> Void, completion: @escaping (Result<URL, Error>) -> Void) {
         self.size = size; self.progress = progress; self.completion = completion
+    }
+    func cancel(_ session: URLSession) {
+        finish(session, .failure(CancellationError()))
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
@@ -108,7 +146,11 @@ private final class GitHubArchiveDownload: GitHubRedirects, URLSessionDownloadDe
         if error != nil { finish(session, .failure(oversized ? UpdateFailure.integrity : UpdateFailure.network)) }
     }
     private func finish(_ session: URLSession, _ result: Result<URL, Error>) {
-        let callback = completion; completion = nil; callback?(result); session.finishTasksAndInvalidate()
+        let callback: ((Result<URL, Error>) -> Void)? = {
+            lock.lock(); defer { lock.unlock() }
+            let current = completion; completion = nil; return current
+        }()
+        callback?(result); session.finishTasksAndInvalidate()
     }
 }
 

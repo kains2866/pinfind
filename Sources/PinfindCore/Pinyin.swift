@@ -44,7 +44,8 @@ public final class Pinyin {
                 hasHan = true; let k = Int(scalar - 0x4e00), a = Int(offsets[k]), z = Int(offsets[k+1])
                 if a < z { full.append(contentsOf: bytes[a..<z]); initials.append(bytes[a]) }
             } else {
-                for j in i..<(i+width) { full.append(name[j]); initials.append(name[j]) }
+                let lowered = String(decoding: UnsafeBufferPointer(start: name.baseAddress?.advanced(by: i), count: width), as: UTF8.self).lowercased()
+                full.append(contentsOf: lowered.utf8); initials.append(contentsOf: lowered.utf8)
             }
             i += width
         }

@@ -33,11 +33,45 @@ public final class UpdateClient {
     // The returned directory belongs to the caller and must be removed after use.
     public func download(_ manifest: UpdateManifest, progress: @escaping (Double) -> Void) async throws -> URL {
         guard UpdateManifest.validURL(manifest.url, allowLocalhost: allowLocalhost) else { throw UpdateFailure.other }
-        return try await withCheckedThrowingContinuation { continuation in
-            let delegate = UpdateDownload(size: manifest.size, progress: progress) { continuation.resume(with: $0) }
-            let session = URLSession(configuration: configuration(), delegate: delegate, delegateQueue: nil)
-            session.downloadTask(with: manifest.url).resume()
+        let handle = UpdateDownloadHandle()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let delegate = UpdateDownload(size: manifest.size, progress: progress) { continuation.resume(with: $0) }
+                let session = URLSession(configuration: configuration(), delegate: delegate, delegateQueue: nil)
+                let task = session.downloadTask(with: manifest.url)
+                if handle.attach(session: session, task: task) {
+                    task.resume()
+                } else {
+                    delegate.cancel(session)
+                }
+            }
+        } onCancel: {
+            handle.cancel()
         }
+    }
+}
+
+private final class UpdateDownloadHandle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var session: URLSession?
+    private var task: URLSessionDownloadTask?
+    private var cancelled = false
+    func attach(session: URLSession, task: URLSessionDownloadTask) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if cancelled { return false }
+        self.session = session; self.task = task
+        return true
+    }
+    func cancel() {
+        let pair: (URLSession?, URLSessionDownloadTask?) = {
+            lock.lock(); defer { lock.unlock() }
+            cancelled = true
+            let result = (session, task)
+            session = nil; task = nil
+            return result
+        }()
+        pair.1?.cancel()
+        pair.0?.invalidateAndCancel()
     }
 }
 
@@ -50,10 +84,14 @@ private class UpdateNoRedirect: NSObject, URLSessionTaskDelegate {
 private final class UpdateDownload: UpdateNoRedirect, URLSessionDownloadDelegate {
     private let size: Int64
     private let progress: (Double) -> Void
+    private let lock = NSLock()
     private var completion: ((Result<URL, Error>) -> Void)?
     private var failure: UpdateFailure?
     init(size: Int64, progress: @escaping (Double) -> Void, completion: @escaping (Result<URL, Error>) -> Void) {
         self.size = size; self.progress = progress; self.completion = completion
+    }
+    func cancel(_ session: URLSession) {
+        finish(session, .failure(CancellationError()))
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         if totalBytesWritten > size { failure = .integrity; downloadTask.cancel() }
@@ -76,7 +114,10 @@ private final class UpdateDownload: UpdateNoRedirect, URLSessionDownloadDelegate
         if let error { finish(session, .failure(failure ?? (error is URLError ? UpdateFailure.network : UpdateFailure.other))) }
     }
     private func finish(_ session: URLSession, _ result: Result<URL, Error>) {
-        let callback = completion; completion = nil
+        let callback: ((Result<URL, Error>) -> Void)? = {
+            lock.lock(); defer { lock.unlock() }
+            let current = completion; completion = nil; return current
+        }()
         callback?(result); session.finishTasksAndInvalidate()
     }
 }
