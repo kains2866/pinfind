@@ -375,7 +375,7 @@ final class PinfindUpdateTests: XCTestCase {
 
     #if PINFIND_SPARKLE
     @MainActor func testRetryQuitRefreshesBlockerAndConfirmsOnceClear() throws {
-        let release = try PinfindRelease.parse(response(), current: "1.0.9")
+        let release = try XCTUnwrap(PinfindRelease.parse(response(), current: "1.0.9"))
         let offer = try XCTUnwrap(release.installation)
         var activeBlocker: UpdateBlocker? = .writing
         var phases: [TransferPhase] = []
