@@ -6,8 +6,8 @@ struct IdleFileItem: Equatable {
     let path: String
     let name: String
     let parentPath: String
-    let favorite: FileFavorite?
-    var isFavorite: Bool { favorite != nil }
+    let favoriteForValidation: FileFavorite?
+    let isFavorite: Bool
     let isOnline: Bool
 }
 
@@ -282,7 +282,7 @@ final class StateView: FlippedView {
 
         let home = NSHomeDirectory()
         let fileRows = data.files.prefix(5).map { item -> IdleRowButton in
-            let unavailable = L10n.text(item.isFavorite ? "file.unavailable" : "source.offline")
+            let unavailable = L10n.text(item.favoriteForValidation != nil ? "file.unavailable" : "source.offline")
             let icon: NSImage? = item.isOnline
                 ? NSWorkspace.shared.icon(forFile: item.path)
                 : Theme.symbol("doc", size: 14, weight: .regular)
@@ -299,7 +299,11 @@ final class StateView: FlippedView {
             return row
         }
         filesColumn.isHidden = fileRows.isEmpty
-        filesColumn.configure(title: L10n.local("收藏与最近打开", "Favorites & Recent"), rows: fileRows)
+        let title: String
+        if !data.files.contains(where: \.isFavorite) { title = L10n.local("最近打开", "Recently Opened") }
+        else if data.files.allSatisfy(\.isFavorite) { title = L10n.local("收藏文件", "Favorite Files") }
+        else { title = L10n.local("收藏与最近打开", "Favorites & Recent") }
+        filesColumn.configure(title: title, rows: fileRows)
         needsLayout = true
     }
     func updateCount(_ count: Int) { self.count = count; body.stringValue = L10n.text("indexing.body", Presentation.countText(count)) }

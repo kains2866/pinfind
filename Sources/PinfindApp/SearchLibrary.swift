@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import PinfindCore
 
@@ -49,8 +50,28 @@ struct RecentFile: Codable, Equatable {
     }
 }
 
+enum HistoryOption: String {
+    case recordSearchHistory, recordRecentFiles
+    case showHomeSearches, showHomeFavorites, showHomeRecentFiles
+
+    static let recordingChanged = Notification.Name("io.github.kains2866.pinfind.recordingChanged")
+    static let historyCleared = Notification.Name("io.github.kains2866.pinfind.historyCleared")
+
+    static func clearAll(in defaults: UserDefaults) {
+        for key in ["search.history", "search.recentFiles", "search.usage"] { defaults.removeObject(forKey: key) }
+        // Invalidate every live cache before asking the home screen to read it again.
+        NotificationCenter.default.post(name: historyCleared, object: defaults)
+        NotificationCenter.default.post(name: SettingsPreferences.homeActivityChanged, object: defaults)
+    }
+
+    func enabled(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: rawValue) as? Bool ?? true
+    }
+}
+
 final class SearchLibrary {
     private let defaults: UserDefaults
+    private var clearObserver: AnyCancellable?
     private(set) var favorites: [SavedSearch]
     private(set) var history: [SavedSearch]
     private(set) var recentFiles: [RecentFile]
@@ -71,31 +92,33 @@ final class SearchLibrary {
         } else {
             recentFiles = []
         }
+        clearObserver = NotificationCenter.default.publisher(for: HistoryOption.historyCleared, object: defaults).sink { [weak self] _ in
+            self?.history = []; self?.recentFiles = []
+        }
     }
     func toggleFavorite(_ value: SavedSearch) {
         if let i = favorites.firstIndex(of: value) { favorites.remove(at: i) }
         else { favorites.insert(value, at: 0); favorites = Array(favorites.prefix(50)) }
-        persist()
+        persist(favorites, key: "search.favorites")
     }
     func record(_ value: SavedSearch) {
-        guard !value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard HistoryOption.recordSearchHistory.enabled(in: defaults),
+              !value.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         history.removeAll { $0 == value }; history.insert(value, at: 0)
-        history = Array(history.prefix(20)); persist()
+        history = Array(history.prefix(20)); persist(history, key: "search.history")
     }
     func recordOpened(sourceID: String, path: String, at date: Date = Date()) {
-        guard !sourceID.isEmpty, path.hasPrefix("/") else { return }
+        guard HistoryOption.recordRecentFiles.enabled(in: defaults), !sourceID.isEmpty, path.hasPrefix("/") else { return }
         let entry = RecentFile(sourceID: sourceID, path: path, openedAt: date)
         recentFiles.removeAll { $0.sourceID == entry.sourceID && $0.path == entry.path }
         recentFiles.insert(entry, at: 0)
         recentFiles = Array(recentFiles.prefix(12))
-        persist()
+        persist(recentFiles, key: "search.recentFiles")
     }
-    func clearHistory() { history = []; persist() }
-    func clearRecentFiles() { recentFiles = []; persist() }
-    private func persist() {
-        if let data = try? JSONEncoder().encode(favorites) { defaults.set(data, forKey: "search.favorites") }
-        if let data = try? JSONEncoder().encode(history) { defaults.set(data, forKey: "search.history") }
-        if let data = try? JSONEncoder().encode(recentFiles) { defaults.set(data, forKey: "search.recentFiles") }
+    func clearHistory() { history = []; defaults.removeObject(forKey: "search.history") }
+    func clearRecentFiles() { recentFiles = []; defaults.removeObject(forKey: "search.recentFiles") }
+    private func persist<T: Encodable>(_ value: T, key: String) {
+        if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
     }
 }
 

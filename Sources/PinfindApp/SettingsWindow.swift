@@ -90,7 +90,7 @@ final class SettingsModel: ObservableObject {
         indexUserLibrary = snapshot || defaults.bool(forKey: "indexUserLibrary")
         indexSystemDirs = snapshot || defaults.bool(forKey: "indexSystemDirs")
         previewWithSpace = snapshot ? true : (preferences.object(forKey: "previewWithSpace") as? Bool ?? true)
-        showHomeActivity = snapshot ? true : (preferences.object(forKey: "showHomeActivity") as? Bool ?? true)
+        showHomeActivity = preferences.object(forKey: "showHomeActivity") as? Bool ?? true
         excludedExtensionsText = snapshot ? "" : (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
         pinyinEnabled = snapshot ? true : defaults.bool(forKey: "pinyinEnabled")
         excludedPaths = snapshot ? [] : ExcludedFolders.adding(defaults.stringArray(forKey: "userExcludedPaths") ?? [], to: [])
@@ -186,6 +186,21 @@ final class SettingsModel: ObservableObject {
         showHomeActivity = enabled
         preferences.set(enabled, forKey: "showHomeActivity")
         NotificationCenter.default.post(name: SettingsPreferences.homeActivityChanged, object: preferences)
+    }
+    func historyEnabled(_ option: HistoryOption) -> Bool { option.enabled(in: preferences) }
+    func setHistoryOption(_ option: HistoryOption, _ enabled: Bool) {
+        guard historyEnabled(option) != enabled else { return }
+        objectWillChange.send()
+        preferences.set(enabled, forKey: option.rawValue)
+        switch option {
+        case .recordSearchHistory, .recordRecentFiles:
+            NotificationCenter.default.post(name: HistoryOption.recordingChanged, object: preferences, userInfo: ["option": option])
+        case .showHomeSearches, .showHomeFavorites, .showHomeRecentFiles:
+            NotificationCenter.default.post(name: SettingsPreferences.homeActivityChanged, object: preferences)
+        }
+    }
+    func clearAllHistory() {
+        HistoryOption.clearAll(in: preferences)
     }
     var hasPendingExcludedExtensions: Bool {
         excludedExtensionsText != (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
@@ -368,6 +383,7 @@ struct AboutSettingsView: View {
 
 private struct SettingsForm: View {
     @ObservedObject var model: SettingsModel
+    @State private var showingPrivacy = false
     var appExtension: ApplicationExtension?
     var externalDrives: ExternalDriveCatalog
     var window: () -> NSWindow?
@@ -435,11 +451,17 @@ private struct SettingsForm: View {
                     SettingsOptionLabel(L10n.text("settings.previewSpace"), symbol: "eye", note: L10n.text("settings.previewSpaceHint"))
                 }.settingsRow(minHeight: 42, verticalPadding: 6)
                 Toggle(isOn: Binding(get: { model.showHomeActivity }, set: model.setShowHomeActivity)) {
-                    SettingsOptionLabel(L10n.local("空搜索页显示最近记录与收藏", "Show recent activity and favorites on home"),
+                    SettingsOptionLabel(L10n.local("首页显示记录与收藏", "History & favorites on home"),
                                         symbol: "clock.arrow.circlepath")
                 }
-                .help(L10n.local("搜索框为空时展示最近搜索、收藏与最近打开的文件", "Show recent searches, favorites, and recently opened files when the search box is empty"))
+                .toggleStyle(SettingsToggleStyle {
+                    Button(L10n.local("隐私与历史记录…", "Privacy & History…")) { showingPrivacy = true }
+                        .buttonStyle(SettingsButtonStyle()).fixedSize().padding(.trailing, Theme.Space.control)
+                        .accessibilityIdentifier("settings.privacy")
+                })
+                .help(L10n.local("仅控制首页显示。要停止记录，请打开“隐私与历史记录”。", "This only changes the home screen. To stop recording, open Privacy & History."))
                 .accessibilityIdentifier("settings.showHomeActivity")
+                .sheet(isPresented: $showingPrivacy) { HistoryPrivacyView(model: model) }
                 .settingsRow(minHeight: 42, verticalPadding: 6)
             }
             if let onReplayGuide {

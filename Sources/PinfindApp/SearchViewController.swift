@@ -126,6 +126,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private lazy var metadata = AssetMetadataReader(cacheURL: snapshot ? nil : FileSearchProfile.data.appendingPathComponent("metadata.sqlite"))
     private let assetGeneration = SearchGeneration()
     private var historyWork: DispatchWorkItem?
+    // Invalidate delayed actions even if recording is turned back on before they finish.
+    private var searchHistoryRevision = 0, recentFilesRevision = 0
     private var textPreview: ContentPreviewWindow?
     private let queue = DispatchQueue(label: "io.github.kains2866.pinfind.search", qos: .userInteractive)
     private let generation = SearchGeneration(), cache = SearchCache()
@@ -288,6 +290,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         self.usage = SearchUsage(defaults: preferences)
         self.workCollection = WorkCollectionStore(defaults: preferences)
         super.init(nibName: nil, bundle: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(recordingChanged(_:)), name: HistoryOption.recordingChanged, object: preferences)
+        NotificationCenter.default.addObserver(self, selector: #selector(recordingChanged(_:)), name: HistoryOption.historyCleared, object: preferences)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func loadView() { view = PanelSurface(snapshot: snapshot) }
@@ -1010,12 +1014,19 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         case .application(let app):
             guard launchingApplications.insert(app.path).inserted else { return }
             let search = currentSearch, context = launchContext
+            let searchRevision = searchHistoryRevision, fileRevision = recentFilesRevision
             launchApplication(URL(fileURLWithPath: app.path)) { [weak self] success in
                 guard let self else { return }
                 self.launchingApplications.remove(app.path)
                 guard context == self.launchContext, self.selectedQuickResult == .application(app) else { return }
-                if success { self.guide?.send(.useResult); self.usage.record(query: search.query, target: "app:" + app.path); self.library.record(search); self.hideAfterAction() }
-                else { self.footer.warning = true; self.footer.text = L10n.text("quick.failed") }
+                if success {
+                    self.guide?.send(.useResult)
+                    if searchRevision == self.searchHistoryRevision {
+                        if fileRevision == self.recentFilesRevision { self.usage.record(query: search.query, target: "app:" + app.path) }
+                        self.library.record(search)
+                    }
+                    self.hideAfterAction()
+                } else { self.footer.warning = true; self.footer.text = L10n.text("quick.failed") }
             }
         case nil: break
         }
@@ -1068,23 +1079,30 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
             idle.configureIdle(nil)
             return
         }
-        let searches = Array(library.history.prefix(5))
+        let searches = HistoryOption.showHomeSearches.enabled(in: preferences) ? Array(library.history.prefix(5)) : []
+        let showFavorites = HistoryOption.showHomeFavorites.enabled(in: preferences)
+        let showRecent = HistoryOption.showHomeRecentFiles.enabled(in: preferences)
         let onlineSources = Set(searchSources.filter(\.isOnline).map(\.id))
         var files = [IdleFileItem]()
         var seen = Set<String>()
-        for favorite in fileFavorites.files {
+        for favorite in showFavorites ? fileFavorites.files : [] {
             guard files.count < 5, seen.insert(favorite.path).inserted else { continue }
             let online = (snapshot || onlineSources.contains(favorite.sourceID)) && favorite.identity != nil
                 && fileFavorites.contains(sourceID: favorite.sourceID, path: favorite.path)
                 && FileManager.default.fileExists(atPath: favorite.path)
             let parent = URL(fileURLWithPath: favorite.path).deletingLastPathComponent().path
-            files.append(IdleFileItem(sourceID: favorite.sourceID, path: favorite.path, name: favorite.name, parentPath: parent, favorite: favorite, isOnline: online))
+            files.append(IdleFileItem(sourceID: favorite.sourceID, path: favorite.path, name: favorite.name, parentPath: parent,
+                                      favoriteForValidation: favorite, isFavorite: true, isOnline: online))
         }
-        for recent in library.recentFiles {
+        for recent in showRecent ? library.recentFiles : [] {
             guard files.count < 5, seen.insert(recent.path).inserted else { continue }
             let online = snapshot || (onlineSources.contains(recent.sourceID) && FileManager.default.fileExists(atPath: recent.path))
             guard online || snapshot else { continue }
-            files.append(IdleFileItem(sourceID: recent.sourceID, path: recent.path, name: recent.name, parentPath: recent.parentPath, favorite: nil, isOnline: online))
+            // A recent file can still have a saved identity when its star is hidden.
+            let favorite = showFavorites ? nil : fileFavorites.files.first { $0.sourceID == recent.sourceID && $0.path == recent.path }
+            let available = favorite.map { $0.identity != nil && fileFavorites.contains(sourceID: $0.sourceID, path: $0.path) } ?? true
+            files.append(IdleFileItem(sourceID: recent.sourceID, path: recent.path, name: recent.name, parentPath: recent.parentPath,
+                                      favoriteForValidation: favorite, isFavorite: false, isOnline: online && available))
         }
         idle.configureIdle(IdleHomeData(recentSearches: searches, files: files))
     }
@@ -1092,7 +1110,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let onlineSources = Set(searchSources.filter(\.isOnline).map(\.id))
         let online = snapshot || onlineSources.contains(item.sourceID)
         let url: URL?
-        if let favorite = item.favorite {
+        if let favorite = item.favoriteForValidation {
             url = online ? fileFavorites.validatedURL(for: favorite) : nil
         } else {
             url = online && FileManager.default.fileExists(atPath: item.path) ? URL(fileURLWithPath: item.path) : nil
@@ -1447,11 +1465,14 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         guard allowOnlineAction() else { return }
         guard FileManager.default.fileExists(atPath: url.path) else { NSSound.beep(); return }
         library.record(currentSearch)
+        let searchRevision = searchHistoryRevision, fileRevision = recentFilesRevision
         results.pressOpen { [weak self] in
             guard self?.selectedURL == url, self?.allowOnlineAction() == true else { return }
             guard let self, self.openResource(url) else { NSSound.beep(); return }
-            if let item = self.results.selectedItem {
-                self.usage.record(query: self.searchField.text, target: "file:" + item.source.id + "|" + item.path)
+            if fileRevision == self.recentFilesRevision, let item = self.results.selectedItem {
+                if searchRevision == self.searchHistoryRevision {
+                    self.usage.record(query: self.searchField.text, target: "file:" + item.source.id + "|" + item.path)
+                }
                 self.library.recordOpened(sourceID: item.source.id, path: item.path)
             }
             self.guide?.send(.useResult)
@@ -1651,8 +1672,18 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                     conversations: filters.aiSelected ? true : nil, kind: filters.options.kind,
                     sort: FilterBar.sortName(filters.options.sort), ascending: filters.options.ascending, assetFilter: toolsBar.refinement.media == .all ? nil : toolsBar.refinement.media, finderTag: toolsBar.refinement.tag.isEmpty ? nil : toolsBar.refinement.tag, minWidth: toolsBar.refinement.minWidth, minHeight: toolsBar.refinement.minHeight, captured: toolsBar.refinement.captured, captureMonth: toolsBar.refinement.captureMonth)
     }
+    @objc private func recordingChanged(_ note: Notification) {
+        let option = note.userInfo?["option"] as? HistoryOption
+        if note.name == HistoryOption.historyCleared || option == .recordRecentFiles { recentFilesRevision &+= 1 }
+        if note.name == HistoryOption.historyCleared || option == .recordSearchHistory { cancelPendingHistory() }
+    }
+    private func cancelPendingHistory() {
+        searchHistoryRevision &+= 1
+        historyWork?.cancel()
+    }
     private func scheduleHistory() {
         historyWork?.cancel()
+        guard HistoryOption.recordSearchHistory.enabled(in: preferences) else { return }
         let value = currentSearch
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.currentSearch == value, self.diagnostics.isEmpty, (self.results.result?.total ?? 0) > 0 else { return }
@@ -1765,7 +1796,11 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         recursiveFolder = browsingFolder && value.includeSubfolders == true
         toolsBar.refinement = AssetRefinement(media: value.assetFilter ?? .all, tag: value.finderTag ?? "", minWidth: value.minWidth, minHeight: value.minHeight, captured: value.captured, captureMonth: value.captureMonth)
     }
-    @objc private func clearSearchHistory() { historyWork?.cancel(); library.clearHistory(); refreshIdleHome() }
+    @objc private func clearSearchHistory() {
+        cancelPendingHistory()
+        library.clearHistory()
+        refreshIdleHome()
+    }
     func makeScopeMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self
         let location = effectiveFolder
@@ -1824,6 +1859,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         guard !capabilities.exceedsTextLimit else { footer.text = capabilities.textUnavailableReason; return }
         guard let provider = supplementaryProvider else { return }
         let generation = previewGeneration, request = previewGeneration.next()
+        let searchRevision = searchHistoryRevision
         let prepare = provider.preparePreview(source: item.source, entryID: item.id, isCancelled: { !generation.current(request) })
         footer.text = L10n.text("workspace.previewLoading")
         let needles = Query.parse(naturalPlan?.query ?? searchField.text).clauses.flatMap(\.alternatives).compactMap { atom -> String? in
@@ -1844,7 +1880,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
                 case .unavailable(let reason): self.footer.text = reason; return
                 case .cancelled: return
                 }
-                self.library.record(self.currentSearch)
+                if searchRevision == self.searchHistoryRevision { self.library.record(self.currentSearch) }
                 self.auxiliaryWindows.suspend()
                 self.textPreview?.close()
                 let controller = ContentPreviewWindow(preview: preview, query: highlight)

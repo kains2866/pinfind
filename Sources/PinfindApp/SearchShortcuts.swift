@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 struct SearchShortcut: Codable, Equatable {
@@ -125,12 +126,19 @@ enum BookmarkImport {
 struct SearchUse: Codable { var query: String, target: String; var count: Int; var date: Date }
 final class SearchUsage {
     private let defaults: UserDefaults
+    private var clearObserver: AnyCancellable?
     private(set) var entries: [SearchUse]
     init(defaults: UserDefaults) {
         self.defaults = defaults
         entries = defaults.data(forKey: "search.usage").flatMap { try? JSONDecoder().decode([SearchUse].self, from: $0) } ?? []
+        clearObserver = NotificationCenter.default.publisher(for: HistoryOption.historyCleared, object: defaults).sink { [weak self] _ in
+            self?.entries = []
+        }
     }
     func record(query: String, target: String) {
+        // Each learned ranking links a query to an opened target.
+        guard HistoryOption.recordSearchHistory.enabled(in: defaults),
+              HistoryOption.recordRecentFiles.enabled(in: defaults) else { return }
         let query = LauncherApplication.normalize(query)
         guard !query.isEmpty, query.utf8.count <= 512 else { return }
         let previous = entries.first { $0.query == query && $0.target == target }
@@ -142,6 +150,6 @@ final class SearchUsage {
         let query = LauncherApplication.normalize(query)
         return Dictionary(entries.filter { $0.query == query }.map { ($0.target, $0.count) }, uniquingKeysWith: max)
     }
-    func clear() { entries = []; persist() }
+    func clear() { entries = []; defaults.removeObject(forKey: "search.usage") }
     private func persist() { if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: "search.usage") } }
 }
